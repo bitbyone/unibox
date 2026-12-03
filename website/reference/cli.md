@@ -437,8 +437,8 @@ unibox repo [-e <env>]
 unibox repo ls [-e <env>]
 unibox repo add [name] <url|directory> [--ref <branch>] [--default always|on|off] [--context true|false] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
 unibox repo default <name> always|on|off|- [-e <env>] [--env-repo]
-unibox repo describe <name|directory|url> <text>|- [-e <env>] [--env-repo]
-unibox repo describe <name|directory|url> --ai [-e <env>] [--env-repo] [--json]
+unibox repo describe <name|directory|url> <text>|- [-e <env>]
+unibox repo describe <name|directory|url> --ai [-e <env>] [--json]
 unibox repo rm <name> [-e <env> | -g, --every-env | --env-repo]
 unibox repo recent [-e <env> | --all]
 unibox repo recent rm <path|url>... [-e <env> | --all]
@@ -460,28 +460,34 @@ without a name it is named after the checkout's directory or the
 address, and a directory is kept as its checkout's top under `~`, the
 same from wherever a task starts. A repository the env names already -
 by that address, or as a checkout of it - added again without a name is
-that one, and a name another address has is never taken over: the
-groups over it tell it apart (`og-devices` of `.../og/devices.git`,
-then `my2n-og-devices`), then a number. So a tool may add what it works
-with as often as it likes; `--json` says the name it has
-(`repo`), and whether it was `added`.
+that one, and a name an env it reaches has for another address is never
+taken over: one an env knows the address by is taken where it fits every
+env, so the two are one repository there, and otherwise the groups over
+it tell it apart (`og-devices` of `.../og/devices.git`, then
+`my2n-og-devices`), then a number. So a tool may add what it works with
+as often as it likes, for one env or with `-g`; `--json` says the name it
+has (`repo`), and whether it was `added`.
 `default` writes your say for the env, or with `--env-repo` its
 repository's envs, into `config.yaml`, over the team's; `-` takes it back.
 `describe` says in short what a repository is and what you call it,
-after the team's description, which stays - yours replaces yours alone;
-the repository is its name, a checkout of this machine (or a directory
-in one) or a forge address in either spelling, an entry of the address
-itself before a checkout of it; both are shown in the lists, and `unibox do`'s
-agent is told it, so "the ng frontend" finds `fe-my2n`. `--ai` has
-`unibox do`'s agent (its agent, model and effort) write it: the
-repository is read in the env's sandbox, in a task of its own removed
-after - a checkout of yours cloned from its forge, mounted only where it
-has none - from its README and agent instructions to its code where those
-leave it unclear: the project, its purpose, responsibilities and names,
-not its technology, and what the team's description leaves out. It is
-written at once, asking nothing, and printed;
-`--json` gives `{env, repo, description}`, yours alone,, for a tool calling it in the
-background. `rm` forgets one
+after the team's description, which stays - yours replaces yours alone.
+The repository is its name, a checkout of this machine (or a directory
+in one) or a forge address in either spelling, found in every env, or in
+`-e`'s alone; the description is written where it is named - where you
+name it, for every env, an env repository's envs or an env, and for one
+the team names alone, for its env repository's envs. A name that is two
+repositories in two envs wants `-e` or the address. Both descriptions are
+shown in the lists, and `unibox do`'s agent is told them, so "the ng
+frontend" finds `fe-my2n`. `--ai` has `unibox do`'s agent (its agent,
+model and effort) write it: the repository is read in an env's sandbox -
+`-e`'s, the context's, or the first that names it - in a task of its own
+removed after - a checkout of yours cloned from its forge, mounted only
+where it has none - from its README and agent instructions to its code
+where those leave it unclear: the project, its purpose, responsibilities
+and names, not its technology, and what the team's description leaves
+out. It is written at once, asking nothing, and printed; `--json` gives
+`{repo, description, written}`, yours alone and where it went, for a
+tool calling it in the background. `rm` forgets one
 of yours; the team's stay.
 List keys: `/` filter, `n` new task with it, `space` off/on/always, `a`
 add, `e` describe, `i` describe by AI, `d` remove yours. `recent` lists the repositories your tasks in the

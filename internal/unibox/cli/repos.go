@@ -120,28 +120,25 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		if add.URL, err = o.repoSource(cmd, source); err != nil {
 			return err
 		}
-		// A repository the env names already - by this address, or as a
-		// checkout of it - added again unnamed is that one, so a tool adding
-		// what it works with adds nothing twice; a name another address
-		// has is never taken over, the groups over it telling it apart.
-		if name == "" && scope.Env != "" {
-			if env, err := o.manager.Config.LoadEnv(scope.Env); err == nil {
-				if known, err := env.FindRepo(cmd.Context(), add.URL); err == nil {
-					if add.Ref == "" && add.Default == "" && add.Context == nil && add.Description == "" {
-						return o.repoAdded(scope, known, env.Repos[known].URL, true)
-					}
-					// Said more of, it is that one changed, at its own address.
-					name, add.URL = known, env.Repos[known].URL
-				}
-				if name == "" {
-					for _, n := range repoNamesOf(add.URL) {
-						if _, taken := env.Repos[n]; !taken {
-							name = n
-							break
-						}
-					}
-				}
+		// A repository the layer names already - by this address, or for
+		// one env as a checkout of it - added again unnamed is that one, so
+		// a tool adding what it works with adds nothing twice; a name an env
+		// the layer reaches has for another address is never taken over,
+		// the groups over it telling it apart (NameFor).
+		if name == "" {
+			n, known, err := o.manager.NameFor(cmd.Context(), scope, add.URL, repoNamesOf(add.URL))
+			if err != nil {
+				return err
 			}
+			if known {
+				at := o.manager.Config.ScopeRepoURL(scope, n)
+				if add.Ref == "" && add.Default == "" && add.Context == nil && add.Description == "" {
+					return o.repoAdded(scope, n, cmp.Or(at, add.URL), true)
+				}
+				// Said more of, it is that one changed, at its own address.
+				add.URL = cmp.Or(at, add.URL)
+			}
+			name = n
 		}
 		name = cmp.Or(name, repoNameOf(add.URL))
 		if err := o.manager.SetRepo(scope, name, add); err != nil {
@@ -194,74 +191,77 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		return o.success(fmt.Sprintf("repository %s of env %s is %s, %s", args[0], name, r.Default, cmp.Or(repoFrom(r.DefaultFrom), "as nothing says otherwise")))
 	}}
 	def.Flags().BoolVar(&defEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
-	var describeEnvRepo, describeAI bool
+	var describeAI bool
 	describe := &cobra.Command{Use: "describe name|directory|url text|-|--ai", Args: func(cmd *cobra.Command, args []string) error {
 		if describeAI {
 			return cobra.ExactArgs(1)(cmd, args)
 		}
 		return cobra.ExactArgs(2)(cmd, args)
-	}, Short: "Say in short what a repository is, after the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
-that differs from its name - "the ng frontend" of fe-my2n. It is shown
-where the repository is picked, and unibox do's agent is told it, so it
-finds the repository by what you call it. The repository is its name, a
-checkout of this machine, or a forge address, as a tool that added one by
-its address names it again. Yours comes after the team's
+	}, Short: "Say in short what a repository is, after the team's, for you", Long: `Say in short what a repository is, and what you call it where that
+differs from its name - "the ng frontend" of fe-my2n. It is shown where
+the repository is picked, and unibox do's agent is told it, so it finds
+the repository by what you call it.
+
+The repository is its name, a checkout of this machine or a forge
+address, found in every env - in the env -e says alone, where given - and
+the description is written where it is named: where you name it, for
+every env, an env repository's envs or one env, and for one the team
+names alone, for its env repository's envs. Yours comes after the team's
 description, which stays as it is, and replaces yours alone; - takes
 yours back.
 
---ai has unibox do's agent write it: the repository is read in the env's
-sandbox, in a task of its own removed after, from its README and agent
-instructions to its code where those leave it unclear - the project, not
-its technology, adding to the team's description rather than repeating
-it. It is written at once, asking nothing, and printed (--json for
-tools).`, RunE: func(cmd *cobra.Command, args []string) error {
-		name, err := o.envName(envFlag)
+--ai has unibox do's agent write it: the repository is read in an env's
+sandbox - -e's, the context's, or the first that has it - in a task of
+its own removed after, from its README and agent instructions to its
+code where those leave it unclear: the project, not its technology,
+adding to the team's description rather than repeating it. It is written
+at once, asking nothing, and printed (--json for tools).`, RunE: func(cmd *cobra.Command, args []string) error {
+		ctx := cmd.Context()
+		var first []string
+		if envFlag == "" {
+			if current, err := o.envName(""); err == nil {
+				first = []string{current}
+			}
+		}
+		places, err := o.manager.LocateRepo(ctx, args[0], envFlag, first...)
 		if err != nil {
 			return err
 		}
-		scope := unibox.Scope{Env: name, EnvRepo: describeEnvRepo}
-		env, err := o.manager.Config.LoadEnv(name)
-		if err != nil {
-			return err
-		}
-		repo, err := env.FindRepo(cmd.Context(), args[0])
-		if err != nil {
-			return err
-		}
+		text := ""
 		if describeAI {
-			var text string
+			at := places[0]
 			err := o.spinning(func(progress func(string)) (err error) {
 				was := o.manager.Progress
 				o.manager.Progress = progress
 				defer func() { o.manager.Progress = was }()
-				text, err = o.manager.DescribeRepo(cmd.Context(), scope, repo, func(what string) { progress("describing " + repo + " · " + what) })
+				text, err = o.manager.DescribeRepo(ctx, at.Env, at.Name, func(what string) { progress("describing " + at.Name + " · " + what) })
 				return err
 			})
 			if err != nil {
 				return err
 			}
-			if o.json {
-				return o.write(map[string]any{"api_version": api.Version, "env": name, "repo": repo, "description": text})
+		} else if args[1] != "-" {
+			text = args[1]
+		}
+		written := []string{}
+		for _, p := range places {
+			if err := o.manager.SetRepoDescription(p.Scope, p.Name, text); err != nil {
+				return err
 			}
+			written = append(written, o.scopeText(p.Scope))
+		}
+		if o.json {
+			return o.write(map[string]any{"api_version": api.Version, "ok": true, "repo": places[0].Name, "description": text, "written": written})
+		}
+		if describeAI {
 			fmt.Fprintln(o.output, text)
 			return nil
 		}
-		text := args[1]
-		if text == "-" {
-			text = ""
+		if text == "" {
+			return o.success(fmt.Sprintf("repository %s has no description of yours %s", places[0].Name, strings.Join(written, ", ")))
 		}
-		if err := o.manager.SetRepoDescription(scope, repo, text); err != nil {
-			return err
-		}
-		if env, err = o.manager.Config.LoadEnv(name); err != nil {
-			return err
-		}
-		if d := env.Repos[repo].Description; d != "" {
-			return o.success(fmt.Sprintf("repository %s of env %s is %s", repo, name, d))
-		}
-		return o.success(fmt.Sprintf("repository %s of env %s has no description", repo, name))
+		return o.success(fmt.Sprintf("repository %s is described %s", places[0].Name, strings.Join(written, ", ")))
 	}}
-	describe.Flags().BoolVar(&describeEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
 	describe.Flags().BoolVar(&describeAI, "ai", false, "Have unibox do's agent read the repository and write it, asking nothing")
 	c.AddCommand(ls, addCmd, rm, def, describe, o.repoRecentCommand(&envFlag))
 	c.RunE = func(cmd *cobra.Command, args []string) error {

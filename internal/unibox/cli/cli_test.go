@@ -521,7 +521,7 @@ func TestRepoDescribeSaysWhatARepositoryIsForThePerson(t *testing.T) {
 	if _, _, err := run(t, paths, "", "repo", "add", "fe-my2n", "https://gitlab.example.com/ng/fe-my2n.git"); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, err := run(t, paths, "", "repo", "describe", "fe-my2n", "the ng frontend"); err != nil || !strings.Contains(out, "the ng frontend") {
+	if out, _, err := run(t, paths, "", "repo", "describe", "fe-my2n", "the ng frontend"); err != nil || !strings.Contains(out, "described for env dev") {
 		t.Fatalf("%v %s", err, out)
 	}
 	cfg, _ := paths.LoadConfig()
@@ -535,7 +535,7 @@ func TestRepoDescribeSaysWhatARepositoryIsForThePerson(t *testing.T) {
 	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.Description != "" || r.URL == "" {
 		t.Fatalf("%+v", r)
 	}
-	if _, _, err := run(t, paths, "", "repo", "describe", "nope", "x"); err == nil || !strings.Contains(err.Error(), "no repository nope") {
+	if _, _, err := run(t, paths, "", "repo", "describe", "nope", "x"); err == nil || !strings.Contains(err.Error(), "a repository nope") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -587,5 +587,52 @@ func TestAToolAddsARepositoryByItsAddressAndDescribesItSo(t *testing.T) {
 	cfg, _ = paths.LoadConfig()
 	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.URL != address {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAddingForEveryEnvNeverMergesTwoRepositoriesNorNamesOneTwice(t *testing.T) {
+	paths := cliFixture(t)
+	add := func(args ...string) map[string]any {
+		t.Helper()
+		out, _, err := run(t, paths, "", append([]string{"repo", "add", "--json"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		return got
+	}
+	add("devices", "https://gitlab.example.com/ng/devices.git", "-e", "dev")
+	add("fe", "https://gitlab.example.com/ng/fe-my2n.git", "-e", "dev")
+	// Another address of a name dev has is told apart, for every env.
+	if got := add("-g", "https://gitlab.example.com/og/devices.git"); got["repo"] != "og-devices" || got["added"] != true {
+		t.Fatalf("%+v", got)
+	}
+	// The address dev has as fe is fe for every env too: one repository.
+	if got := add("-g", "git@gitlab.example.com:ng/fe-my2n.git"); got["repo"] != "fe" || got["added"] != true {
+		t.Fatalf("%+v", got)
+	}
+	if got := add("-g", "https://gitlab.example.com/ng/fe-my2n"); got["repo"] != "fe" || got["added"] != false {
+		t.Fatalf("%+v", got)
+	}
+	// Described by its address alone, where it is named: og-devices for
+	// every env, fe in dev, whose own entry wins there.
+	if _, _, err := run(t, paths, "", "repo", "describe", "https://gitlab.example.com/og/devices.git", "the old devices"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, paths, "", "repo", "describe", "git@gitlab.example.com:ng/fe-my2n.git", "the ng frontend"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := paths.LoadConfig()
+	if cfg.Repos["og-devices"].Description != "the old devices" || cfg.Envs["dev"].Repos["fe"].Description != "the ng frontend" {
+		t.Fatalf("%+v %+v", cfg.Repos, cfg.Envs["dev"].Repos)
+	}
+	if _, _, err := run(t, paths, "", "repo", "describe", "fe", "-"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, paths, "", "repo", "describe", "https://gitlab.example.com/nope.git", "x"); err == nil || !strings.Contains(err.Error(), "unibox repo add") {
+		t.Fatalf("%v", err)
 	}
 }

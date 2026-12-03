@@ -56,9 +56,9 @@ Ready for sbx 0.55.
   finds it by both. `--ai` has `unibox do`'s agent read the repository
   and write what the project is about, asking nothing, so a tool can
   describe in the background (`--json`). A repository is described by its
-  name, a checkout or its address; `repo add` of an address the env has
-  already adds nothing, and one whose name another has is told apart by
-  its group, as `og-devices`.
+  name, a checkout or its address, found in every env; `repo add` of an
+  address already named adds nothing, and one whose name another address
+  has in any env it reaches is told apart by its group, as `og-devices`.
   [Yours](/guide/repos#yours)
 - **Force a removal from the task list.** A task the list could not
   remove, as it holds work the forge lacks, says why there, in red; `f`

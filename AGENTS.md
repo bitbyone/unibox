@@ -262,9 +262,13 @@ about it. Keep command output short: pipe through `head`, `tail` or
   unwatched agent), removed after, and writes it asking nothing; config
   writes of repositories are locked (`updateRepos`), as tools describe side
   by side. `Env.FindRepo` takes a name, a directory or an address (the
-  entry of the address before a checkout found by origin); `repo add`
-  unnamed of what the env has is that one, and never takes a name another
-  address has, prefixing the groups over it instead (`repoNamesOf`).
+  entry of the address before a checkout found by origin), and
+  `LocateRepo` finds it in every env, `describe` writing to each layer
+  that names it. `repo add` unnamed asks `NameFor` over every env its
+  layer reaches: what the layer has is that one, a name an env knows the
+  address by is taken where it fits all, and a name another address has
+  anywhere is never taken, the groups over it prefixed instead
+  (`repoNamesOf`), as layers merge entries of one name.
   `instructions:` of the env and each repository become the task's
   `/work/<task>/AGENTS.md` (`CLAUDE.md` a link) before each session.
   `task add-repo` mounts or clones as the task's first repositories were,

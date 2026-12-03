@@ -366,14 +366,17 @@ func (m *Manager) SetRepoDefault(s Scope, name, def string) error {
 // person's back.
 func (m *Manager) SetRepoDescription(s Scope, name, description string) error {
 	if s.Env == "" {
-		return fmt.Errorf("say the env whose repository %s to describe", name)
-	}
-	env, err := m.Config.LoadEnv(s.Env)
-	if err != nil {
-		return err
-	}
-	if _, ok := env.Repos[name]; !ok {
-		return fmt.Errorf("env %s has no repository %s; unibox repo ls lists them", s.Env, name)
+		if m.Config.Repos[name].URL == "" {
+			return Fail(4, "repo_not_found", "you name no repository %s for every env; unibox repo add -g names one", name)
+		}
+	} else {
+		env, err := m.Config.LoadEnv(s.Env)
+		if err != nil {
+			return err
+		}
+		if _, ok := env.Repos[name]; !ok {
+			return fmt.Errorf("env %s has no repository %s; unibox repo ls lists them", s.Env, name)
+		}
 	}
 	return m.updateRepos(s, func(_ Config, _ string, repos map[string]IndexedRepo) error {
 		mine := repos[name]
@@ -483,6 +486,12 @@ func (m *Manager) updateRepos(s Scope, change func(c Config, key string, repos m
 // RepoDefaultOf reads a repository's default as a person types it.
 func RepoDefaultOf(s string) (string, bool) { return repoDefault(s) }
 
+// EveryEnvRepos are the repositories the person names for every env, as
+// an env to find one in by its name, checkout or address.
+func (c Config) EveryEnvRepos() Env {
+	return Env{Name: "every env", Repos: c.Repos}
+}
+
 // FindRepo is the name of the env's repository ref stands for: its name;
 // a directory of this machine - a checkout, or one within it - by the
 // entry that names that checkout, else by its origin; or a forge address,
@@ -552,4 +561,198 @@ func realPath(p string) string {
 		p = r
 	}
 	return p
+}
+
+// scopeRepos are the person's repositories of the layer s says, as
+// config.yaml has them.
+func (c Config) scopeRepos(s Scope) map[string]IndexedRepo {
+	switch {
+	case s.Env == "":
+		return c.Repos
+	case s.EnvRepo:
+		key, err := c.EnvRepoOf(s.Env)
+		if err != nil {
+			return nil
+		}
+		return c.EnvRepos[key].Repos
+	}
+	return c.Envs[s.Env].Repos
+}
+
+// scopeEnvs are the envs a layer reaches: every env, every env of one
+// env repository, or one.
+func (c Config) scopeEnvs(s Scope) []string {
+	if s.Env != "" && !s.EnvRepo {
+		return []string{s.Env}
+	}
+	key := ""
+	if s.EnvRepo {
+		key, _ = c.EnvRepoOf(s.Env)
+	}
+	out := []string{}
+	for _, name := range slices.Sorted(maps.Keys(c.Envs)) {
+		if key == "" || EnvRepoKey(c.Envs[name]) == key {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// NameFor is the name a repository at address gets in the layer s says,
+// from names, the ones it may be given in order; known says the layer
+// names it already - for one env, any layer of the env. Every env the
+// layer reaches is asked, so a name is never one an env has for another
+// address, where the layers would merge two repositories into one; and
+// one an env knows the address by is taken where it fits every env, so
+// the two merge into one rather than standing twice.
+func (m *Manager) NameFor(ctx context.Context, s Scope, address string, names []string) (name string, known bool, err error) {
+	c := m.Config
+	want := SourceURL(ctx, address)
+	if p, err := ExpandPath(address); err == nil && isDir(p) {
+		want = ""
+		address = realPath(p)
+	}
+	seen := map[string]string{}
+	urlOf := func(source string) string {
+		if u, ok := seen[source]; ok {
+			return u
+		}
+		seen[source] = SourceURL(ctx, source)
+		return seen[source]
+	}
+	same := func(r IndexedRepo) bool {
+		if l := r.LocalPath(); l != "" {
+			if want == "" {
+				return realPath(l) == address
+			}
+			return isDir(l) && strings.EqualFold(urlOf(l), want)
+		}
+		return want != "" && strings.EqualFold(urlOf(r.URL), want)
+	}
+	own := c.scopeRepos(s)
+	for _, n := range slices.Sorted(maps.Keys(own)) {
+		if own[n].URL != "" && same(own[n]) {
+			return n, true, nil
+		}
+	}
+	envs := []Env{}
+	for _, e := range c.scopeEnvs(s) {
+		if env, err := c.LoadEnv(e); err == nil {
+			envs = append(envs, env)
+		}
+	}
+	if s.Env != "" && !s.EnvRepo && len(envs) == 1 {
+		if n, err := envs[0].FindRepo(ctx, address); err == nil {
+			return n, true, nil
+		}
+	}
+	fits := func(n string) bool {
+		if r, ok := own[n]; ok && r.URL != "" && !same(r) {
+			return false
+		}
+		for _, env := range envs {
+			if r, ok := env.Repos[n]; ok && !same(r) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, env := range envs {
+		if n, err := env.FindRepo(ctx, address); err == nil && fits(n) {
+			return n, false, nil
+		}
+	}
+	for _, n := range names {
+		if fits(n) {
+			return n, false, nil
+		}
+	}
+	return "", false, fmt.Errorf("every name of %s is taken; name it: unibox repo add <name> %s", address, address)
+}
+
+// ScopeRepoURL is the address a repository has where s says - the layer,
+// or for one env the env with every layer of it; "" where it has none.
+func (c Config) ScopeRepoURL(s Scope, name string) string {
+	if u := c.scopeRepos(s)[name].URL; u != "" {
+		return u
+	}
+	if s.Env != "" && !s.EnvRepo {
+		if env, err := c.LoadEnv(s.Env); err == nil {
+			return env.Repos[name].URL
+		}
+	}
+	return ""
+}
+
+// RepoPlace is a repository where it is named: the layer a description
+// of it is written in, the env it was found in, and its name there.
+type RepoPlace struct {
+	Scope Scope
+	Env   string
+	Name  string
+}
+
+// LocateRepo finds the repository ref stands for - a name, a checkout or
+// an address - wherever the person or the team names it: every env, or
+// env alone where it is given, the envs of first ahead. Each place is a
+// layer that names it: the person's of every env, of an env repository or
+// of an env, or, named by the team alone, its env repository's envs. A
+// name two addresses go by in different envs is no one repository.
+func (m *Manager) LocateRepo(ctx context.Context, ref, env string, first ...string) ([]RepoPlace, error) {
+	c := m.Config
+	envs := []string{env}
+	if env == "" {
+		envs = slices.Sorted(maps.Keys(c.Envs))
+		for i := len(first) - 1; i >= 0; i-- {
+			if j := slices.Index(envs, first[i]); j > 0 {
+				envs = append([]string{first[i]}, slices.Delete(envs, j, j+1)...)
+			}
+		}
+	}
+	places := []RepoPlace{}
+	seen := map[string]bool{}
+	addresses := map[string]bool{}
+	var lastErr error
+	for _, e := range envs {
+		ev, err := c.LoadEnv(e)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		n, err := ev.FindRepo(ctx, ref)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		addresses[strings.ToLower(cmpOr(SourceURL(ctx, ev.Repos[n].URL), ev.Repos[n].URL))] = true
+		scope, key := Scope{Env: e}, "env:"+e
+		envRepo := EnvRepoKey(c.Envs[e])
+		switch {
+		case c.Envs[e].Repos[n].URL != "":
+		case envRepo != "" && c.EnvRepos[envRepo].Repos[n].URL != "":
+			scope, key = Scope{Env: e, EnvRepo: true}, "env-repo:"+envRepo
+		case c.Repos[n].URL != "":
+			scope, key = Scope{}, "every"
+		case envRepo != "":
+			scope, key = Scope{Env: e, EnvRepo: true}, "env-repo:"+envRepo
+		}
+		if !seen[key+"/"+n] {
+			seen[key+"/"+n] = true
+			places = append(places, RepoPlace{Scope: scope, Env: e, Name: n})
+		}
+	}
+	if len(places) == 0 {
+		if env != "" || lastErr != nil && !strings.Contains(lastErr.Error(), "has no repository") {
+			return nil, lastErr
+		}
+		return nil, Fail(4, "repo_not_found", "no env names a repository %s; unibox repo add %s -e <env> names it", ref, ref)
+	}
+	if len(addresses) > 1 {
+		envs := []string{}
+		for _, p := range places {
+			envs = append(envs, p.Env)
+		}
+		return nil, Fail(4, "repo_ambiguous", "%s is a different repository in envs %s; say which with -e, or give its address", ref, strings.Join(envs, ", "))
+	}
+	return places, nil
 }

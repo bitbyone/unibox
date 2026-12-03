@@ -22,16 +22,16 @@ import (
 const describeMax = 1500
 
 // DescribeRepo has the planning agent of an env describe a repository of
-// its index, writes it as the person's description in the scope s says,
-// and says it.
-func (m *Manager) DescribeRepo(ctx context.Context, s Scope, name string, progress func(string)) (string, error) {
-	env, err := m.Config.LoadEnv(s.Env)
+// its index, in the env's sandbox, and says what it wrote; the caller
+// writes it where the repository is named (LocateRepo).
+func (m *Manager) DescribeRepo(ctx context.Context, envName, name string, progress func(string)) (string, error) {
+	env, err := m.Config.LoadEnv(envName)
 	if err != nil {
 		return "", err
 	}
 	r, ok := env.Repos[name]
 	if !ok {
-		return "", fmt.Errorf("env %s has no repository %s; unibox repo ls lists them", s.Env, name)
+		return "", fmt.Errorf("env %s has no repository %s; unibox repo ls lists them", envName, name)
 	}
 	sandbox := env.SandboxName()
 	state, err := m.Paths.ReadState()
@@ -40,7 +40,7 @@ func (m *Manager) DescribeRepo(ctx context.Context, s Scope, name string, progre
 	}
 	box, ok := state.Sandboxes[sandbox]
 	if !ok {
-		return "", Fail(4, "sandbox_not_found", "describing reads the repository in env %s's sandbox, and there is none; unibox sandbox create -e %s makes it", s.Env, s.Env)
+		return "", Fail(4, "sandbox_not_found", "describing reads the repository in env %s's sandbox, and there is none; unibox sandbox create -e %s makes it", envName, envName)
 	}
 	agent, how := m.DoAgent(box, env, "", DoAgent{})
 	// Read, never worked in: it keeps its ref and no branch is made of it.
@@ -60,7 +60,7 @@ func (m *Manager) DescribeRepo(ctx context.Context, s Scope, name string, progre
 			task = fmt.Sprintf("describe-%04x", rand.IntN(1<<16))
 		}
 		progress("readying " + name)
-		p, err := m.Prepare(ctx, Request{Sandbox: sandbox, Env: s.Env, Task: task, Repositories: []RepoInput{in}, Yes: true, Clone: in.Clone, Mount: !in.Clone})
+		p, err := m.Prepare(ctx, Request{Sandbox: sandbox, Env: envName, Task: task, Repositories: []RepoInput{in}, Yes: true, Clone: in.Clone, Mount: !in.Clone})
 		if err != nil {
 			m.dropTask(ctx, sandbox, task)
 			return err
@@ -102,9 +102,6 @@ func (m *Manager) DescribeRepo(ctx context.Context, s Scope, name string, progre
 		text := cleanDescription(answer)
 		if text == "" {
 			return "", fmt.Errorf("%s described nothing; run it again, or say it with unibox repo describe %s \"...\"", a.ID, name)
-		}
-		if err := m.SetRepoDescription(s, name, text); err != nil {
-			return "", err
 		}
 		return text, nil
 	}

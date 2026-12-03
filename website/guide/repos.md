@@ -62,13 +62,15 @@ unibox repo rm notes
 ```
 
 A tool that works with a repository can add it by its address alone -
-cloned by tasks, no checkout needed - and describe it in the background
-by the same address; adding it again adds nothing, and a checkout of
-yours of the same address is found rather than replaced:
+cloned by tasks, no checkout needed - for an env or with `-g` for every
+env, and describe it in the background by the same address, which is
+found wherever it is named; adding it again adds nothing, a checkout of
+yours of the same address is found rather than replaced, and a name
+another address has is never taken over:
 
 ```sh
 unibox repo add https://gitlab.example.com/ng/fe-my2n.git -e work --json   # {"repo": "fe-my2n", "added": true, ...}
-unibox repo describe https://gitlab.example.com/ng/fe-my2n.git --ai -e work --json
+unibox repo describe https://gitlab.example.com/ng/fe-my2n.git --ai --json
 ```
 
 ```term

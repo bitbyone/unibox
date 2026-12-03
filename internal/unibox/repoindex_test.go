@@ -239,3 +239,34 @@ func TestARepositoryIsFoundByItsNameACheckoutOrItsAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestARepositoryIsLocatedWhereverItIsNamed(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	ops := m.Config.Envs["dev"]
+	ops.Repos = map[string]IndexedRepo{"devices": {URL: "https://gitlab.example.com/og/devices.git"}, "fe": {URL: "https://gitlab.example.com/ng/fe.git"}}
+	dev := m.Config.Envs["dev"]
+	dev.Repos = map[string]IndexedRepo{"devices": {URL: "https://gitlab.example.com/ng/devices.git"}, "fe": {URL: "https://gitlab.example.com/ng/fe.git"}}
+	m.Config.Envs = map[string]EnvConfig{"dev": dev, "ops": ops}
+	m.Config.Repos = map[string]IndexedRepo{"spec": {URL: "https://gitlab.example.com/biz/spec.git"}}
+	ctx := context.Background()
+	// One address named in two envs is both.
+	got, err := m.LocateRepo(ctx, "git@gitlab.example.com:ng/fe.git", "")
+	if err != nil || len(got) != 2 || got[0].Scope != (Scope{Env: "dev"}) || got[1].Scope != (Scope{Env: "ops"}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// One named for every env is written there, once.
+	if got, err := m.LocateRepo(ctx, "spec", "", "ops"); err != nil || len(got) != 1 || got[0].Scope != (Scope{}) || got[0].Env != "ops" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	// A name two addresses go by is no one repository, but is in one env.
+	if _, err := m.LocateRepo(ctx, "devices", ""); err == nil || !strings.Contains(err.Error(), "-e") {
+		t.Fatal(err)
+	}
+	if got, err := m.LocateRepo(ctx, "devices", "ops"); err != nil || len(got) != 1 || got[0].Env != "ops" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := m.LocateRepo(ctx, "nope", ""); err == nil || !strings.Contains(err.Error(), "no env names") {
+		t.Fatal(err)
+	}
+}

@@ -28,16 +28,12 @@ JSON
 	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
 		t.Fatal(err)
 	}
-	text, err := m.DescribeRepo(ctx, Scope{Env: "dev"}, "fe-my2n", func(string) {})
+	text, err := m.DescribeRepo(ctx, "dev", "fe-my2n", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if text != "The ng frontend of My2N: the web app.\n\nCalled FE." {
 		t.Fatalf("%q", text)
-	}
-	c, _ := m.Paths.LoadConfig()
-	if c.Envs["dev"].Repos["fe-my2n"].Description != text {
-		t.Fatalf("%+v", c.Envs["dev"].Repos)
 	}
 	if b, _ := os.ReadFile(asked); !strings.Contains(string(b), "README first") {
 		t.Fatalf("%s", b)
@@ -50,7 +46,7 @@ JSON
 	if _, err := os.Stat(filepath.Join(host, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.DescribeRepo(ctx, Scope{Env: "dev"}, "nope", func(string) {}); err == nil || !strings.Contains(err.Error(), "no repository nope") {
+	if _, err := m.DescribeRepo(ctx, "dev", "nope", func(string) {}); err == nil || !strings.Contains(err.Error(), "no repository nope") {
 		t.Fatal(err)
 	}
 }
