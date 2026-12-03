@@ -11,6 +11,14 @@ Ready for sbx 0.55.
 
 ### New
 
+- **Say what you need, and get it planned as tasks.** `unibox do "..."`
+  starts your sandbox's agent on it, which plans the work as tasks with
+  their env, repositories, branch and first message, and puts the plan to
+  you in a pane below; approved, each opens in a Rex window of its own.
+  `--model`, or `do_model` in config.yaml, runs it on a light model.
+  [Planning Work: do](/guide/do)
+- `unibox run --prompt "..."` starts the agent on a first message, and
+  `--model` on a model of your choosing.
 - **Try a merge request's envs and kits.** `unibox env branch` puts the
   env repository on one of its remote's branches, picked from a list or
   named, and offers to recreate your sandbox from it; `--default` goes

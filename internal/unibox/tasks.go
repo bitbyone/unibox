@@ -666,8 +666,8 @@ func RunChild(cmd *exec.Cmd) error {
 }
 
 func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errout io.Writer, extra []string) error {
-	if req.Shell && len(extra) > 0 {
-		return fmt.Errorf("a shell takes no agent arguments; leave out what follows --")
+	if req.Shell && (len(extra) > 0 || req.Prompt != "" || req.Model != "") {
+		return fmt.Errorf("a shell takes no agent arguments; leave out what follows --, --prompt and --model")
 	}
 	// Whatever ends the run, nothing is said to be under way any longer.
 	defer m.progress("")
@@ -706,12 +706,32 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 			fmt.Fprintf(m.Log, "removed task %s\n", t.Name())
 		}
 	}
+	more := ""
+	if req.BeforeSession != nil {
+		said, done, err := req.BeforeSession(ctx, b, t)
+		if err != nil {
+			m.finishRun(b, run, lease, usage, taskLock, after)
+			return err
+		}
+		more = said
+		then := after
+		after = func() {
+			done()
+			then()
+		}
+	}
 	defer m.finishRun(b, run, lease, usage, taskLock, after)
 	// What the task's agents are told is written before each session; with
 	// it, a session starts above the repositories, where AGENTS.md is.
 	instructions := ""
 	if env, err := m.Config.LoadEnv(b.Env); err == nil {
 		instructions = TaskInstructions(t, env)
+	}
+	if more != "" {
+		if instructions == "" {
+			instructions = instructionsMark + "\n"
+		}
+		instructions += "\n" + strings.TrimSpace(more) + "\n"
 	}
 	dir := sessionDir(t, instructions)
 	told := instructionsScript(t, instructions)
@@ -722,6 +742,13 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		return RunChild(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", told + sessionScript(run.ID, withEnv(m.sshEnv(), []string{"bash", "-l"}))}, Directory: dir, Interactive: true, Input: in, Output: out, Error: errout}))
 	}
 	a := FindAgent(agent)
+	if req.Model != "" {
+		// claude, codex, copilot and opencode take it alike.
+		extra = append([]string{"--model", req.Model}, extra...)
+	}
+	if req.Prompt != "" {
+		extra = append(slices.Clone(extra), a.PromptArgs(req.Prompt)...)
+	}
 	args := append(slices.Clone(command), extra...)
 	var resumed []string
 	if a.Resume != nil && a.HadSession != "" && !req.New {

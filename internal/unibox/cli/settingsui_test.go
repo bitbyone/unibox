@@ -55,5 +55,17 @@ func TestConfigKeepsAnEnvsOwnStopIdle(t *testing.T) {
 	}
 	if cfg, _ := paths.LoadConfig(); cfg.Envs["team"].StopIdle != nil {
 		t.Fatalf("%v", *cfg.Envs["team"].StopIdle)
+	} // The orchestrator's model is the person's, by name.
+	if _, _, err := run(t, paths, "", "config", "set", "do_model", "haiku"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, paths, "", "config", "get", "do_model"); err != nil || strings.TrimSpace(out) != "haiku" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if _, _, err := run(t, paths, "", "config", "unset", "do_model"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := paths.LoadConfig(); cfg.DoModel != "" {
+		t.Fatal(cfg.DoModel)
 	}
 }

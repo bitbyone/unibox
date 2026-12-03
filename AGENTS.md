@@ -236,7 +236,7 @@ about it. Keep command output short: pipe through `head`, `tail` or
   more ends the list and runs as its command would; without a terminal
   or with `--json` the noun lists as `ls` does.
 - **Commands are a noun, then a verb** (`unibox sandbox stop`); only
-  `run`, `resume`, `init`, `doctor`, `context`, `config`, `prune`,
+  `run`, `resume`, `do`, `init`, `doctor`, `context`, `config`, `prune`,
   `destroy` and `version` stand alone. The argument is what a command
   acts on; the env it works in is `-e`, the sandbox `-s`, which default
   to `UNIBOX_ENV` and `UNIBOX_SANDBOX`, then the context (`unibox context
@@ -270,6 +270,18 @@ about it. Keep command output short: pipe through `head`, `tail` or
   terminal goes to `sbx env create` or the session; `runTask`
   (`cli/spinner.go`) draws it as a spinner, cleared before the manager's
   log writes. Anything new that hands the terminal on says "" first.
+- **`unibox do` plans; the person approves; unibox starts.** The
+  orchestrator is the sandbox's agent in a bare `<name>-orchestrate` task
+  with `--rm`, its first message what the person typed (`Request.Prompt`,
+  each agent's `PromptArgs`). `Broker` (`orchestrate.go`) answers two unix
+  sockets while the session lasts: the guest's, mounted into the task
+  (`Request.BeforeSession`; sbx carries a socket through a mount), which
+  reads the `Catalog` and proposes a `Plan`, and the control one, on the
+  host alone, through which the pane `Launcher.Beside` opens
+  (`approve-plan`, hidden, top-level so `do` takes any words) decides it.
+  A plan is names `CheckPlan` holds to the catalog; unibox makes each
+  `unibox run` itself (`RunArgs`) and opens it with `Launcher.Open`. Rex
+  is the one launcher, by `REX_SERVER`.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it
   stays and says so. Unibox's own AGENTS.md and its CLAUDE.md link are no

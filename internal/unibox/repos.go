@@ -100,6 +100,13 @@ type Request struct {
 	// Bare makes a task of the name asked for with no repository, where
 	// none is asked for: a directory of its own to work in.
 	Bare bool
+	// Prompt is the first message the agent starts on, and Model the model
+	// it runs on, rather than its own default.
+	Prompt, Model string
+	// BeforeSession is run once the task is ready and before its agent
+	// starts: what it says is added to the task's AGENTS.md, and done is
+	// run once the session is over, before the task is removed.
+	BeforeSession func(ctx context.Context, b api.Sandbox, t api.Task) (instructions string, done func(), err error) `json:"-"`
 }
 
 // decide settles whether a request's repositories are mounted or cloned;

@@ -1,0 +1,191 @@
+package cli
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/tobola/unibox/internal/unibox"
+	"github.com/tobola/unibox/internal/unibox/api"
+)
+
+// doCommand, unibox do, starts an orchestrator: the env's agent in a task of
+// no repository, told how to plan the person's work as tasks and put the
+// plan to them through a socket unibox answers while the session lasts.
+func (o *options) doCommand() *cobra.Command {
+	var model string
+	c := &cobra.Command{Use: `do ["what you need"]`, Short: "Have an agent plan your work as tasks, each opened in a terminal of its own once you approve", Long: `Starts the agent of the sandbox you work in, in a task of no repository
+named <name>-orchestrate and removed when it ends, on what you need done.
+It plans the work as tasks - each with its env, repositories, branch and
+a prompt - from what unibox has, and puts the plan to you in a pane
+beside it. Approved, unibox opens each task in a window of its own, as
+unibox run would. The agent reaches unibox only to read what there is and
+to propose a plan: it starts nothing itself. Runs in Rex. Quote what
+you need, so no word of it is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
+		if o.json {
+			return fmt.Errorf("do owns the terminal; run it without --json")
+		}
+		launcher := unibox.FindLauncher()
+		if launcher == nil {
+			return unibox.ErrNoLauncher
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		req := unibox.Request{Bare: true, Remove: true, New: true, Prompt: strings.Join(args, " "), Model: cmp.Or(model, o.manager.Config.DoModel)}
+		o.defaultTarget(&req)
+		taken := o.taskNames()
+		req.Task = unibox.FreshTaskName(func(n string) bool { return taken[n+"-orchestrate"] }) + "-orchestrate"
+		broker := &unibox.Broker{Launcher: launcher, Unibox: exe, Catalog: func() (unibox.Catalog, error) {
+			return o.manager.Catalog(o.defaultEnv(), o.defaultSandbox())
+		}}
+		req.BeforeSession = func(ctx context.Context, b api.Sandbox, t api.Task) (string, func(), error) {
+			guest, _, err := broker.Start()
+			if err != nil {
+				return "", nil, err
+			}
+			// sbx keeps a mount by the path it resolves to.
+			if real, err := filepath.EvalSymlinks(guest); err == nil {
+				guest = real
+			}
+			target := path.Join(t.Directory, ".unibox")
+			if err := o.manager.SBX.Mount(ctx, b.Name, guest, target); err != nil {
+				broker.Close()
+				return "", nil, fmt.Errorf("the orchestrator cannot reach unibox: %w", err)
+			}
+			done := func() {
+				_ = o.manager.SBX.Unmount(context.WithoutCancel(ctx), b.Name, guest, target)
+				broker.Close()
+			}
+			return unibox.OrchestratorInstructions(path.Join(target, unibox.GuestSocket)), done, nil
+		}
+		if err := o.preflight(cmd, &req); err != nil {
+			return err
+		}
+		return o.runTask(cmd.Context(), req, nil)
+	}}
+	c.Flags().StringVar(&model, "model", "", "The model the orchestrator runs on, such as a light one for a quick plan (default: do_model in config.yaml, else the agent's)")
+	// No subcommands: unibox do approve the merge request is a request.
+	return c
+}
+
+// approveCommand puts a plan to the person, in the pane the broker opens
+// beside the orchestrator's; hidden, as nobody runs it by hand.
+func (o *options) approveCommand() *cobra.Command {
+	var control string
+	c := &cobra.Command{Use: "approve-plan plan", Hidden: true, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		client := unibox.UnixClient(control)
+		var plan unibox.Plan
+		if err := orchestrateCall(client, http.MethodGet, "/plans/"+args[0], &plan); err != nil {
+			return err
+		}
+		fmt.Fprint(o.output, planText(plan))
+		decision := "reject"
+		if o.canAsk() {
+			what := "these " + fmt.Sprint(len(plan.Tasks)) + " tasks"
+			if len(plan.Tasks) == 1 {
+				what = "this task"
+			}
+			yes, err := o.askYes("Start "+what+"?", true)
+			if err != nil {
+				return err
+			}
+			if yes {
+				decision = "approve"
+			}
+		}
+		if err := orchestrateCall(client, http.MethodPost, "/plans/"+args[0]+"/"+decision, &plan); err != nil {
+			return err
+		}
+		fmt.Fprintln(o.output)
+		if plan.Status == "rejected" {
+			fmt.Fprintln(o.output, "rejected; the orchestrator asks what to change")
+		}
+		for _, r := range plan.Results {
+			fmt.Fprintln(o.output, r)
+		}
+		if o.canAsk() {
+			fmt.Fprint(o.output, "\nenter closes this pane")
+			_, _ = bufio.NewReader(o.input).ReadString('\n')
+		}
+		return nil
+	}}
+	c.Flags().StringVar(&control, "control", "", "The broker's control socket")
+	_ = c.MarkFlagRequired("control")
+	return c
+}
+
+func orchestrateCall(client *http.Client, method, route string, into any) error {
+	req, err := http.NewRequest(method, "http://unibox"+route, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("the orchestrator's unibox is gone, its session over: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var refused struct{ Error string }
+		_ = json.NewDecoder(resp.Body).Decode(&refused)
+		return fmt.Errorf("%s", refused.Error)
+	}
+	return json.NewDecoder(resp.Body).Decode(into)
+}
+
+// planText is a plan as the person reads it before approving: each task,
+// where it goes, what it holds and what its agent is told.
+func planText(p unibox.Plan) string {
+	var b strings.Builder
+	title := "Plan"
+	if p.Summary != "" {
+		title += ": " + p.Summary
+	}
+	fmt.Fprintln(&b, listTitle.Render(title))
+	for _, t := range p.Tasks {
+		fmt.Fprintf(&b, "\n%s  env %s", portOn.Render(t.Name), t.Env)
+		if t.Sandbox != "" {
+			fmt.Fprintf(&b, ", sandbox %s", t.Sandbox)
+		}
+		if t.Agent != "" {
+			fmt.Fprintf(&b, ", %s", t.Agent)
+		}
+		fmt.Fprintln(&b)
+		repos := []string{}
+		for _, r := range t.Repos {
+			repos = append(repos, r.Repo+branchSuffix(r.Branch))
+		}
+		if len(repos) == 0 {
+			repos = append(repos, "no repository")
+		}
+		fmt.Fprintf(&b, "  repos: %s", strings.Join(repos, ", "))
+		if t.Branch != "" {
+			fmt.Fprintf(&b, "  branch %s", t.Branch)
+		}
+		if t.Clone {
+			fmt.Fprint(&b, "  cloned")
+		}
+		fmt.Fprintln(&b)
+		for _, line := range strings.Split(strings.TrimSpace(t.Prompt), "\n") {
+			fmt.Fprintln(&b, "  │ "+line)
+		}
+	}
+	fmt.Fprintln(&b)
+	return b.String()
+}
+
+func branchSuffix(branch string) string {
+	if branch == "" {
+		return ""
+	}
+	return " @ " + branch
+}

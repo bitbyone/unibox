@@ -20,6 +20,7 @@ const guideSidebar = [
     items: [
       { text: 'Setting Up: init', link: '/guide/init' },
       { text: 'Tasks', link: '/guide/tasks' },
+      { text: 'Planning Work: do', link: '/guide/do' },
       { text: 'Interactive Lists', link: '/guide/interactive' },
       { text: 'Repository Index', link: '/guide/repos' },
       { text: 'Agent Instructions', link: '/guide/instructions' },

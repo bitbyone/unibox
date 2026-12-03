@@ -65,6 +65,9 @@ type Config struct {
 	// unibox or sbx is out and the env repositories have new commits;
 	// unsaid, it does.
 	UpdateCheck *bool `yaml:"update_check,omitempty" json:"update_check,omitempty"`
+	// DoModel is the model unibox do's orchestrator runs on unless told,
+	// a light one for a quick plan; unsaid, the agent's own.
+	DoModel string `yaml:"do_model,omitempty" json:"do_model,omitempty"`
 	// Ports are the person's for every env: their own, or another mapping
 	// or switch of a port the teams name, under each env's own.
 	Ports map[string]Port `yaml:"ports,omitempty" json:"ports,omitempty"`

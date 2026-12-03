@@ -215,6 +215,8 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 | `--shell` | a shell in the task's directory instead of the agent |
 | `--new` | start claude or codex afresh rather than on the last conversation it had in the task, which it otherwise continues |
 | `--rm` | remove the task once the session ends, unless a clone holds uncommitted files, unpushed commits or stashes |
+| `--prompt <text>` | a first message the agent starts on, in its interactive session |
+| `--model <name>` | the model the agent runs on, as it names them, rather than its default |
 | `--agent <name>` | `claude`, `codex`, `copilot` or `opencode`, when the sandbox has it (default: the task's last, else the env's) |
 | `--task <name>` | the task's name, unique across sandboxes (default: first repository and a digest) |
 | `--mount` | mount the host's directories (default for directories) |
@@ -227,6 +229,19 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 | `--author "Name <email>"` | commit author |
 | `--push` | push the selected local branches first; create a missing one from local HEAD (or a URL's default tip); never forces |
 | `--ignore-local` | use the forge's version despite local changes |
+
+### `unibox do`
+
+```
+unibox do ["what you need"] [--model <name>]
+```
+
+Starts the agent of the sandbox you work in, in a task of no repository
+named `<name>-orchestrate` and removed when it ends, on what you need. It
+plans the work as tasks from what unibox has and puts the plan to you in
+a pane below; approved, each task opens in a window of its own. Runs in
+Rex. `--model` (default: `do_model` in config.yaml) is the model it runs
+on. [Planning Work: do](/guide/do)
 
 ### `unibox resume`
 

@@ -197,6 +197,8 @@ func (o *options) taskCommand(name string) *cobra.Command {
 	if name == "run" {
 		shellFlag(c, &req)
 		rmFlag(c, &req.Remove)
+		c.Flags().StringVar(&req.Prompt, "prompt", "", "A first message the agent starts on, in its interactive session")
+		c.Flags().StringVar(&req.Model, "model", "", "The model the agent runs on, as it names them, rather than its default")
 	}
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		extra := []string{}

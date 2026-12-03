@@ -33,6 +33,18 @@ type Agent struct {
 	// afresh. Without both, every session starts afresh.
 	Resume     func(command []string) []string
 	HadSession string
+
+	// Prompt is how the agent is started on a first message, staying
+	// interactive; without it, the message is its last argument.
+	Prompt func(text string) []string
+}
+
+// PromptArgs are the arguments that start the agent on a first message.
+func (a Agent) PromptArgs(text string) []string {
+	if a.Prompt != nil {
+		return a.Prompt(text)
+	}
+	return []string{text}
 }
 
 // claudeHadSession finds claude's conversations of a directory where it
@@ -95,8 +107,11 @@ var Agents = []Agent{
 		// resume takes the options codex itself does, after it.
 		Resume: func(c []string) []string { return append([]string{c[0], "resume", "--last"}, c[1:]...) }, HadSession: codexHadSession},
 	{ID: "copilot", Command: "copilot", Args: []string{"--yolo"}, CoAuthor: "Copilot <Copilot@users.noreply.github.com>", Config: ".copilot/config.json", Trust: copilotTrust,
-		Resume: func(c []string) []string { return append(slices.Clone(c), "--resume="+sessionArg) }, HadSession: copilotHadSession},
-	{ID: "opencode", Command: "opencode", CoAuthor: "opencode <noreply@opencode.ai>"},
+		Resume: func(c []string) []string { return append(slices.Clone(c), "--resume="+sessionArg) }, HadSession: copilotHadSession,
+		// -p would answer and exit; -i stays in the session.
+		Prompt: func(text string) []string { return []string{"-i", text} }},
+	{ID: "opencode", Command: "opencode", CoAuthor: "opencode <noreply@opencode.ai>",
+		Prompt: func(text string) []string { return []string{"--prompt", text} }},
 }
 
 // AgentFor is the agent a kit's entrypoint starts, by the command's name;

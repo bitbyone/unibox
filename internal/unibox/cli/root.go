@@ -68,7 +68,7 @@ func (o *options) root() *cobra.Command {
 	// the everyday ones stand alone.
 	root.AddCommand(o.taskCommand("run"), o.resumeCommand(), o.initCommand(), o.contextCommand(), o.configCommand(),
 		o.taskGroup(), o.sandboxGroup(), o.envCommand(), o.varCommand(), o.authorCommand(), o.coAuthorCommand(), o.secretCommand(), o.portCommand(), o.networkCommand(), o.repoCommand(),
-		o.doctorCommand(), o.pruneCommand(), o.destroyCommand(), o.versionCommand(), o.updateCheckCommand())
+		o.doCommand(), o.approveCommand(), o.doctorCommand(), o.pruneCommand(), o.destroyCommand(), o.versionCommand(), o.updateCheckCommand())
 	// Alone at a terminal, unibox is its tasks, the list one comes back to
 	// most; anywhere else, or before init, it says how it is used.
 	root.Args = cobra.NoArgs
@@ -205,6 +205,8 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
                commits in the env repositories: releases asked daily,
                repositories fetched every 4 hours, in the background
                (UNIBOX_NO_UPDATE_CHECK=1 stops it too)
+  do_model     the model unibox do's orchestrator runs on, as its agent
+               names them - a light one plans quickly (default: the agent's)
   ssh_agent    whether sandboxes may use your SSH agent (sbx is set to match)
   ssh_sandbox  whether editors and apps reach sandboxes as ssh <sandbox>.sbx
                (sbx is set to match, its daemon restarted)
@@ -258,6 +260,8 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 				return o.success("editors reach a sandbox as ssh <sandbox>.sbx")
 			}
 			return o.success("configuration updated")
+		case "do_model":
+			cfg.DoModel = value
 		case "stop_idle", "ssh_agent", "update_check":
 			v, err := strconv.ParseBool(value)
 			if err != nil {
@@ -302,6 +306,8 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 			cfg.StopIdleSandbox = nil
 		case "update_check":
 			cfg.UpdateCheck = nil
+		case "do_model":
+			cfg.DoModel = ""
 		case "ssh_agent":
 			// Unsaid, a forwarding sbx is refused; so it is turned off.
 			if err := o.setSSHAgent(cmd, false); err != nil {
@@ -346,7 +352,7 @@ func (o *options) setEnvStopIdle(key, env string, v *bool) error {
 	return o.success("configuration updated")
 }
 
-const configKeys = "stop_idle, update_check, ssh_agent, ssh_sandbox, remember_host_commands, claude_remote_control, clipboard_image_paste and clipboard_text_copy"
+const configKeys = "stop_idle, update_check, do_model, ssh_agent, ssh_sandbox, remember_host_commands, claude_remote_control, clipboard_image_paste and clipboard_text_copy"
 
 func configValue(c unibox.Config, key string) (any, error) {
 	switch key {
@@ -362,6 +368,8 @@ func configValue(c unibox.Config, key string) (any, error) {
 	case "ssh_sandbox", "editor_ssh":
 		on, _ := c.EditorSSH()
 		return on, nil
+	case "do_model":
+		return c.DoModel, nil
 	}
 	return nil, fmt.Errorf("unknown configuration key %q", key)
 }
