@@ -10,23 +10,33 @@ import (
 	"strings"
 )
 
-// FindLauncher is the terminal multiplexer unibox runs in that it can open
-// terminals of, or nil: Rex, told by REX_SERVER.
+// FindLauncher is a terminal unibox can open terminals in, or nil when the
+// person has none it supports: Rex, which unibox runs in when REX_SERVER
+// says so, or which is installed beside the terminal it runs in.
 func FindLauncher() Launcher {
-	if os.Getenv("REX_SERVER") == "" {
-		return nil
-	}
 	rex, err := exec.LookPath("rex")
 	if err != nil {
 		return nil
 	}
+	if os.Getenv("REX_SERVER") == "" {
+		// Not in Rex, there is no session in use: what opens, opens in a
+		// session of its own, which the person finds in Rex.
+		return rexLauncher{rex: rex, outside: true}
+	}
 	return rexLauncher{rex: rex, block: os.Getenv("REX_BLOCK")}
 }
 
+// SupportedTerminals says which terminals unibox opens tasks in, for a
+// person who has none of them.
+const SupportedTerminals = "Rex (https://www.superlogical.com/rex/)"
+
 // rexLauncher opens Rex's windows and panes with its own CLI, as the
 // person's: rex finds its server by their environment, which a command of
-// the host's filtered one would lack.
-type rexLauncher struct{ rex, block string }
+// the host's filtered one would lack. Outside Rex, it opens a session.
+type rexLauncher struct {
+	rex, block string
+	outside    bool
+}
 
 func (r rexLauncher) Name() string { return "Rex" }
 
@@ -35,6 +45,9 @@ func (r rexLauncher) Name() string { return "Rex" }
 // window of them as layout lays them out. A terminal is labelled with its
 // title; a window of its own is named by it, one of several by window.
 func (r rexLauncher) Open(ctx context.Context, layout, session, window string, terminals []Terminal) []error {
+	if r.outside && session == "" {
+		session = cmpOr(window, "unibox")
+	}
 	errs := make([]error, len(terminals))
 	blocks := make([]string, len(terminals))
 	sessionID := ""
@@ -100,6 +113,10 @@ func (r rexLauncher) Open(ctx context.Context, layout, session, window string, t
 // session's terminal, then floats it, so it is in that window. Should the
 // float fail, the split still asks.
 func (r rexLauncher) Dialog(ctx context.Context, command []string) error {
+	if r.outside {
+		// No session to float over: the plan waits for unibox plan.
+		return fmt.Errorf("unibox runs outside Rex, where it has no session to ask in")
+	}
 	args := []string{"run", "--split=below", "--label", "unibox", "--shell=none"}
 	if r.block != "" {
 		args = append(args, "-b", r.block)

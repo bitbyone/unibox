@@ -282,6 +282,10 @@ func branchSuffix(branch string) string {
 // the person here, who starts it, has it changed in a word, or leaves it.
 func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked unibox.DoAgent) error {
 	ctx := cmd.Context()
+	// Said before the agent is asked: a plan nothing can open is wasted.
+	if unibox.FindLauncher() == nil {
+		return unibox.Fail(4, "terminal_unsupported", "unibox do opens its tasks in a terminal it supports, and finds none here; it supports %s - install it, then run unibox do again", unibox.SupportedTerminals)
+	}
 	if strings.TrimSpace(request) == "" {
 		if !o.canAsk() {
 			return fmt.Errorf("say what you need: unibox do \"...\"")

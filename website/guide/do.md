@@ -42,7 +42,10 @@ task whose agent waits for you rather than starting on work. The plan
 says each as a field - session, layout, rm, a task with no first
 message - never in what the task's agent is told.
 
-Outside Rex, unibox prints the commands that start the tasks instead.
+unibox opens tasks in [Rex](https://www.superlogical.com/rex/), the one
+terminal it supports so far. Run in another terminal with Rex installed,
+it opens them in a session of their own, which you find in Rex; without
+Rex, unibox do says so before it plans anything.
 
 ## Planning in a conversation
 

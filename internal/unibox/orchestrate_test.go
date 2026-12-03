@@ -386,3 +386,35 @@ func TestAGridOpensRowsOfEqualColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRexIsFoundInItOrBesideIt(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("PATH", bin)
+	t.Setenv("REX_SERVER", "")
+	t.Setenv("REX_BLOCK", "")
+	if l := FindLauncher(); l != nil {
+		t.Fatalf("found %v without rex", l)
+	}
+	mustWriteExecutable(t, filepath.Join(bin, "rex"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+Quote(log)+"\necho '{\"session_id\":\"session:s\",\"initial_windows\":[{\"block_ids\":[\"block:1\"]}],\"block_ids\":[\"block:2\"]}'\n"))
+	// Installed but not in it: a session of its own, and no dialog.
+	l := FindLauncher()
+	if l == nil {
+		t.Fatal("rex installed was not found")
+	}
+	if err := l.Dialog(context.Background(), []string{"u"}); err == nil {
+		t.Fatal("a dialog outside Rex")
+	}
+	l.Open(context.Background(), "", "", "refunds", []Terminal{{"a", []string{"u"}}})
+	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "new refunds ") {
+		t.Fatalf("%s", got)
+	}
+	// In it, the session in use.
+	t.Setenv("REX_SERVER", "unix:///x")
+	t.Setenv("REX_BLOCK", "block:me")
+	_ = os.Remove(log)
+	FindLauncher().Open(context.Background(), "", "", "refunds", []Terminal{{"a", []string{"u"}}})
+	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "run ") {
+		t.Fatalf("%s", got)
+	}
+}
