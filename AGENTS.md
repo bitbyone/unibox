@@ -255,6 +255,12 @@ about it. Keep command output short: pipe through `head`, `tail` or
   A repository's `description` (the team's, or the person's by `repo
   describe`, `e` in the list) is shown where it is picked and told to
   `unibox do`'s agent in the catalog, which finds a repository by it.
+  `repo describe --ai` (`DescribeRepo`, `describe.go`) has the do agent
+  write one headless in a task of its own, a context repository cloned
+  from the forge where it can be (a mounted `.git` is no place for an
+  unwatched agent), removed after, and writes it asking nothing; config
+  writes of repositories are locked (`updateRepos`), as tools describe side
+  by side.
   `instructions:` of the env and each repository become the task's
   `/work/<task>/AGENTS.md` (`CLAUDE.md` a link) before each session.
   `task add-repo` mounts or clones as the task's first repositories were,

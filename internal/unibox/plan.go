@@ -228,7 +228,7 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 	var refused error
 	for tries := 0; tries < 2; {
 		progress("asking " + a.ID)
-		answer, err := m.askAgent(ctx, b.Name, a, command, req.How, planPrompt(c, *req, refused), progress)
+		answer, err := m.askAgent(ctx, b.Name, "/tmp", a, command, req.How, planPrompt(c, *req, refused), progress)
 		if err != nil && req.How.Effort != "" && effortRefused(err) {
 			was := req.How.Effort
 			req.Effort(nextEffort(was))
@@ -236,7 +236,7 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 			continue
 		}
 		if err != nil {
-			return Plan{}, err
+			return Plan{}, fmt.Errorf("could not plan: %w", err)
 		}
 		tries++
 		p, err := readPlan(answer)
@@ -260,12 +260,12 @@ func (r *PlanRequest) Effort(effort string) {
 	r.How.Effort = effort
 }
 
-// askAgent runs the agent headless once, and says its answer.
-func (m *Manager) askAgent(ctx context.Context, sandbox string, a Agent, command []string, how DoAgent, prompt string, progress func(string)) (string, error) {
+// askAgent runs the agent headless once in dir, and says its answer.
+func (m *Manager) askAgent(ctx context.Context, sandbox, dir string, a Agent, command []string, how DoAgent, prompt string, progress func(string)) (string, error) {
 	args := withEnv(a.Env, a.headlessArgs(command, how, prompt))
 	out, w := io.Pipe()
 	var errout bytes.Buffer
-	cmd := m.SBX.Exec(ctx, sandbox, Command{Args: args, Directory: "/tmp", Output: w, Error: &errout})
+	cmd := m.SBX.Exec(ctx, sandbox, Command{Args: args, Directory: dir, Output: w, Error: &errout})
 	var answer string
 	var readErr error
 	var wg sync.WaitGroup
@@ -280,9 +280,9 @@ func (m *Manager) askAgent(ctx context.Context, sandbox string, a Agent, command
 	wg.Wait()
 	switch {
 	case readErr != nil:
-		return "", fmt.Errorf("%s could not plan: %w", a.ID, readErr)
+		return "", fmt.Errorf("%s failed: %w", a.ID, readErr)
 	case runErr != nil && answer == "":
-		return "", fmt.Errorf("%s could not plan: %s: %w", a.ID, firstLine(cmpOr(errout.String(), answer)), runErr)
+		return "", fmt.Errorf("%s failed: %s: %w", a.ID, firstLine(cmpOr(errout.String(), answer)), runErr)
 	}
 	return answer, nil
 }

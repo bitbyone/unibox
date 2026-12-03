@@ -438,6 +438,7 @@ unibox repo ls [-e <env>]
 unibox repo add [name] <url|directory> [--ref <branch>] [--default always|on|off] [--context true|false] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
 unibox repo default <name> always|on|off|- [-e <env>] [--env-repo]
 unibox repo describe <name> <text>|- [-e <env>] [--env-repo]
+unibox repo describe <name> --ai [-e <env>] [--env-repo] [--json]
 unibox repo rm <name> [-e <env> | -g, --every-env | --env-repo]
 unibox repo recent [-e <env> | --all]
 unibox repo recent rm <path|url>... [-e <env> | --all]
@@ -462,10 +463,17 @@ same from wherever a task starts.
 repository's envs, into `config.yaml`, over the team's; `-` takes it back.
 `describe` says in short what a repository is and what you call it, over
 the team's description alike; it is shown in the lists, and `unibox do`'s
-agent is told it, so "the ng frontend" finds `fe-my2n`. `rm` forgets one
+agent is told it, so "the ng frontend" finds `fe-my2n`. `--ai` has
+`unibox do`'s agent (its agent, model and effort) write it: the
+repository is read in the env's sandbox, in a task of its own removed
+after - a checkout of yours cloned from its forge, mounted only where it
+has none - from its README and agent instructions to its code where those
+leave it unclear. It is written at once, asking nothing, and printed;
+`--json` gives `{env, repo, description}`, for a tool calling it in the
+background. `rm` forgets one
 of yours; the team's stay.
 List keys: `/` filter, `n` new task with it, `space` off/on/always, `a`
-add, `e` describe, `d` remove yours. `recent` lists the repositories your tasks in the
+add, `e` describe, `i` describe by AI, `d` remove yours. `recent` lists the repositories your tasks in the
 env's sandboxes have held, the newest first, which `task new` and adding
 to a task offer beside the index (`--all`: every env's); `recent rm`
 forgets them by path or address.

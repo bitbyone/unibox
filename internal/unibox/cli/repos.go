@@ -82,7 +82,7 @@ task with one.`, Example: "  unibox repo ls\n  unibox repo add adrs https://gitl
 		fmt.Fprintln(w, "REPO\tROLE\tREF\tDEFAULT\tFROM\tURL\tDESCRIPTION")
 		for _, name := range sorted(env.Repos) {
 			r := env.Repos[name]
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, repoRole(r), cmp.Or(r.Ref, "-"), repoDefaultText(r), repoFrom(r.From), r.URL, r.Description)
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, repoRole(r), cmp.Or(r.Ref, "-"), repoDefaultText(r), repoFrom(r.From), r.URL, oneLine(r.Description))
 		}
 		return w.Flush()
 	}}
@@ -171,21 +171,50 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		return o.success(fmt.Sprintf("repository %s of env %s is %s, %s", args[0], name, r.Default, cmp.Or(repoFrom(r.DefaultFrom), "as nothing says otherwise")))
 	}}
 	def.Flags().BoolVar(&defEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
-	var describeEnvRepo bool
-	describe := &cobra.Command{Use: "describe name text|-", Args: cobra.ExactArgs(2), Short: "Say in short what a repository is, over the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
+	var describeEnvRepo, describeAI bool
+	describe := &cobra.Command{Use: "describe name text|-|--ai", Args: func(cmd *cobra.Command, args []string) error {
+		if describeAI {
+			return cobra.ExactArgs(1)(cmd, args)
+		}
+		return cobra.ExactArgs(2)(cmd, args)
+	}, Short: "Say in short what a repository is, over the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
 that differs from its name - "the ng frontend" of fe-my2n. It is shown
 where the repository is picked, and unibox do's agent is told it, so it
 finds the repository by what you call it. A team's repository is
-described for you alone; - takes your description back.`, RunE: func(cmd *cobra.Command, args []string) error {
+described for you alone; - takes your description back.
+
+--ai has unibox do's agent write it: the repository is read in the env's
+sandbox, in a task of its own removed after, from its README and agent
+instructions to its code where those leave it unclear. The description
+is written at once, asking nothing, and printed (--json for tools).`, RunE: func(cmd *cobra.Command, args []string) error {
 		name, err := o.envName(envFlag)
 		if err != nil {
 			return err
+		}
+		scope := unibox.Scope{Env: name, EnvRepo: describeEnvRepo}
+		if describeAI {
+			var text string
+			err := o.spinning(func(progress func(string)) (err error) {
+				was := o.manager.Progress
+				o.manager.Progress = progress
+				defer func() { o.manager.Progress = was }()
+				text, err = o.manager.DescribeRepo(cmd.Context(), scope, args[0], func(what string) { progress("describing " + args[0] + " · " + what) })
+				return err
+			})
+			if err != nil {
+				return err
+			}
+			if o.json {
+				return o.write(map[string]any{"api_version": api.Version, "env": name, "repo": args[0], "description": text})
+			}
+			fmt.Fprintln(o.output, text)
+			return nil
 		}
 		text := args[1]
 		if text == "-" {
 			text = ""
 		}
-		if err := o.manager.SetRepoDescription(unibox.Scope{Env: name, EnvRepo: describeEnvRepo}, args[0], text); err != nil {
+		if err := o.manager.SetRepoDescription(scope, args[0], text); err != nil {
 			return err
 		}
 		env, err := o.manager.Config.LoadEnv(name)
@@ -198,6 +227,7 @@ described for you alone; - takes your description back.`, RunE: func(cmd *cobra.
 		return o.success(fmt.Sprintf("repository %s of env %s has no description", args[0], name))
 	}}
 	describe.Flags().BoolVar(&describeEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
+	describe.Flags().BoolVar(&describeAI, "ai", false, "Have unibox do's agent read the repository and write it, asking nothing")
 	c.AddCommand(ls, addCmd, rm, def, describe, o.repoRecentCommand(&envFlag))
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		if o.json || !o.interactive {
@@ -347,6 +377,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
 			{key: "e", name: "describe", help: "describe"},
+			{key: "i", name: "describe-ai", help: "describe by AI"},
 		}}
 		for _, name := range sorted(env.Repos) {
 			r := env.Repos[name]
@@ -361,7 +392,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			if r.IsContext() {
 				role = portOff.Render(role)
 			}
-			m.rows = append(m.rows, []string{name, role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), cmp.Or(r.Description, r.URL)})
+			m.rows = append(m.rows, []string{name, role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), cmp.Or(oneLine(r.Description), r.URL)})
 			m.ids = append(m.ids, name)
 		}
 		return m, nil
@@ -391,6 +422,8 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 				args = append(args, "--env-repo")
 			}
 			return o.quietStep(cmd, args...)
+		case "describe-ai":
+			return errListDone, o.runStep(cmd, "repo", "describe", name, "--ai", "-e", envName)
 		case "describe":
 			env, err := o.manager.Config.LoadEnv(envName)
 			if err != nil {
@@ -678,7 +711,7 @@ func repoItems(repos map[string]unibox.IndexedRepo) []pickItem {
 	items := []pickItem{}
 	for _, n := range names {
 		r := repos[n]
-		about := cmp.Or(r.Description, r.URL)
+		about := cmp.Or(oneLine(r.Description), r.URL)
 		if r.Default == unibox.RepoAlways {
 			about = "always · " + about
 		}
@@ -687,3 +720,7 @@ func repoItems(repos map[string]unibox.IndexedRepo) []pickItem {
 	}
 	return items
 }
+
+// oneLine is a description of paragraphs as one line, for a row of a
+// list, which cuts it to the terminal.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

@@ -415,6 +415,13 @@ func (c *Config) setEnvRepo(key string, er EnvRepoConfig) {
 // scope s says, and checks every env's index still reads. change is given
 // the env repo's key for that scope.
 func (m *Manager) updateRepos(s Scope, change func(c Config, key string, repos map[string]IndexedRepo) error) error {
+	// Read and written whole: descriptions written side by side, as tools
+	// describe repositories in the background, would undo each other.
+	lock, err := LockFile(filepath.Join(m.Paths.Config, "config.lock"), false, true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	c, err := m.Paths.LoadConfig()
 	if err != nil {
 		return err
