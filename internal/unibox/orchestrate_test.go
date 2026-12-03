@@ -344,3 +344,22 @@ func TestRexAsksInADialogOverTheSession(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+func TestWhatAnAgentIsToldNamesNoTerminal(t *testing.T) {
+	t.Parallel()
+	// The plan is a contract of sessions, windows and splits in general;
+	// the launcher alone knows the terminal it opens them in.
+	c := catalogFixture()
+	for name, text := range map[string]string{
+		"plan format":   PlanFormat,
+		"orchestrator":  OrchestratorInstructions,
+		"other tasks":   TaskSpawnInstructions,
+		"headless plan": planPrompt(c, PlanRequest{Request: "x"}, nil),
+	} {
+		for _, word := range []string{"Rex", "rex ", "herdr", "tmux"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s names %q", name, word)
+			}
+		}
+	}
+}

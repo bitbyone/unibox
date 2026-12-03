@@ -577,9 +577,10 @@ const PlanFormat = `What the words mean
   with nobody there to explain more.
 - An env is the person's sandbox definition; the env's sandbox runs its
   tasks. Tasks go to the person's current env unless they name another.
-- The terminal - Rex - has sessions, each of windows, also called tabs;
-  a window holds one terminal, or several split beside each other.
-  Words map to the plan so:
+- How the tasks' terminals open is said in general terms, whatever
+  terminal the person uses, which unibox opens them in: a session holds
+  windows, also called tabs; a window holds one terminal, or several
+  split beside each other. Words map to the plan so:
   - "a new session", "in its own session": session, named.
   - "tabs", "windows", "each in its own tab", or nothing said: layout
     windows (or left out) - a window each, named by its task.
