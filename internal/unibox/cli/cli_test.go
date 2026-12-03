@@ -570,8 +570,22 @@ func TestAToolAddsARepositoryByItsAddressAndDescribesItSo(t *testing.T) {
 	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.Description != "the ng frontend" || r.URL != address {
 		t.Fatalf("%+v", cfg.Envs["dev"].Repos)
 	}
-	// A name another address has is not taken over.
-	if _, _, err := run(t, paths, "", "repo", "add", "https://gitlab.example.com/other/fe-my2n.git"); err == nil || !strings.Contains(err.Error(), "name this one") {
-		t.Fatalf("%v", err)
+	// A name another address has is not taken over: its group tells it
+	// apart, then the groups over that, then a number.
+	for _, c := range []struct{ address, name string }{
+		{"https://gitlab.example.com/og/fe-my2n.git", "og-fe-my2n"},
+		{"git@gitlab.example.com:my2n/og/fe-my2n.git", "my2n-og-fe-my2n"},
+		{"https://gitlab.example.com/fe-my2n.git", "fe-my2n-2"},
+		// The same address spelled otherwise is the one there.
+		{"https://gitlab.example.com/my2n/og/fe-my2n", "my2n-og-fe-my2n"},
+	} {
+		out, _, err := run(t, paths, "", "repo", "add", c.address, "--json")
+		if err != nil || !strings.Contains(out, `"repo": "`+c.name+`"`) {
+			t.Fatalf("%s: %v %s", c.address, err, out)
+		}
+	}
+	cfg, _ = paths.LoadConfig()
+	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.URL != address {
+		t.Fatalf("%+v", r)
 	}
 }

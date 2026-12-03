@@ -460,8 +460,10 @@ without a name it is named after the checkout's directory or the
 address, and a directory is kept as its checkout's top under `~`, the
 same from wherever a task starts. A repository the env names already -
 by that address, or as a checkout of it - added again without a name is
-that one, and a name another address has is refused, so a tool may add
-what it works with as often as it likes; `--json` says the name it has
+that one, and a name another address has is never taken over: the
+groups over it tell it apart (`og-devices` of `.../og/devices.git`,
+then `my2n-og-devices`), then a number. So a tool may add what it works
+with as often as it likes; `--json` says the name it has
 (`repo`), and whether it was `added`.
 `default` writes your say for the env, or with `--env-repo` its
 repository's envs, into `config.yaml`, over the team's; `-` takes it back.

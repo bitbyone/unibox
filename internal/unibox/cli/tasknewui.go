@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -619,7 +620,41 @@ func recentRows(ctx context.Context, recent []unibox.RecentRepo, have []taskRepo
 // repoNameOf is a name for a repository from its checkout or address, as
 // a task's directory and the index take one.
 func repoNameOf(source string) string {
-	base := strings.TrimSuffix(path.Base(filepath.ToSlash(source)), ".git")
+	return nameOfPart(strings.TrimSuffix(path.Base(filepath.ToSlash(source)), ".git"))
+}
+
+// repoNamesOf are the names a repository may be given, the first not
+// taken: its own, then with the groups or directories over it before it,
+// nearest first - og-devices of .../og/devices.git - then numbered.
+func repoNamesOf(source string) []string {
+	p := filepath.ToSlash(source)
+	if u, err := url.Parse(source); err == nil && u.Host != "" {
+		p = u.Path
+	} else if i := strings.Index(p, ":"); i > 0 && !strings.Contains(p[:i], "/") && !strings.HasPrefix(p, "~") {
+		p = p[i+1:] // git@host:group/repo.git
+	}
+	parts := slices.DeleteFunc(strings.Split(strings.TrimSuffix(strings.Trim(p, "/"), ".git"), "/"), func(s string) bool { return s == "" || s == "~" || s == "." || s == ".." })
+	base := repoNameOf(source)
+	out := []string{base}
+	name := base
+	for i := len(parts) - 2; i >= 0 && len(out) < 4; i-- {
+		group := nameOfPart(parts[i])
+		if group == "repo" || unibox.ValidName(group+"-"+name) != nil {
+			break
+		}
+		name = group + "-" + name
+		out = append(out, name)
+	}
+	for n := 2; n < 100; n++ {
+		out = append(out, fmt.Sprintf("%s-%d", base, n))
+	}
+	return out
+}
+
+// nameOfPart is a part of a path as a name: lower case, anything else a
+// hyphen; "repo" where nothing of it is left.
+func nameOfPart(part string) string {
+	base := part
 	name := strings.Trim(strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':

@@ -122,8 +122,8 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		}
 		// A repository the env names already - by this address, or as a
 		// checkout of it - added again unnamed is that one, so a tool adding
-		// what it works with adds nothing twice and replaces nothing of the
-		// person's; a name taken by another address is not taken over.
+		// what it works with adds nothing twice; a name another address
+		// has is never taken over, the groups over it telling it apart.
 		if name == "" && scope.Env != "" {
 			if env, err := o.manager.Config.LoadEnv(scope.Env); err == nil {
 				if known, err := env.FindRepo(cmd.Context(), add.URL); err == nil {
@@ -133,8 +133,13 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 					// Said more of, it is that one changed, at its own address.
 					name, add.URL = known, env.Repos[known].URL
 				}
-				if was, taken := env.Repos[repoNameOf(add.URL)]; taken && was.URL != add.URL {
-					return fmt.Errorf("env %s names %s already, as %s; name this one: unibox repo add <name> %s", scope.Env, repoNameOf(add.URL), was.URL, add.URL)
+				if name == "" {
+					for _, n := range repoNamesOf(add.URL) {
+						if _, taken := env.Repos[n]; !taken {
+							name = n
+							break
+						}
+					}
 				}
 			}
 		}
