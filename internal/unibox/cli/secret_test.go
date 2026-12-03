@@ -1061,7 +1061,7 @@ func TestTheEnvsReposAreNamedAndEveryNewTaskTakesThoseThatSayAlways(t *testing.T
 	// A file of the name where unibox runs - a binary built there - is no
 	// checkout, and the name stays the index's.
 	here := t.TempDir()
-	if err := os.WriteFile(filepath.Join(here, "api"), []byte("binary"), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(here, "api"), []byte("binary"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(here)
