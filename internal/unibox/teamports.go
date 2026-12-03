@@ -144,7 +144,7 @@ type teamDoc struct {
 	// whole machine, by TeamSettingKeys.
 	Settings map[string]bool `yaml:"settings"`
 	// Do is how unibox do plans in the env's sandbox.
-	Do TeamDo `yaml:"do"`
+	Do TeamDo `yaml:"do_orchestrator"`
 	// VersionRequired is the oldest release of unibox that reads the file as
 	// the team means it, checked before the rest is read.
 	VersionRequired string `yaml:"version_required"`

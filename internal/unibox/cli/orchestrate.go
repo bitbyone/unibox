@@ -68,7 +68,7 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		return o.runTask(cmd.Context(), req, nil)
 	}}
 	c.Flags().StringVar(&effort, "effort", "", "The reasoning effort it plans with, such as low for a quick plan (default: the team's for the agent, else the agent's)")
-	c.Flags().StringVar(&agent, "agent", "", "The agent that plans, when the sandbox has it (default: the team's do.agent, else the sandbox's)")
+	c.Flags().StringVar(&agent, "agent", "", "The agent that plans, when the sandbox has it (default: the team's do_orchestrator.agent, else the sandbox's)")
 	c.Flags().BoolVar(&chat, "chat", false, "Plan with the agent in a conversation in this terminal, rather than at once")
 	c.Flags().StringVar(&model, "model", "", "The model the orchestrator runs on, such as a light one for a quick plan (default: do_model of the env, else of every env, else the agent's)")
 	// No subcommands: unibox do approve the merge request is a request.

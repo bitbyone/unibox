@@ -76,7 +76,7 @@ of the repository or one, so everyone plans alike - and with which agent,
 where the sandbox has several:
 
 ```yaml
-do:
+do_orchestrator:
   agent: claude
   agents:
     claude: {model: haiku, effort: low}

@@ -136,19 +136,19 @@ func (c Config) LoadEnv(name string) (Env, error) {
 		instructions = append(instructions, doc.Instructions)
 		if doc.Do.Agent != "" {
 			if err := ValidName(doc.Do.Agent); err != nil {
-				return fmt.Errorf("%s: do.agent: %w", file, err)
+				return fmt.Errorf("%s: do_orchestrator.agent: %w", file, err)
 			}
 			do.Agent = doc.Do.Agent
 		}
 		for agent, a := range doc.Do.Agents {
 			if err := ValidName(agent); err != nil {
-				return fmt.Errorf("%s: do.agents: %w", file, err)
+				return fmt.Errorf("%s: do_orchestrator.agents: %w", file, err)
 			}
 			if strings.ContainsAny(a.Model, " \t\n") {
-				return fmt.Errorf("%s: do.agents.%s.model: %q is no agent's model", file, agent, a.Model)
+				return fmt.Errorf("%s: do_orchestrator.agents.%s.model: %q is no agent's model", file, agent, a.Model)
 			}
 			if a.Effort != "" && !slices.Contains(Efforts, a.Effort) {
-				return fmt.Errorf("%s: do.agents.%s.effort is one of %s, not %q", file, agent, strings.Join(Efforts, ", "), a.Effort)
+				return fmt.Errorf("%s: do_orchestrator.agents.%s.effort is one of %s, not %q", file, agent, strings.Join(Efforts, ", "), a.Effort)
 			}
 			was := do.Agents[agent]
 			do.Agents[agent] = DoAgent{Model: cmp.Or(a.Model, was.Model), Effort: cmp.Or(a.Effort, was.Effort)}

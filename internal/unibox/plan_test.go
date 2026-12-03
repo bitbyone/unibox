@@ -102,7 +102,7 @@ func TestTheTeamSaysTheAgentAndModelsUniboxDoPlansWith(t *testing.T) {
 	t.Parallel()
 	m, _ := managerFixture(t)
 	file := m.Config.Envs["dev"].Files[0]
-	write(t, TeamFile(file), "do:\n  agent: claude\n  agents:\n    claude: {model: haiku, effort: low}\n    copilot: {model: gpt-5.1-mini}\n")
+	write(t, TeamFile(file), "do_orchestrator:\n  agent: claude\n  agents:\n    claude: {model: haiku, effort: low}\n    copilot: {model: gpt-5.1-mini}\n")
 	env := mustEnv(t, m)
 	if env.Do.Agent != "claude" || env.Do.Agents["copilot"].Model != "gpt-5.1-mini" || env.Do.Agents["claude"].Effort != "low" {
 		t.Fatalf("%+v", env.Do)
@@ -128,8 +128,8 @@ func TestTheTeamSaysTheAgentAndModelsUniboxDoPlansWith(t *testing.T) {
 		}
 	}
 	for text, want := range map[string]string{
-		"do:\n  agents:\n    claude: {model: two words}\n": "do.agents.claude.model",
-		"do:\n  agents:\n    claude: {effort: fast}\n":     "do.agents.claude.effort",
+		"do_orchestrator:\n  agents:\n    claude: {model: two words}\n": "do_orchestrator.agents.claude.model",
+		"do_orchestrator:\n  agents:\n    claude: {effort: fast}\n":     "do_orchestrator.agents.claude.effort",
 	} {
 		write(t, TeamFile(file), text)
 		if _, err := m.Config.LoadEnv("dev"); err == nil || !strings.Contains(err.Error(), want) {

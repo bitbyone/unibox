@@ -241,7 +241,7 @@ Asks the agent of the sandbox you work in, once and headless, to plan
 what you need as tasks from what unibox has, and shows the plan: start
 it, change it in a sentence, or leave it. Started, each task opens in Rex
 as it asks, laid out and named. `--agent` is the agent that plans
-(default: the team's `do.agent`, else the sandbox's), `--model` its model
+(default: the team's `do_orchestrator.agent`, else the sandbox's), `--model` its model
 (default: your `do_model` for the env, else for every env, else the
 team's), `--effort` its reasoning effort (default: the team's);
 `--chat` plans in a conversation instead, approved in a dialog over it.

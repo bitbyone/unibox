@@ -277,7 +277,7 @@ about it. Keep command output short: pipe through `head`, `tail` or
   and copilot print as JSON lines for the spinner and the answer, and a
   plan `CheckPlan` refuses is asked again once with why. Which agent plans, on
   which model and effort, is `DoAgent`: what was asked, the person's
-  `do_model`, the team's `do:` of the env (`TeamDo`), the sandbox's agent;
+  `do_model`, the team's `do_orchestrator:` of the env (`TeamDo`), the sandbox's agent;
   `howArgs` says model and effort as each agent takes them. `--chat` runs
   the agent in a bare `<name>-orchestrate` task with `--rm` instead.
   Every agent's session (`runTask` sets `sessionHook`) gets a `Broker`
