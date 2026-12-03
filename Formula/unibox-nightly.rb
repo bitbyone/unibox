@@ -5,30 +5,30 @@
 class UniboxNightly < Formula
   desc "Wrapper over Docker Sandboxes for running coding agents locally"
   homepage "https://bitbyone.github.io/unibox/"
-  version "0.12-pre.1"
+  version "0.12-pre.2"
   license "MIT"
 
   conflicts_with "unibox", because: "both install the unibox command"
 
   on_macos do
     on_arm do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.1/unibox_0.12-pre.1_darwin_arm64.tar.gz"
-      sha256 "9f906f01bf7760aca8ccf04cadc408888598db385e5e689c134041073ca54888"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.2/unibox_0.12-pre.2_darwin_arm64.tar.gz"
+      sha256 "d2b8b2aa49485f09184327ad404c4360288456253bba5adc6efe72eba874f6e1"
     end
     on_intel do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.1/unibox_0.12-pre.1_darwin_amd64.tar.gz"
-      sha256 "97aec3f7c64bc3dfcd8846e9f4cd57501522db8721847bf7508066b6f214eac4"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.2/unibox_0.12-pre.2_darwin_amd64.tar.gz"
+      sha256 "a791b83744c72066d541331957ba9750244130ef78a7d89ab6f576fa02cf2de4"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.1/unibox_0.12-pre.1_linux_arm64.tar.gz"
-      sha256 "8fd7b00d122d2468c63d66936f8aa343885f9703e3acaea5d4d0545a5aa1203a"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.2/unibox_0.12-pre.2_linux_arm64.tar.gz"
+      sha256 "b3ed60b68dc87d4806625e9f6e6fe191258b32e9f59b2ded85ff560f07a4c414"
     end
     on_intel do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.1/unibox_0.12-pre.1_linux_amd64.tar.gz"
-      sha256 "5f51fb40957705198fb1b335a016e6ba590d73e7c484ffe239edeb3434d83644"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.2/unibox_0.12-pre.2_linux_amd64.tar.gz"
+      sha256 "a60f273474e0e51ac71f2027a0559e02c90cd5238482f94866d0b4b481f944ca"
     end
   end
 
