@@ -185,6 +185,10 @@ func (o *options) doctorCommand() *cobra.Command {
 				continue
 			}
 			add(area, "files", "pass", strings.Join(env.SBX.Files, ", "), "")
+			// Left be, as they may be a newer unibox's; a typo shows here.
+			for _, k := range unibox.UnknownTeamKeys(env.Config.Files) {
+				add(area, "unknown key", "warn", k, "a newer unibox reads it, which an upgrade brings; otherwise the team mistyped it")
+			}
 			if err := unibox.CheckLineEndings(env); err != nil {
 				add(area, "line endings", "fail", err.Error(), "")
 			}

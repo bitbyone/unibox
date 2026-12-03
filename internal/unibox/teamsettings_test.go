@@ -77,10 +77,14 @@ func TestATeamsFileNeedingANewerUniboxIsRefused(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != "unibox_outdated" || !strings.Contains(err.Error(), "needs unibox 0.10 or newer, and this is 0.9") {
 		t.Fatalf("%v", err)
 	}
-	// Without it, a key it does not know says it may be newer.
-	write(t, filepath.Join(root, "unibox.yaml"), "something_new: true\n")
-	if _, err := ReadTeamPorts([]string{file}); err == nil || !strings.Contains(err.Error(), "newer unibox than this 0.9") {
-		t.Fatalf("%v", err)
+	// Without it, a key it does not know is left be, and named apart, so
+	// a team writing for a newer unibox stops no one on this one.
+	write(t, filepath.Join(root, "unibox.yaml"), "something_new: true\nsecrets:\n  jira: {optional: true, later_key: 1}\n")
+	if _, err := ReadTeamPorts([]string{file}); err != nil {
+		t.Fatal(err)
+	}
+	if keys := UnknownTeamKeys([]string{file}); len(keys) != 2 || !strings.Contains(keys[0], "something_new") || !strings.Contains(keys[1], "later_key") {
+		t.Fatalf("%q", keys)
 	}
 	write(t, filepath.Join(root, "unibox.yaml"), "version_required: \"0.9\"\n")
 	if _, err := ReadTeamPorts([]string{file}); err != nil {

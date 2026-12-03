@@ -30,6 +30,10 @@ Ready for sbx 0.55.
 
 ### Fixes
 
+- **A key in the team's unibox.yaml that your unibox does not know no
+  longer stops it.** It is left be, and `unibox doctor` names it: a newer
+  release's, or a typo. A team that needs a newer unibox says so with
+  `version_required`. [Files](/reference/files)
 - **A token that could not be replaced says so.** On macOS, a token an
   older sbx stored for a sandbox could not be replaced by a newer one,
   and the sandbox went on using the old token while unibox said the new

@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/tobola/unibox/internal/version"
 )
 
 // TeamFile is the file of unibox's own beside an sbxenv file, in which a
@@ -156,10 +153,10 @@ type teamDoc struct {
 // sbxenv files, as sbx merges the files themselves. A file that is not
 // there says nothing.
 func readTeamFiles(sbxenvFiles []string, each func(name, from string, doc teamDoc) error) error {
-	read := func(name, from string) error {
-		b, err := os.ReadFile(name)
+	for _, f := range teamFiles(sbxenvFiles) {
+		b, err := os.ReadFile(f.name)
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			continue
 		}
 		if err != nil {
 			return err
@@ -170,36 +167,67 @@ func readTeamFiles(sbxenvFiles []string, each func(name, from string, doc teamDo
 			VersionRequired string `yaml:"version_required"`
 		}
 		if err := yaml.Unmarshal(b, &needs); err == nil {
-			if err := requireUnibox(name, needs.VersionRequired); err != nil {
+			if err := requireUnibox(f.name, needs.VersionRequired); err != nil {
 				return err
 			}
 		}
+		// A key this release does not know is left be: a team that writes
+		// one for a newer unibox must not stop everyone on an older one.
+		// Doctor names it (UnknownTeamKeys); a team that needs it heeded
+		// says so with version_required.
 		var doc teamDoc
-		d := yaml.NewDecoder(bytes.NewReader(b))
-		d.KnownFields(true)
-		if err := d.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-			if strings.Contains(err.Error(), "not found in type") {
-				return fmt.Errorf("%s: %w; the team may write it for a newer unibox than this %s: %s", name, err, version.String(), upgradeHint())
-			}
-			return fmt.Errorf("%s: %w", name, err)
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			return fmt.Errorf("%s: %w", f.name, err)
 		}
-		return each(name, from, doc)
-	}
-	repos := map[string]bool{}
-	for _, f := range sbxenvFiles {
-		if r := RepoFile(f); r != "" && !repos[r] {
-			repos[r] = true
-			if err := read(r, FromRepo); err != nil {
-				return err
-			}
-		}
-	}
-	for _, f := range sbxenvFiles {
-		if err := read(TeamFile(f), FromEnv); err != nil {
+		if err := each(f.name, f.from, doc); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type teamFile struct{ name, from string }
+
+// teamFiles are the team's files of an env, in the order they are read.
+func teamFiles(sbxenvFiles []string) []teamFile {
+	out := []teamFile{}
+	repos := map[string]bool{}
+	for _, f := range sbxenvFiles {
+		if r := RepoFile(f); r != "" && !repos[r] {
+			repos[r] = true
+			out = append(out, teamFile{r, FromRepo})
+		}
+	}
+	for _, f := range sbxenvFiles {
+		out = append(out, teamFile{TeamFile(f), FromEnv})
+	}
+	return out
+}
+
+// UnknownTeamKeys says of each of the team's files of an env the keys
+// this release does not know: written for a newer unibox, or mistyped.
+func UnknownTeamKeys(sbxenvFiles []string) []string {
+	out := []string{}
+	for _, f := range teamFiles(sbxenvFiles) {
+		b, err := os.ReadFile(f.name)
+		if err != nil {
+			continue
+		}
+		d := yaml.NewDecoder(bytes.NewReader(b))
+		d.KnownFields(true)
+		var doc teamDoc
+		err = d.Decode(&doc)
+		var typeErr *yaml.TypeError
+		if !errors.As(err, &typeErr) {
+			continue
+		}
+		for _, e := range typeErr.Errors {
+			if strings.Contains(e, "not found in type") {
+				out = append(out, f.name+": "+e)
+			}
+		}
+	}
+	return out
 }
 
 // ReadTeamPorts reads the ports the team names for an env, a later file's

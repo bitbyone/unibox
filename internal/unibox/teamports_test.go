@@ -57,13 +57,22 @@ func TestTheTeamsPortsAreReadBesideTheSbxenvFilesAndThePersonsWin(t *testing.T) 
 		"ports:\n  web: {port: 3000, url: x}\n":         "not url",
 		"ports:\n  web: {port: 3000, default: maybe}\n": "on or off",
 		"ports:\n  web: 3000\n":                         "a team's port is",
-		"port:\n  web: {port: 3000}\n":                  "port not found",
 	} {
 		write("bad.unibox.yaml", text)
 		_, err := ReadTeamPorts([]string{filepath.Join(dir, "bad.sbxenv.yaml")})
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "bad.unibox.yaml") {
 			t.Errorf("%q: %v", text, err)
 		}
+	}
+	// A mistyped key stops nothing, as it may be a newer unibox's; doctor
+	// names it.
+	write("bad.unibox.yaml", "port:\n  web: {port: 3000}\n")
+	bad := []string{filepath.Join(dir, "bad.sbxenv.yaml")}
+	if _, err := ReadTeamPorts(bad); err != nil {
+		t.Fatal(err)
+	}
+	if keys := UnknownTeamKeys(bad); len(keys) != 1 || !strings.Contains(keys[0], "bad.unibox.yaml") || !strings.Contains(keys[0], "port not found") {
+		t.Fatalf("%q", keys)
 	}
 	// What a person keeps for the team's port is no more than they changed.
 	b, err := Port{Default: false}.MarshalYAML()

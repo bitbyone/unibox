@@ -181,9 +181,11 @@ are each person's for the whole machine. One the person has not said is
 taken without a question, by `init` and when a sandbox is created or
 started, and told; one they said otherwise `init` asks again, the team's
 answer first, and leaves as they answer. Envs whose files give one
-different values decide nothing of it. `version_required` is read
-before the rest: an older unibox refuses the files and says how to
-update, rather than failing on a key it does not know.
+different values decide nothing of it. A key unibox does not know
+stops nothing: an older unibox leaves it be, and `unibox doctor` names
+it, as a newer release's or a typo. When the files mean nothing without
+a newer key, say so with `version_required`, which is read before the
+rest: an older unibox then refuses the files and says how to update.
 
 A port is `{port, description, default}`, `default` on or off. A
 repository is its address alone, or the keys above; an address that starts

@@ -662,7 +662,10 @@ never in an sbxenv.
   description, default}`, `default` off unless said. sbx never reads the
   file, so it limits nobody without unibox; that is why it is not a field
   of the sbxenv, which sbx would refuse or a newer sbx might mean
-  otherwise. The file is read strictly, an unknown key an error. Of an
+  otherwise. A key unibox does not know is left be and named by doctor:
+  read strictly, a key a team added for a newer unibox stopped everyone
+  on an older one (`optional` of a token, before 0.12 was out), and a
+  team that needs one heeded says `version_required`. Of an
   env's several files, a later one's ports win, as its sbxenv does.
   `unibox.yaml` at the root of the repository (the first directory up
   with `.git`) names ports for every env in it, under the env's own file.
