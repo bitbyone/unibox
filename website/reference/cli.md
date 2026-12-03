@@ -244,6 +244,16 @@ as it asks, laid out and named. `--model` is the model it plans on
 `--chat` plans in a conversation instead, approved in a dialog over it.
 `-y` starts the plan unasked. [Planning Work: do](/guide/do)
 
+### `unibox plan`
+
+```
+unibox plan [plan]
+```
+
+Puts a plan an agent proposed to you: by its id, or without one, the
+plans waiting, the one you pick. Started, its tasks open as `unibox do`
+opens them; rejected, the agent asks what to change.
+
 ### `unibox resume`
 
 ```

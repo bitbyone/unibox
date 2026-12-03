@@ -87,6 +87,10 @@ func (w spinnerWriter) Write(p []byte) (int, error) {
 // runTask runs a task's session as the manager does, with a spinner saying
 // what is under way until the session takes the terminal.
 func (o *options) runTask(ctx context.Context, req unibox.Request, extra []string) error {
+	// Every agent's session may put a plan of more tasks to the person.
+	if !req.Shell && req.BeforeSession == nil {
+		req.BeforeSession = o.sessionHook("")
+	}
 	f, ok := o.log.(*os.File)
 	if !ok || o.json || !term.IsTerminal(int(f.Fd())) {
 		return o.manager.Run(ctx, req, o.input, o.output, o.log, extra)

@@ -275,18 +275,23 @@ about it. Keep command output short: pipe through `head`, `tail` or
   the catalog and `PlanFormat` are its prompt, each agent's
   `headlessArgs` start it, `agentAnswer` reads the events claude, codex
   and copilot print as JSON lines for the spinner and the answer, and a
-  plan `CheckPlan` refuses is asked again once with why. With `--chat` the
-  orchestrator is the sandbox's agent in a bare `<name>-orchestrate` task
-  with `--rm`, its first message what the person typed (`Request.Prompt`,
-  each agent's `PromptArgs`). `Broker` (`orchestrate.go`) answers two unix
-  sockets while the session lasts: the guest's, mounted into the task
-  (`Request.BeforeSession`; sbx carries a socket through a mount), which
-  reads the `Catalog` and proposes a `Plan`, and the control one, on the
-  host alone, through which the dialog `Launcher.Dialog` floats
-  (`approve-plan`, hidden, top-level so `do` takes any words) decides it.
-  A plan is names `CheckPlan` holds to the catalog; unibox makes each
-  `unibox run` itself (`RunArgs`) and opens it with `Launcher.Open`. Rex
-  is the one launcher, by `REX_SERVER`.
+  plan `CheckPlan` refuses is asked again once with why. `--chat` runs
+  the agent in a bare `<name>-orchestrate` task with `--rm` instead.
+  Every agent's session (`runTask` sets `sessionHook`) gets a `Broker`
+  (`orchestrate.go`) on a unix socket mounted into its task's `.unibox`
+  (sbx carries a socket through a mount; the point is rmdir'd as root
+  after, `UnmountSocket`), named in `UNIBOX_SOCKET`, and is told of it in
+  its own home instructions between marks (`HomeInstructions`,
+  `homeInstructionsScript`), which leaves `sessionDir` as it was. The
+  socket reads the `Catalog` and proposes a `Plan`, nothing more: a plan
+  waits in the host's `plans/` files (`planstore.go`), decided by
+  `unibox plan`, which the dialog `Launcher.Dialog` floats over the
+  session runs, and every list tells of. A plan is names `CheckPlan`
+  holds to the catalog - and to the checkouts tasks mount, which stay on
+  their branch (`sharedCheckout`, also in `resolveForTask`) - checked
+  again as it starts (`RecheckPlan`); unibox makes each `unibox run`
+  itself (`RunArgs`) and opens them with `Launcher.Open`. Rex is the one
+  launcher, by `REX_SERVER`.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it
   stays and says so. Unibox's own AGENTS.md and its CLAUDE.md link are no

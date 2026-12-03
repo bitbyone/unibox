@@ -76,7 +76,7 @@ printf '%s\n' "$(printf '{"type":"result","is_error":false,"result":%s}' "$(prin
 	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
 		t.Fatal(err)
 	}
-	c, err := m.Catalog("dev", "dev")
+	c, err := m.Catalog("dev", "dev", "")
 	if err != nil {
 		t.Fatal(err)
 	}

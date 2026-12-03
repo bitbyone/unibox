@@ -6,19 +6,20 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/tobola/unibox/internal/unibox/api"
 )
 
 // An orchestrator is an agent in a sandbox that plans the person's work as
@@ -75,6 +76,8 @@ type Catalog struct {
 	Context struct {
 		Env     string `json:"env,omitempty"`
 		Sandbox string `json:"sandbox,omitempty"`
+		// Task is the task asked from, whose repositories "these" are.
+		Task string `json:"task,omitempty"`
 	} `json:"context"`
 	Envs  []CatalogEnv  `json:"envs"`
 	Tasks []CatalogTask `json:"tasks"`
@@ -101,18 +104,29 @@ type CatalogRecent struct {
 	Source string `json:"source"`
 }
 
-// CatalogTask is a task there is already, whose name is taken.
+// CatalogTask is a task there is already, whose name is taken, with its
+// repositories by the source a plan names them by.
 type CatalogTask struct {
-	Name    string   `json:"name"`
-	Sandbox string   `json:"sandbox"`
-	Env     string   `json:"env"`
-	Repos   []string `json:"repos,omitempty"`
+	Name    string            `json:"name"`
+	Sandbox string            `json:"sandbox"`
+	Env     string            `json:"env"`
+	Repos   []CatalogTaskRepo `json:"repos,omitempty"`
 }
 
-// Catalog gathers what the person's envs, sandboxes and tasks are.
-func (m *Manager) Catalog(contextEnv, contextSandbox string) (Catalog, error) {
+type CatalogTaskRepo struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	Branch string `json:"branch,omitempty"`
+	// Mounted is the person's checkout, which stays on Branch while the
+	// task has it.
+	Mounted bool `json:"mounted,omitempty"`
+}
+
+// Catalog gathers what the person's envs, sandboxes and tasks are, asked
+// in an env and sandbox, and from a task or "".
+func (m *Manager) Catalog(contextEnv, contextSandbox, task string) (Catalog, error) {
 	var c Catalog
-	c.Context.Env, c.Context.Sandbox = contextEnv, contextSandbox
+	c.Context.Env, c.Context.Sandbox, c.Context.Task = contextEnv, contextSandbox, task
 	for _, name := range slices.Sorted(maps.Keys(m.Config.Envs)) {
 		env, err := m.Config.LoadEnv(name)
 		if err != nil {
@@ -137,7 +151,7 @@ func (m *Manager) Catalog(contextEnv, contextSandbox string) (Catalog, error) {
 		for _, t := range b.Tasks {
 			ct := CatalogTask{Name: t.Name(), Sandbox: b.Name, Env: b.Env}
 			for _, r := range t.Repositories {
-				ct.Repos = append(ct.Repos, r.Name)
+				ct.Repos = append(ct.Repos, CatalogTaskRepo{Name: r.Name, Source: cmpOr(r.HostPath, r.URL), Branch: r.Branch, Mounted: r.Mounted})
 			}
 			c.Tasks = append(c.Tasks, ct)
 		}
@@ -181,6 +195,8 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	for _, t := range c.Tasks {
 		taken[t.Name] = true
 	}
+	// The plan's own tasks share a checkout as tasks there are do.
+	c.Tasks = slices.Clone(c.Tasks)
 	for i := range p.Tasks {
 		t := &p.Tasks[i]
 		if !plannedName.MatchString(t.Name) {
@@ -215,13 +231,42 @@ func (c Catalog) CheckPlan(p *Plan) error {
 			if !indexed && !recent {
 				return fmt.Errorf("task %s: env %s has no repository %q; choose one of its repos by name, or a recent one by source", t.Name, env.Name, r.Repo)
 			}
+			if err := c.sharedCheckout(*t, r); err != nil {
+				return err
+			}
 		}
+		// A task planned before one is there by the time it starts.
+		planned := CatalogTask{Name: t.Name, Env: t.Env}
+		for _, r := range t.Repos {
+			if branch := cmpOr(r.Branch, t.Branch); !t.Clone && branch != "" {
+				planned.Repos = append(planned.Repos, CatalogTaskRepo{Name: r.Repo, Source: r.Repo, Branch: branch, Mounted: true})
+			}
+		}
+		c.Tasks = append(c.Tasks, planned)
 		if t.Agent != "" && !plannedName.MatchString(t.Agent) {
 			return fmt.Errorf("task %s: agent %q is no agent's name", t.Name, t.Agent)
 		}
 		for _, b := range append([]string{t.Branch}, branchesOf(t.Repos)...) {
 			if b != "" && (strings.HasPrefix(b, "-") || strings.ContainsAny(b, " \t\n~^:?*[\\")) {
 				return fmt.Errorf("task %s: %q is no branch name", t.Name, b)
+			}
+		}
+	}
+	return nil
+}
+
+// sharedCheckout refuses a planned task that would switch the person's
+// checkout another task mounts to another branch, changing its files
+// under it; on the same branch, two tasks share it well.
+func (c Catalog) sharedCheckout(t PlannedTask, r PlannedRepo) error {
+	branch := cmpOr(r.Branch, t.Branch)
+	if t.Clone || branch == "" {
+		return nil
+	}
+	for _, other := range c.Tasks {
+		for _, o := range other.Repos {
+			if o.Mounted && o.Source == r.Repo && o.Branch != branch {
+				return fmt.Errorf("task %s: %s is mounted by task %s on branch %s, which branch %s would change under it; plan this task with clone true, or on branch %s", t.Name, r.Repo, other.Name, o.Branch, branch, o.Branch)
 			}
 		}
 	}
@@ -283,68 +328,62 @@ type Terminal struct {
 	Command []string
 }
 
-// Broker answers an orchestrator's socket while its session lasts.
+// Broker answers a session's socket while the session lasts: what there
+// is to choose from, and a plan to put to the person, which waits in the
+// host's plan files until they decide it in a dialog or with unibox plan.
 type Broker struct {
+	Paths Paths
 	// Catalog is read afresh for each question, as tasks come and go.
-	Catalog  func() (Catalog, error)
+	Catalog func() (Catalog, error)
+	// Launcher asks the person in a dialog over the session, or nil when
+	// unibox cannot open one: the plan then waits for unibox plan.
 	Launcher Launcher
-	// Unibox is this program, which the terminals it opens run.
+	// Unibox is this program, which the dialog runs.
 	Unibox string
+	// From is the task the session works in, and Sandbox its sandbox.
+	From, Sandbox string
 
-	mu    sync.Mutex
-	plans map[string]*brokerPlan
-	dirs  []string
-	srv   []*http.Server
-}
-
-type brokerPlan struct {
-	Plan
-	decided chan struct{}
+	dir string
+	srv *http.Server
 }
 
 // GuestSocket is the socket's name in the directory mounted into the
-// orchestrator's task.
+// session's task.
 const GuestSocket = "unibox.sock"
 
-// Start listens on two sockets in directories of their own: the guest's,
-// mounted into the sandbox, and the control one, which stays on the host
-// and alone decides a plan. It says both directories.
-func (br *Broker) Start() (guestDir, controlSocket string, err error) {
-	br.plans = map[string]*brokerPlan{}
+// SocketDir is where a task's socket is in the sandbox: its directory's
+// .unibox.
+func SocketDir(t api.Task) string { return path.Join(t.Directory, ".unibox") }
+
+// Start listens on the socket, in a directory of its own to mount, which
+// it says.
+func (br *Broker) Start() (string, error) {
 	// The temporary directory's path is short enough for a socket's.
-	for _, side := range []string{"guest", "control"} {
-		dir, err := os.MkdirTemp("", "unibox-"+side+"-")
-		if err != nil {
-			br.Close()
-			return "", "", err
-		}
-		br.dirs = append(br.dirs, dir)
-		name := filepath.Join(dir, GuestSocket)
-		l, err := net.Listen("unix", name)
-		if err != nil {
-			br.Close()
-			return "", "", fmt.Errorf("cannot listen on %s: %w", name, err)
-		}
-		mux := br.guestMux()
-		if side == "control" {
-			mux = br.controlMux()
-		}
-		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-		br.srv = append(br.srv, srv)
-		go func() { _ = srv.Serve(l) }()
+	dir, err := os.MkdirTemp("", "unibox-")
+	if err != nil {
+		return "", err
 	}
-	return br.dirs[0], filepath.Join(br.dirs[1], GuestSocket), nil
+	br.dir = dir
+	name := filepath.Join(dir, GuestSocket)
+	l, err := net.Listen("unix", name)
+	if err != nil {
+		br.Close()
+		return "", fmt.Errorf("cannot listen on %s: %w", name, err)
+	}
+	br.srv = &http.Server{Handler: br.mux(), ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = br.srv.Serve(l) }()
+	return dir, nil
 }
 
-// Close stops answering and removes the sockets.
+// Close stops answering and removes the socket.
 func (br *Broker) Close() {
-	for _, s := range br.srv {
-		_ = s.Close()
+	if br.srv != nil {
+		_ = br.srv.Close()
 	}
-	for _, d := range br.dirs {
-		_ = os.RemoveAll(d)
+	if br.dir != "" {
+		_ = os.RemoveAll(br.dir)
 	}
-	br.srv, br.dirs = nil, nil
+	br.srv, br.dir = nil, ""
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -359,10 +398,10 @@ func refuse(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
-// maxPlanBytes bounds what an orchestrator may send.
+// maxPlanBytes bounds what an agent may send.
 const maxPlanBytes = 256 << 10
 
-func (br *Broker) guestMux() *http.ServeMux {
+func (br *Broker) mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /catalog", func(w http.ResponseWriter, r *http.Request) {
 		c, err := br.Catalog()
@@ -390,94 +429,46 @@ func (br *Broker) guestMux() *http.ServeMux {
 			return
 		}
 		p.ID, p.Status, p.Results = newPlanID(), "pending", nil
-		bp := &brokerPlan{Plan: p, decided: make(chan struct{})}
-		br.mu.Lock()
-		br.plans[p.ID] = bp
-		br.mu.Unlock()
-		if err := br.Launcher.Dialog(context.WithoutCancel(r.Context()), []string{br.Unibox, "approve-plan", "--control", br.controlSocket(), p.ID}); err != nil {
-			br.decide(p.ID, "rejected", []string{"the person could not be asked: " + err.Error()})
+		if err := br.Paths.SavePlan(StoredPlan{Plan: p, From: br.From, Sandbox: br.Sandbox, Created: time.Now()}); err != nil {
+			refuse(w, http.StatusInternalServerError, err)
+			return
 		}
-		writeJSON(w, http.StatusAccepted, br.plan(p.ID))
+		// Not asked in a dialog, the plan waits for unibox plan, which
+		// every list tells of.
+		if br.Launcher != nil {
+			_ = br.Launcher.Dialog(context.WithoutCancel(r.Context()), []string{br.Unibox, "plan", p.ID, "--dialog"})
+		}
+		writeJSON(w, http.StatusAccepted, p)
 	})
 	mux.HandleFunc("GET /plans/{id}", func(w http.ResponseWriter, r *http.Request) {
-		br.mu.Lock()
-		bp, ok := br.plans[r.PathValue("id")]
-		br.mu.Unlock()
-		if !ok {
+		sp, err := br.Paths.LoadPlan(r.PathValue("id"))
+		// A session reads its own plans alone.
+		if err != nil || sp.From != br.From {
 			refuse(w, http.StatusNotFound, fmt.Errorf("there is no plan %s", r.PathValue("id")))
 			return
 		}
 		// ?wait=SECONDS waits for the person's decision that long.
 		if secs, err := strconv.Atoi(r.URL.Query().Get("wait")); err == nil && secs > 0 {
-			select {
-			case <-bp.decided:
-			case <-time.After(time.Duration(min(secs, 3600)) * time.Second):
-			case <-r.Context().Done():
+			deadline := time.After(time.Duration(min(secs, 3600)) * time.Second)
+			tick := time.NewTicker(300 * time.Millisecond)
+			defer tick.Stop()
+		wait:
+			for sp.Status == "pending" {
+				select {
+				case <-deadline:
+					break wait
+				case <-r.Context().Done():
+					return
+				case <-tick.C:
+					if now, err := br.Paths.LoadPlan(sp.ID); err == nil {
+						sp = now
+					}
+				}
 			}
 		}
-		writeJSON(w, http.StatusOK, br.plan(bp.ID))
+		writeJSON(w, http.StatusOK, sp.Plan)
 	})
 	return mux
-}
-
-func (br *Broker) controlMux() *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /plans/{id}", func(w http.ResponseWriter, r *http.Request) {
-		p := br.plan(r.PathValue("id"))
-		if p.ID == "" {
-			refuse(w, http.StatusNotFound, fmt.Errorf("there is no plan %s", r.PathValue("id")))
-			return
-		}
-		writeJSON(w, http.StatusOK, p)
-	})
-	mux.HandleFunc("POST /plans/{id}/{decision}", func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		p := br.plan(id)
-		switch {
-		case p.ID == "":
-			refuse(w, http.StatusNotFound, fmt.Errorf("there is no plan %s", id))
-			return
-		case p.Status != "pending":
-			refuse(w, http.StatusConflict, fmt.Errorf("plan %s is %s already", id, p.Status))
-			return
-		}
-		if r.PathValue("decision") != "approve" {
-			br.decide(id, "rejected", nil)
-			writeJSON(w, http.StatusOK, br.plan(id))
-			return
-		}
-		results := LaunchPlan(context.WithoutCancel(r.Context()), br.Launcher, br.Unibox, p)
-		br.decide(id, "approved", results)
-		writeJSON(w, http.StatusOK, br.plan(id))
-	})
-	return mux
-}
-
-func (br *Broker) controlSocket() string {
-	if len(br.dirs) < 2 {
-		return ""
-	}
-	return filepath.Join(br.dirs[1], GuestSocket)
-}
-
-func (br *Broker) plan(id string) Plan {
-	br.mu.Lock()
-	defer br.mu.Unlock()
-	if bp, ok := br.plans[id]; ok {
-		return bp.Plan
-	}
-	return Plan{}
-}
-
-func (br *Broker) decide(id, status string, results []string) {
-	br.mu.Lock()
-	defer br.mu.Unlock()
-	bp, ok := br.plans[id]
-	if !ok || bp.Status != "pending" {
-		return
-	}
-	bp.Status, bp.Results = status, results
-	close(bp.decided)
 }
 
 func newPlanID() string {
@@ -494,46 +485,48 @@ func UnixClient(socket string) *http.Client {
 	}}}
 }
 
-// ErrNoLauncher is an orchestrator started where unibox can open no
-// terminals.
-var ErrNoLauncher = errors.New("unibox do opens each task in a terminal of its own, which it can in Rex; run it in a Rex terminal")
-
-// OrchestratorInstructions are what the orchestrator's AGENTS.md tells it,
-// with the socket where it reaches unibox.
-func OrchestratorInstructions(socket string) string {
-	return strings.ReplaceAll(`## You orchestrate
+// OrchestratorInstructions are what the orchestrator's AGENTS.md tells
+// it, of the socket its session has in $UNIBOX_SOCKET.
+const OrchestratorInstructions = `## You orchestrate
 
 The person tells you what they need done. You do not do the work here:
 you plan it as tasks, each a session of its own - an agent in a sandbox
 with the repositories it needs, started on a prompt you write - and put
-the plan to the person, who approves it in a dialog over this one. unibox
-then opens each task in a window of its own.
+the plan to the person, who approves it in a dialog over this session or
+with unibox plan. unibox then opens each task as the plan lays them out.
 
-unibox answers at the socket SOCKET, over HTTP:
+Plan with the person in the conversation; when they agree, put the plan
+to unibox as your own instructions on starting other tasks say.
+`
 
-- What there is to choose from - envs with their sandbox, the
-  repositories each env's tasks can take (by name from its repos, or a
-  recent one by its source), the tasks there are, whose names are taken,
-  and the person's context, the env a task goes to unless it says:
+// TaskSpawnInstructions are what every session's agent is told, in its
+// own instructions, of starting other tasks through its socket.
+const TaskSpawnInstructions = `## Starting other unibox tasks
 
-      curl -s --unix-socket SOCKET http://unibox/catalog
+When the person asks you to start another task - a session of its own,
+in a sandbox, with repositories and branches - put a plan to unibox at
+the socket in $UNIBOX_SOCKET, if it is set; never start one unasked. The
+person approves or rejects it, and unibox opens the tasks; you go on
+with your work here meanwhile.
 
-- Put a plan to the person; the answer has its id:
+- What there is to choose from - envs, their repositories, the tasks
+  there are, and in context.task this one, with its repositories by the
+  source a plan names them by:
 
-      curl -s --unix-socket SOCKET -H 'Content-Type: application/json' \
-        -d @plan.json http://unibox/plans
+      curl -s --unix-socket "$UNIBOX_SOCKET" http://unibox/catalog
 
-- Wait up to ten minutes for their decision - approved, with what was
-  started, or rejected:
+- Put the plan; the answer has its id:
 
-      curl -s --unix-socket SOCKET 'http://unibox/plans/ID?wait=600'
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/plans
 
-`+PlanFormat+`- Choose from the catalog only; ask the person when what they need is
-  not in it. Say the plan in the conversation before you put it to them.
-- Rejected, ask the person what to change, and put a new plan.
-- Without curl, python3's http.client over an AF_UNIX socket does the same.
-`, "SOCKET", socket)
-}
+- Wait up to two minutes for the decision, approved with what was
+  started, or rejected; ask the person what to change when rejected:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" 'http://unibox/plans/ID?wait=120'
+
+` + PlanFormat + `- Choose from the catalog only; ask the person when what they need is
+  not in it.
+`
 
 // PlanFormat is how a plan is written, as an orchestrator is told it,
 // with the chat or without.
@@ -564,6 +557,40 @@ const PlanFormat = `A plan:
   at most six; as the person asks. title: that window's name, a word or
   two of the work; a window of its own is named by its task.
 - Name tasks and the title as the person says, else by the work, short.
+- A repository the person's checkout of is mounted by a task (mounted in
+  the catalog's tasks) stays on that task's branch: plan another branch
+  of it only with clone true, and two tasks of a plan on one checkout on
+  one branch.
 - Each task's agent knows nothing but its prompt and its repositories:
   write the prompt for it to work alone.
 `
+
+// UnmountSocket takes a session's socket out of its task, mount point and
+// all: sbx makes the point as root, and left there it would be taken for
+// work of the task's.
+func (m *Manager) UnmountSocket(ctx context.Context, sandbox, host, target string) {
+	_ = m.SBX.Unmount(ctx, sandbox, host, target)
+	_ = m.SBX.Exec(ctx, sandbox, Command{User: "root", Args: []string{"sh", "-c", `[ ! -d "$1" ] || rmdir -- "$1"`, "sh", target}}).Run()
+}
+
+// RecheckPlan checks a plan again just before it starts, against what
+// there is now: a task made, or a checkout mounted on another branch,
+// since it was planned.
+func (m *Manager) RecheckPlan(p *Plan, env, sandbox, from string) error {
+	c, err := m.Catalog(env, sandbox, from)
+	if err != nil {
+		return err
+	}
+	if err := c.CheckPlan(p); err != nil {
+		return fmt.Errorf("unibox refused the plan before starting it: %w", err)
+	}
+	return nil
+}
+
+// EnvOfSandbox is the env a sandbox was made from, or "".
+func (m *Manager) EnvOfSandbox(sandbox string) string {
+	if s, err := m.Paths.ReadState(); err == nil {
+		return s.Sandboxes[sandbox].Env
+	}
+	return ""
+}

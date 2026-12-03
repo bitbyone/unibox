@@ -73,11 +73,15 @@ func (m *Manager) task(ctx context.Context, req Request, b *api.Sandbox, resume 
 	if len(req.Repositories) == 0 {
 		return api.Task{}, fmt.Errorf("no repository selected; pass --repo <path-or-url>, or unibox resume <task> for a prepared one")
 	}
-	repos, err := resolveForTask(ctx, req)
+	state, err := m.Paths.ReadState()
 	if err != nil {
 		return api.Task{}, err
 	}
-	state, err := m.Paths.ReadState()
+	repos, err := resolveForTask(ctx, req, state, req.Task)
+	if err != nil {
+		return api.Task{}, err
+	}
+	state, err = m.Paths.ReadState()
 	if err != nil {
 		return api.Task{}, err
 	}
@@ -197,7 +201,9 @@ func replaceTask(b *api.Sandbox, t api.Task) {
 
 // resolveForTask turns a request's repositories into the forge clones a task
 // holds, pushing first when asked, and refuses what would lose local work.
-func resolveForTask(ctx context.Context, req Request) ([]api.Repository, error) {
+// resolveForTask resolves a request's repositories for task self, or a new
+// one for "", the other tasks there are in state.
+func resolveForTask(ctx context.Context, req Request, state State, self string) ([]api.Repository, error) {
 	repos, needs, err := ResolveRepositories(ctx, req)
 	if err != nil {
 		return nil, err
@@ -232,6 +238,9 @@ func resolveForTask(ctx context.Context, req Request) ([]api.Repository, error) 
 		}
 	}
 	if req.Mount {
+		if err = sharedCheckout(ctx, state, self, repos); err != nil {
+			return nil, err
+		}
 		if err = switchMounted(ctx, repos); err != nil {
 			return nil, err
 		}
@@ -312,7 +321,11 @@ func (m *Manager) AddRepositories(ctx context.Context, req Request) (api.Task, [
 			}
 		}
 	}
-	repos, err := resolveForTask(ctx, req)
+	state, err := m.Paths.ReadState()
+	if err != nil {
+		return t, nil, err
+	}
+	repos, err := resolveForTask(ctx, req, state, t.ID)
 	if err != nil {
 		return t, nil, err
 	}
@@ -706,20 +719,21 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 			fmt.Fprintf(m.Log, "removed task %s\n", t.Name())
 		}
 	}
-	more := ""
+	var given SessionExtra
 	if req.BeforeSession != nil {
-		said, done, err := req.BeforeSession(ctx, b, t)
-		if err != nil {
+		if given, err = req.BeforeSession(ctx, b, t); err != nil {
 			m.finishRun(b, run, lease, usage, taskLock, after)
 			return err
 		}
-		more = said
-		then := after
-		after = func() {
-			done()
-			then()
+		if given.Done != nil {
+			then := after
+			after = func() {
+				given.Done()
+				then()
+			}
 		}
 	}
+	more := given.Instructions
 	defer m.finishRun(b, run, lease, usage, taskLock, after)
 	// What the task's agents are told is written before each session; with
 	// it, a session starts above the repositories, where AGENTS.md is.
@@ -761,7 +775,7 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		name, _, _ := strings.Cut(a.CoAuthor, " <")
 		env = append(env, "UNIBOX_AGENT="+name, "UNIBOX_CO_AUTHOR="+a.CoAuthor)
 	}
-	env = append(env, m.sshEnv()...)
+	env = append(append(env, m.sshEnv()...), given.Env...)
 	args = withEnv(env, args)
 	if resumed != nil {
 		resumed = withEnv(env, resumed)
@@ -775,6 +789,9 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		if err := m.mergeAgentConfig(ctx, b, a, a.Trust(dirs)); err != nil {
 			fmt.Fprintf(m.Log, "unibox: %s may ask whether to trust the directory: %v\n", a.ID, err)
 		}
+	}
+	if given.Home != "" && a.HomeInstructions != "" {
+		told += homeInstructionsScript(a.HomeInstructions, given.Home)
 	}
 	script := told + sessionScript(run.ID, args)
 	if resumed != nil {
@@ -1259,4 +1276,13 @@ func withoutBase(repos []api.Repository) []api.Repository {
 		out[i].Base, out[i].Context = "", false
 	}
 	return out
+}
+
+// SessionExtra is what a session is given besides its task: instructions
+// added to the task's AGENTS.md, a part of the agent's own instructions in
+// its home, variables for its process, and what to do once it is over.
+type SessionExtra struct {
+	Instructions, Home string
+	Env                []string
+	Done               func()
 }

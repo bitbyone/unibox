@@ -79,10 +79,19 @@ func (o *options) startUpdateCheck(releases, repos bool) {
 }
 
 // notices are what a person at a terminal is told under a list's title
-// and after a command: an env repository on a branch being tried first,
-// told whether or not updates are checked, then what is newer.
+// and after a command: plans waiting, then an env repository on a branch
+// being tried, told whether or not updates are checked, then what is newer.
 func (o *options) notices(ctx context.Context) []unibox.Notice {
-	out := o.manager.Config.BranchNotices(ctx)
+	// A plan waiting for the person comes first: an agent waits on it.
+	out := []unibox.Notice{}
+	if pending, err := o.paths.PendingPlans(); err == nil && len(pending) > 0 {
+		what := "plan from " + pending[0].From + " waiting"
+		if len(pending) > 1 {
+			what = fmt.Sprintf("%d plans waiting", len(pending))
+		}
+		out = append(out, unibox.Notice{What: what, Run: "unibox plan"})
+	}
+	out = append(out, o.manager.Config.BranchNotices(ctx)...)
 	if !o.manager.Config.UpdateChecks() {
 		return out
 	}

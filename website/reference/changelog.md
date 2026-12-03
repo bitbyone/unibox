@@ -20,6 +20,10 @@ Ready for sbx 0.55.
   it on a light model. Ask for the tasks side by side or one above
   another, and they open so in one window.
   [Planning Work: do](/guide/do)
+- **Start tasks from a task.** Ask any agent for another task - its
+  repositories, branches, cloned or mounted - and it proposes it; you
+  approve in a dialog over the session in Rex, or with `unibox plan`,
+  while it works on. [Planning Work: do](/guide/do#from-any-task)
 - `unibox run --prompt "..."` starts the agent on a first message, and
   `--model` on a model of your choosing.
 - **Try a merge request's envs and kits.** `unibox env branch` puts the
@@ -46,6 +50,10 @@ Ready for sbx 0.55.
   repository of its own.
 
 ### Fixes
+
+- **A checkout another task works in is not switched under it.** A task
+  that would switch your checkout another task mounts to another branch
+  is refused, saying to clone instead or take the same branch.
 
 - **A key in the team's unibox.yaml that your unibox does not know no
   longer stops it.** It is left be, and `unibox doctor` names it: a newer

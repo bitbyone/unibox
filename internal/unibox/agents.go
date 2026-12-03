@@ -37,6 +37,10 @@ type Agent struct {
 	// Prompt is how the agent is started on a first message, staying
 	// interactive; without it, the message is its last argument.
 	Prompt func(text string) []string
+
+	// HomeInstructions is a guest shell expression of the file in its home
+	// the agent reads its own instructions from in every directory.
+	HomeInstructions string
 }
 
 // PromptArgs are the arguments that start the agent on a first message.
@@ -102,15 +106,19 @@ var Agents = []Agent{
 	// and unibox's commit hook takes out the co-author an agent names of
 	// itself where the person keeps agents from crediting themselves.
 	{ID: "claude", Command: "claude", Args: []string{"--dangerously-skip-permissions"}, CoAuthor: "Claude <noreply@anthropic.com>", Config: ".claude.json", Env: []string{"DISABLE_AUTOUPDATER=1"}, Trust: claudeTrust,
-		Resume: func(c []string) []string { return append(slices.Clone(c), "--continue") }, HadSession: claudeHadSession},
+		HomeInstructions: `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md"`,
+		Resume:           func(c []string) []string { return append(slices.Clone(c), "--continue") }, HadSession: claudeHadSession},
 	{ID: "codex", Command: "codex", Args: []string{"--dangerously-bypass-approvals-and-sandbox"}, CoAuthor: "Codex <noreply@openai.com>", Setup: codexSetup,
+		// An override takes the place of AGENTS.md, so it is written there.
+		HomeInstructions: `"$(h=${CODEX_HOME:-$HOME/.codex}; if [ -f "$h/AGENTS.override.md" ]; then echo "$h/AGENTS.override.md"; else echo "$h/AGENTS.md"; fi)"`,
 		// resume takes the options codex itself does, after it.
 		Resume: func(c []string) []string { return append([]string{c[0], "resume", "--last"}, c[1:]...) }, HadSession: codexHadSession},
 	{ID: "copilot", Command: "copilot", Args: []string{"--yolo"}, CoAuthor: "Copilot <Copilot@users.noreply.github.com>", Config: ".copilot/config.json", Trust: copilotTrust,
-		Resume: func(c []string) []string { return append(slices.Clone(c), "--resume="+sessionArg) }, HadSession: copilotHadSession,
+		HomeInstructions: `"$HOME/.copilot/copilot-instructions.md"`,
+		Resume:           func(c []string) []string { return append(slices.Clone(c), "--resume="+sessionArg) }, HadSession: copilotHadSession,
 		// -p would answer and exit; -i stays in the session.
 		Prompt: func(text string) []string { return []string{"-i", text} }},
-	{ID: "opencode", Command: "opencode", CoAuthor: "opencode <noreply@opencode.ai>",
+	{ID: "opencode", Command: "opencode", CoAuthor: "opencode <noreply@opencode.ai>", HomeInstructions: `"$HOME/.config/opencode/AGENTS.md"`,
 		Prompt: func(text string) []string { return []string{"--prompt", text} }},
 }
 

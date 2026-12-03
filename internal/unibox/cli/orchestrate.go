@@ -4,9 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -40,14 +38,6 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		if !chat {
 			return o.doHeadless(cmd, strings.Join(args, " "), model)
 		}
-		launcher := unibox.FindLauncher()
-		if launcher == nil {
-			return unibox.ErrNoLauncher
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
 		req := unibox.Request{Bare: true, Remove: true, New: true, Prompt: strings.Join(args, " ")}
 		o.defaultTarget(&req)
 		// The model is the env's, as another env's agent may lack it.
@@ -59,29 +49,8 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		req.Model = cmp.Or(model, envModel)
 		taken := o.taskNames()
 		req.Task = unibox.FreshTaskName(func(n string) bool { return taken[n+"-orchestrate"] }) + "-orchestrate"
-		broker := &unibox.Broker{Launcher: launcher, Unibox: exe, Catalog: func() (unibox.Catalog, error) {
-			return o.manager.Catalog(o.defaultEnv(), o.defaultSandbox())
-		}}
-		req.BeforeSession = func(ctx context.Context, b api.Sandbox, t api.Task) (string, func(), error) {
-			guest, _, err := broker.Start()
-			if err != nil {
-				return "", nil, err
-			}
-			// sbx keeps a mount by the path it resolves to.
-			if real, err := filepath.EvalSymlinks(guest); err == nil {
-				guest = real
-			}
-			target := path.Join(t.Directory, ".unibox")
-			if err := o.manager.SBX.Mount(ctx, b.Name, guest, target); err != nil {
-				broker.Close()
-				return "", nil, fmt.Errorf("the orchestrator cannot reach unibox: %w", err)
-			}
-			done := func() {
-				_ = o.manager.SBX.Unmount(context.WithoutCancel(ctx), b.Name, guest, target)
-				broker.Close()
-			}
-			return unibox.OrchestratorInstructions(path.Join(target, unibox.GuestSocket)), done, nil
-		}
+		// The orchestrator's session is any session's, told more: to plan.
+		req.BeforeSession = o.sessionHook(unibox.OrchestratorInstructions)
 		if err := o.preflight(cmd, &req); err != nil {
 			return err
 		}
@@ -93,68 +62,136 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 	return c
 }
 
-// approveCommand puts a plan to the person, in the pane the broker opens
-// beside the orchestrator's; hidden, as nobody runs it by hand.
-func (o *options) approveCommand() *cobra.Command {
-	var control string
-	c := &cobra.Command{Use: "approve-plan plan", Hidden: true, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		client := unibox.UnixClient(control)
-		var plan unibox.Plan
-		if err := orchestrateCall(client, http.MethodGet, "/plans/"+args[0], &plan); err != nil {
-			return err
+// sessionHook gives an agent's session a socket of its own, through
+// which the agent may put a plan of more tasks to the person while the
+// session lasts, and the instructions of how; told is what the task's
+// AGENTS.md adds, for an orchestrator. Without the socket - its mount
+// refused, say - the session runs all the same.
+func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandbox, t api.Task) (unibox.SessionExtra, error) {
+	return func(ctx context.Context, b api.Sandbox, t api.Task) (unibox.SessionExtra, error) {
+		br := &unibox.Broker{Paths: o.paths, Launcher: unibox.FindLauncher(), Unibox: o.exe(), From: t.Name(), Sandbox: b.Name,
+			Catalog: func() (unibox.Catalog, error) { return o.manager.Catalog(b.Env, b.Name, t.Name()) }}
+		dir, err := br.Start()
+		if err != nil {
+			fmt.Fprintf(o.manager.Log, "unibox: the agent cannot start other tasks: %v\n", err)
+			return unibox.SessionExtra{}, nil
 		}
-		fmt.Fprint(o.output, planText(plan))
-		decision := "reject"
-		if o.canAsk() {
-			what := "these " + fmt.Sprint(len(plan.Tasks)) + " tasks"
-			if len(plan.Tasks) == 1 {
-				what = "this task"
-			}
-			yes, err := o.askYes("Start "+what+"?", true)
+		// sbx keeps a mount by the path it resolves to.
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = real
+		}
+		target := unibox.SocketDir(t)
+		if err := o.manager.SBX.Mount(ctx, b.Name, dir, target); err != nil {
+			br.Close()
+			fmt.Fprintf(o.manager.Log, "unibox: the agent cannot start other tasks: %v\n", err)
+			return unibox.SessionExtra{}, nil
+		}
+		return unibox.SessionExtra{
+			Instructions: told,
+			Home:         unibox.TaskSpawnInstructions,
+			Env:          []string{"UNIBOX_SOCKET=" + path.Join(target, unibox.GuestSocket)},
+			Done: func() {
+				o.manager.UnmountSocket(context.WithoutCancel(ctx), b.Name, dir, target)
+				br.Close()
+			},
+		}, nil
+	}
+}
+
+// planCommand puts the plans agents proposed to the person: one by its id,
+// as the dialog over the asking session does, or those waiting.
+func (o *options) planCommand() *cobra.Command {
+	var dialog bool
+	c := &cobra.Command{Use: "plan [plan]", Args: cobra.MaximumNArgs(1), Short: "Start or reject the plans of tasks agents proposed", Long: `An agent asked for more tasks proposes a plan, which waits for you:
+in a dialog over its session in Rex, else here. With a plan's id, it is
+put to you; without, those waiting are listed, and at a terminal the one
+you pick is put to you. Started, each task opens as unibox do opens them.`, RunE: func(cmd *cobra.Command, args []string) error {
+		id := firstArg(args)
+		if id == "" {
+			pending, err := o.paths.PendingPlans()
 			if err != nil {
 				return err
 			}
-			if yes {
-				decision = "approve"
+			if o.json {
+				return o.write(map[string]any{"api_version": api.Version, "plans": pending})
+			}
+			if len(pending) == 0 {
+				return o.success("no plan waits")
+			}
+			if !o.canAsk() {
+				for _, p := range pending {
+					fmt.Fprintf(o.output, "%s  from %s  %d task(s)  %s\n", p.ID, p.From, len(p.Tasks), ago(p.Created))
+				}
+				return nil
+			}
+			picks := []pick{}
+			for _, p := range pending {
+				picks = append(picks, pick{p.ID, fmt.Sprintf("%s: %s (%d task(s), %s)", p.From, cmp.Or(p.Summary, p.Title), len(p.Tasks), ago(p.Created))})
+			}
+			if id, err = o.askPick("Plans waiting", "", picks, picks[0].value); err != nil {
+				return err
 			}
 		}
-		if err := orchestrateCall(client, http.MethodPost, "/plans/"+args[0]+"/"+decision, &plan); err != nil {
-			return err
-		}
-		fmt.Fprintln(o.output)
-		if plan.Status == "rejected" {
-			fmt.Fprintln(o.output, "rejected; the orchestrator asks what to change")
-		}
-		for _, r := range plan.Results {
-			fmt.Fprintln(o.output, r)
-		}
-		if o.canAsk() {
-			fmt.Fprint(o.output, "\nenter closes this pane")
+		err := o.decidePlan(cmd.Context(), id)
+		if dialog && o.canAsk() {
+			if err != nil {
+				fmt.Fprintln(o.output, err)
+			}
+			fmt.Fprint(o.output, "\nenter closes this")
 			_, _ = bufio.NewReader(o.input).ReadString('\n')
+			return nil
 		}
-		return nil
+		return err
 	}}
-	c.Flags().StringVar(&control, "control", "", "The broker's control socket")
-	_ = c.MarkFlagRequired("control")
+	c.Flags().BoolVar(&dialog, "dialog", false, "Asked in a dialog, which stays until enter")
+	_ = c.Flags().MarkHidden("dialog")
 	return c
 }
 
-func orchestrateCall(client *http.Client, method, route string, into any) error {
-	req, err := http.NewRequest(method, "http://unibox"+route, nil)
+// decidePlan shows a waiting plan and has the person start or reject it.
+func (o *options) decidePlan(ctx context.Context, id string) error {
+	sp, err := o.paths.LoadPlan(id)
 	if err != nil {
 		return err
 	}
-	resp, err := client.Do(req)
+	if sp.Status != "pending" {
+		return fmt.Errorf("plan %s is %s already", id, sp.Status)
+	}
+	fmt.Fprintf(o.output, "from task %s\n", sp.From)
+	fmt.Fprint(o.output, planText(sp.Plan))
+	if !o.canAsk() {
+		return fmt.Errorf("plan %s is decided at a terminal: unibox plan %s", id, id)
+	}
+	choice, err := o.askPick("Start it?", "", []pick{{"start", "Start"}, {"reject", "Reject"}}, "start")
 	if err != nil {
-		return fmt.Errorf("the orchestrator's unibox is gone, its session over: %w", err)
+		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		var refused struct{ Error string }
-		_ = json.NewDecoder(resp.Body).Decode(&refused)
-		return fmt.Errorf("%s", refused.Error)
+	if choice == "reject" {
+		if err := o.paths.DecidePlan(id, "rejected", nil); err != nil {
+			return err
+		}
+		fmt.Fprintln(o.output, "rejected; the agent asks what to change")
+		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(into)
+	// Checked again as it starts: much may have changed while it waited.
+	if err := o.manager.RecheckPlan(&sp.Plan, o.manager.EnvOfSandbox(sp.Sandbox), sp.Sandbox, sp.From); err != nil {
+		_ = o.paths.DecidePlan(id, "rejected", []string{err.Error()})
+		return err
+	}
+	results := []string{}
+	if launcher := unibox.FindLauncher(); launcher != nil {
+		results = unibox.LaunchPlan(ctx, launcher, o.exe(), sp.Plan)
+	} else {
+		_ = o.printPlanCommands(sp.Plan)
+		results = append(results, "the person starts the tasks by hand")
+	}
+	if err := o.paths.DecidePlan(id, "approved", results); err != nil {
+		return err
+	}
+	for _, r := range results {
+		fmt.Fprintln(o.output, r)
+	}
+	return nil
 }
 
 // planText is a plan as the person reads it before approving: each task,
@@ -245,7 +282,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, model string) error {
 	}
 	envModel, _ := o.manager.Config.DoModelFor(box.Env)
 	req := unibox.PlanRequest{Request: request, Model: cmp.Or(model, envModel)}
-	catalog, err := o.manager.Catalog(box.Env, sandbox)
+	catalog, err := o.manager.Catalog(box.Env, sandbox, "")
 	if err != nil {
 		return err
 	}
@@ -283,6 +320,13 @@ func (o *options) doHeadless(cmd *cobra.Command, request, model string) error {
 			}
 			before := plan
 			req.Before, req.Change = &before, change
+			continue
+		}
+		// Checked again as it starts; refused, the agent plans it anew.
+		if err := o.manager.RecheckPlan(&plan, box.Env, sandbox, ""); err != nil {
+			fmt.Fprintln(o.log, err)
+			before := plan
+			req.Before, req.Change = &before, err.Error()
 			continue
 		}
 		if launcher == nil {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -104,9 +105,9 @@ type Request struct {
 	// it runs on, rather than its own default.
 	Prompt, Model string
 	// BeforeSession is run once the task is ready and before its agent
-	// starts: what it says is added to the task's AGENTS.md, and done is
-	// run once the session is over, before the task is removed.
-	BeforeSession func(ctx context.Context, b api.Sandbox, t api.Task) (instructions string, done func(), err error) `json:"-"`
+	// starts, which it gives more of; Done is run once the session is
+	// over, before the task is removed.
+	BeforeSession func(ctx context.Context, b api.Sandbox, t api.Task) (SessionExtra, error) `json:"-"`
 }
 
 // decide settles whether a request's repositories are mounted or cloned;
@@ -587,6 +588,34 @@ func resolveMounted(ctx context.Context, req Request) ([]api.Repository, []api.N
 		repos = append(repos, r)
 	}
 	return repos, needs, nil
+}
+
+// sharedCheckout refuses to switch a host checkout that another task
+// mounts to another branch than that task's: its agent would find its
+// files changed under it, and its next session refused. Two tasks on one
+// branch share a checkout well.
+func sharedCheckout(ctx context.Context, s State, self string, repos []api.Repository) error {
+	for _, r := range repos {
+		if !r.Mounted || r.Branch == "" || r.HostPath == "" {
+			continue
+		}
+		if current, _ := git(ctx, r.HostPath, "symbolic-ref", "--quiet", "--short", "HEAD"); current == r.Branch {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(s.Sandboxes)) {
+			for _, t := range s.Sandboxes[name].Tasks {
+				if t.ID == self {
+					continue
+				}
+				for _, o := range t.Repositories {
+					if o.Mounted && o.HostPath == r.HostPath && o.Branch != r.Branch {
+						return Fail(4, "checkout_shared", "%s is mounted by task %s on branch %s, and switching it to %s would change its files under that task; clone this one from the forge instead (--clone), take branch %s, or remove task %s first", r.HostPath, t.Name(), o.Branch, r.Branch, o.Branch, t.Name())
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // switchMounted switches each mounted repository's host checkout to the

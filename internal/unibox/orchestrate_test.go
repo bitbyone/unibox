@@ -8,11 +8,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/tobola/unibox/internal/unibox/api"
 )
@@ -67,6 +69,33 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 	if err := seven.check(c); err == nil || !strings.Contains(err.Error(), "too many") {
 		t.Errorf("seven columns: %v", err)
 	}
+	// The person's checkout a task mounts stays on its branch.
+	shared := catalogFixture()
+	shared.Tasks[0].Repos = []CatalogTaskRepo{{Name: "tools", Source: "/home/me/tools", Branch: "main", Mounted: true}}
+	if err := (&Plan{Tasks: []PlannedTask{{Name: "a", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/x", Prompt: "x"}}}).check(shared); err == nil || !strings.Contains(err.Error(), "clone true") {
+		t.Errorf("a shared checkout switched: %v", err)
+	}
+	for _, ok := range []PlannedTask{
+		{Name: "b", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "main", Prompt: "x"},
+		{Name: "c", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/x", Clone: true, Prompt: "x"},
+		{Name: "d", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Prompt: "x"},
+	} {
+		if err := (&Plan{Tasks: []PlannedTask{ok}}).check(shared); err != nil {
+			t.Errorf("%s: %v", ok.Name, err)
+		}
+	}
+	// Two tasks of a plan on one checkout share its branch, or clone.
+	both := Plan{Tasks: []PlannedTask{
+		{Name: "one", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/a", Prompt: "x"},
+		{Name: "two", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/b", Prompt: "x"},
+	}}
+	if err := both.check(c); err == nil || !strings.Contains(err.Error(), "mounted by task one") {
+		t.Errorf("two branches of one checkout: %v", err)
+	}
+	both.Tasks[1].Clone = true
+	if err := both.check(c); err != nil {
+		t.Errorf("the second cloned: %v", err)
+	}
 	twice := Plan{Tasks: []PlannedTask{{Name: "a", Prompt: "x"}, {Name: "a", Prompt: "y"}}}
 	if err := twice.check(c); err == nil {
 		t.Error("a name twice in a plan was taken")
@@ -111,20 +140,21 @@ func (f *fakeLauncher) Dialog(_ context.Context, command []string) error {
 	return nil
 }
 
-func TestTheOrchestratorProposesAndOnlyThePersonApproves(t *testing.T) {
+func TestAnAgentProposesAndOnlyThePersonDecides(t *testing.T) {
 	t.Parallel()
 	launcher := &fakeLauncher{}
-	br := &Broker{Launcher: launcher, Unibox: "/bin/unibox", Catalog: func() (Catalog, error) { return catalogFixture(), nil }}
-	guestDir, control, err := br.Start()
+	paths := Paths{Config: t.TempDir()}
+	br := &Broker{Paths: paths, Launcher: launcher, Unibox: "/bin/unibox", From: "refunds", Sandbox: "dev", Catalog: func() (Catalog, error) { return catalogFixture(), nil }}
+	dir, err := br.Start()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer br.Close()
-	guest := UnixClient(filepath.Join(guestDir, GuestSocket))
-	call := func(c *http.Client, method, route, body string) (int, Plan) {
+	guest := UnixClient(filepath.Join(dir, GuestSocket))
+	call := func(method, route, body string) (int, Plan) {
 		t.Helper()
 		req, _ := http.NewRequest(method, "http://unibox"+route, strings.NewReader(body))
-		resp, err := c.Do(req)
+		resp, err := guest.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,44 +173,72 @@ func TestTheOrchestratorProposesAndOnlyThePersonApproves(t *testing.T) {
 	if !strings.Contains(buf.String(), `"payments"`) {
 		t.Fatal(buf.String())
 	}
-	if status, _ := call(guest, http.MethodPost, "/plans", `{"tasks":[{"name":"a","repos":[{"repo":"infra"}],"prompt":"x"}]}`); status != http.StatusUnprocessableEntity {
+	if status, _ := call(http.MethodPost, "/plans", `{"tasks":[{"name":"a","repos":[{"repo":"infra"}],"prompt":"x"}]}`); status != http.StatusUnprocessableEntity {
 		t.Fatalf("a plan of another env's repository: %d", status)
 	}
-	if status, _ := call(guest, http.MethodPost, "/plans", `{"tasks":[{"name":"a","prompt":"x","run":"rm -rf /"}]}`); status != http.StatusBadRequest {
+	if status, _ := call(http.MethodPost, "/plans", `{"tasks":[{"name":"a","prompt":"x","run":"rm -rf /"}]}`); status != http.StatusBadRequest {
 		t.Fatalf("a field unibox does not know: %d", status)
 	}
-	status, p := call(guest, http.MethodPost, "/plans", `{"summary":"refunds","layout":"columns","tasks":[{"name":"refunds-api","repos":[{"repo":"payments"}],"prompt":"do it"}]}`)
+	status, p := call(http.MethodPost, "/plans", `{"summary":"refunds","layout":"columns","tasks":[{"name":"refunds-api","repos":[{"repo":"payments"}],"prompt":"do it"}]}`)
 	if status != http.StatusAccepted || p.Status != "pending" || p.ID == "" {
 		t.Fatalf("%d %+v", status, p)
 	}
-	if len(launcher.beside) != 1 || !slices.Equal(launcher.beside[0], []string{"/bin/unibox", "approve-plan", "--control", control, p.ID}) {
+	if len(launcher.beside) != 1 || !slices.Equal(launcher.beside[0], []string{"/bin/unibox", "plan", p.ID, "--dialog"}) {
 		t.Fatalf("%q", launcher.beside)
 	}
+	// It waits in the host's files, where the person decides it.
+	pending, err := paths.PendingPlans()
+	if err != nil || len(pending) != 1 || pending[0].From != "refunds" || pending[0].Sandbox != "dev" {
+		t.Fatalf("%+v %v", pending, err)
+	}
 	// The guest's socket decides nothing.
-	if status, _ := call(guest, http.MethodPost, "/plans/"+p.ID+"/approve", ""); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+	if status, _ := call(http.MethodPost, "/plans/"+p.ID+"/approve", ""); status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
 		t.Fatalf("the guest approved its plan: %d", status)
 	}
 	if len(launcher.opened) != 0 {
-		t.Fatal("started before the person approved")
+		t.Fatal("started before the person decided")
 	}
 	waited := make(chan Plan)
 	go func() {
-		_, p := call(guest, http.MethodGet, "/plans/"+p.ID+"?wait=30", "")
+		_, p := call(http.MethodGet, "/plans/"+p.ID+"?wait=30", "")
 		waited <- p
 	}()
-	host := UnixClient(control)
-	if status, decided := call(host, http.MethodPost, "/plans/"+p.ID+"/approve", ""); status != http.StatusOK || decided.Status != "approved" {
-		t.Fatalf("%d %+v", status, decided)
+	if err := paths.DecidePlan(p.ID, "approved", []string{"refunds-api: started in Rex"}); err != nil {
+		t.Fatal(err)
 	}
-	if got := <-waited; got.Status != "approved" || len(got.Results) != 1 || !strings.Contains(got.Results[0], "started") {
+	if got := <-waited; got.Status != "approved" || len(got.Results) != 1 {
 		t.Fatalf("%+v", got)
 	}
-	want := append([]string{"/bin/unibox"}, PlannedTask{Name: "refunds-api", Env: "dev", Repos: []PlannedRepo{{Repo: "payments"}}, Prompt: "do it"}.RunArgs()...)
-	if len(launcher.opened) != 1 || !slices.Equal(launcher.opened[0], want) || !slices.Equal(launcher.layouts, []string{"columns"}) {
-		t.Fatalf("%q %q", launcher.opened, launcher.layouts)
+	if err := paths.DecidePlan(p.ID, "rejected", nil); err == nil {
+		t.Fatal("decided twice")
 	}
-	if status, _ := call(host, http.MethodPost, "/plans/"+p.ID+"/approve", ""); status != http.StatusConflict {
-		t.Fatalf("approved twice: %d", status)
+	if pending, _ := paths.PendingPlans(); len(pending) != 0 {
+		t.Fatalf("%+v", pending)
+	}
+	// Another session's plan is not this one's to read.
+	other := StoredPlan{Plan: Plan{ID: "0badc0de", Status: "pending"}, From: "ledger", Created: time.Now()}
+	if err := paths.SavePlan(other); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := call(http.MethodGet, "/plans/0badc0de", ""); status != http.StatusNotFound {
+		t.Fatalf("read another session's plan: %d", status)
+	}
+}
+
+func TestEveryAgentIsToldOfOtherTasksInItsOwnInstructions(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	file := filepath.Join(home, ".claude", "CLAUDE.md")
+	write(t, file, "# Mine\n\nKeep this.\n")
+	script := homeInstructionsScript(Quote(file), "## Starting other unibox tasks")
+	for range 2 {
+		if out, err := exec.Command("sh", "-c", script).CombinedOutput(); err != nil {
+			t.Fatalf("%s %v", out, err)
+		}
+	}
+	got, _ := os.ReadFile(file)
+	if !strings.HasPrefix(string(got), "# Mine\n\nKeep this.\n") || strings.Count(string(got), homeMark) != 1 || !strings.Contains(string(got), "## Starting other unibox tasks\n"+homeEnd) {
+		t.Fatalf("%s", got)
 	}
 }
 
@@ -199,7 +257,7 @@ func TestASessionIsToldMoreAndStartsOnAPrompt(t *testing.T) {
 	seen := filepath.Join(t.TempDir(), "agent")
 	// claude in the guest says what it was started with and what AGENTS.md
 	// told it.
-	mustWriteExecutable(t, filepath.Join(bin, "claude"), []byte("#!/bin/sh\n{ printf '%s\\n' \"$@\"; cat AGENTS.md; } > "+Quote(seen)+"\n"))
+	mustWriteExecutable(t, filepath.Join(bin, "claude"), []byte("#!/bin/sh\n{ printf '%s\\n' \"$@\"; cat AGENTS.md; echo \"socket $UNIBOX_SOCKET\"; cat \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md\"; } > "+Quote(seen)+"\n"))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ctx := context.Background()
 	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
@@ -207,14 +265,15 @@ func TestASessionIsToldMoreAndStartsOnAPrompt(t *testing.T) {
 	}
 	done := false
 	req := Request{Sandbox: "dev", Task: "calm-otter-orchestrate", Bare: true, Remove: true, New: true, Prompt: "plan the refunds", Model: "haiku",
-		BeforeSession: func(ctx context.Context, b api.Sandbox, task api.Task) (string, func(), error) {
-			return "## You orchestrate\n\nAsk unibox.", func() { done = true }, nil
+		BeforeSession: func(ctx context.Context, b api.Sandbox, task api.Task) (SessionExtra, error) {
+			return SessionExtra{Instructions: "## You orchestrate\n\nAsk unibox.", Home: "## Starting other unibox tasks", Env: []string{"UNIBOX_SOCKET=/work/x/.unibox/unibox.sock"}, Done: func() { done = true }}, nil
 		}}
 	if err := m.Run(ctx, req, strings.NewReader(""), io.Discard, io.Discard, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(seen)
-	if !strings.Contains(string(got), "--model\nhaiku\n") || !strings.Contains(string(got), "plan the refunds\n") || !strings.Contains(string(got), "## You orchestrate") || !strings.Contains(string(got), instructionsMark) {
+	if !strings.Contains(string(got), "--model\nhaiku\n") || !strings.Contains(string(got), "plan the refunds\n") || !strings.Contains(string(got), "## You orchestrate") || !strings.Contains(string(got), instructionsMark) ||
+		!strings.Contains(string(got), "/work/x/.unibox/unibox.sock\n") || !strings.Contains(string(got), "## Starting other unibox tasks\n"+homeEnd) {
 		t.Fatalf("%s", got)
 	}
 	if !done {

@@ -161,7 +161,7 @@ func TestAMountedDirectoryIsSwitchedToTheBranchAskedForAndMadeLocally(t *testing
 		t.Fatalf("check switched the host to %s", got)
 	}
 	// Preparing switches it, making the branch there; the forge has none.
-	if _, err := resolveForTask(ctx, req); err != nil {
+	if _, err := resolveForTask(ctx, req, State{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := gitTest(t, host, "branch", "--show-current"); got != "feat/local" {
@@ -171,7 +171,7 @@ func TestAMountedDirectoryIsSwitchedToTheBranchAskedForAndMadeLocally(t *testing
 	write(t, filepath.Join(host, "code.txt"), "edited on feat/local\n")
 	gitTest(t, host, "commit", "-qam", "edit")
 	write(t, filepath.Join(host, "code.txt"), "uncommitted\n")
-	if _, err := resolveForTask(ctx, Request{Mount: true, Branch: "main", Repositories: []RepoInput{{Source: host}}}); err == nil || !strings.Contains(err.Error(), "commit or stash what is in the way") {
+	if _, err := resolveForTask(ctx, Request{Mount: true, Branch: "main", Repositories: []RepoInput{{Source: host}}}, State{}, ""); err == nil || !strings.Contains(err.Error(), "commit or stash what is in the way") {
 		t.Fatalf("%v", err)
 	}
 	if got := gitTest(t, host, "branch", "--show-current"); got != "feat/local" {
@@ -512,5 +512,32 @@ func TestAnAuthorTheEnvRequiresIsWhoEveryTaskCommitsAs(t *testing.T) {
 	}
 	if v, _ := m.Paths.LoadEnvValues(); v.SandboxAuthors["dev"] != "" || v.EnvAuthors["dev"] != "Work <work@example.com>" {
 		t.Fatalf("%+v %+v", v.SandboxAuthors, v.EnvAuthors)
+	}
+}
+
+func TestACheckoutAnotherTaskMountsIsNotSwitchedUnderIt(t *testing.T) {
+	t.Parallel()
+	_, host := remoteFixture(t)
+	ctx := context.Background()
+	mounted, _, err := ResolveRepositories(ctx, Request{Mount: true, Repositories: []RepoInput{{Source: host}}})
+	if err != nil || len(mounted) != 1 || mounted[0].Branch != "main" {
+		t.Fatalf("%+v %v", mounted, err)
+	}
+	state := State{Sandboxes: map[string]api.Sandbox{"dev": {Name: "dev", Tasks: []api.Task{{ID: "refunds", Repositories: mounted}}}}}
+	// Another branch would change the files under task refunds.
+	other := Request{Mount: true, Branch: "feat/ledger", Repositories: []RepoInput{{Source: host}}}
+	var failure *Failure
+	if _, err := resolveForTask(ctx, other, state, ""); !errors.As(err, &failure) || failure.Code != "checkout_shared" || !strings.Contains(err.Error(), "--clone") {
+		t.Fatalf("%v", err)
+	}
+	if got := gitTest(t, host, "branch", "--show-current"); got != "main" {
+		t.Fatalf("switched to %s", got)
+	}
+	// Its own branch it shares; and the task itself may move it.
+	if _, err := resolveForTask(ctx, Request{Mount: true, Branch: "main", Repositories: []RepoInput{{Source: host}}}, state, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveForTask(ctx, other, state, "refunds"); err != nil {
+		t.Fatal(err)
 	}
 }

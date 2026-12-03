@@ -198,3 +198,21 @@ func (m *Manager) AgentInstructions(ctx context.Context, task, agent string) (ap
 	out.Read = true
 	return out, nil
 }
+
+// homeMark and homeEnd hold what unibox writes into an agent's own
+// instructions in its home, which it takes out and writes anew before each
+// session, leaving the rest of the file as it is.
+const (
+	homeMark = "<!-- unibox: written before each session; edits between these lines are lost -->"
+	homeEnd  = "<!-- /unibox -->"
+)
+
+// homeInstructionsScript writes text between unibox's marks in the file a
+// guest shell expression names, taking out what was there before.
+func homeInstructionsScript(file, text string) string {
+	block := homeMark + "\n" + strings.TrimSpace(text) + "\n" + homeEnd
+	return fmt.Sprintf(`f=%s; mkdir -p "$(dirname "$f")" && { [ -f "$f" ] || : > "$f"; } &&
+awk -v s=%s -v e=%s '$0==s{skip=1;next} $0==e{skip=0;next} !skip' "$f" > "$f.unibox" &&
+printf '\n%%s\n' %s >> "$f.unibox" && mv "$f.unibox" "$f" || echo 'unibox: the agent is not told how to start other tasks' >&2
+`, file, Quote(homeMark), Quote(homeEnd), Quote(block))
+}

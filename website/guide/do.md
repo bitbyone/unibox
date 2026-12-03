@@ -43,6 +43,31 @@ the agent in this terminal instead, in a task of no repository named
 `<name>-orchestrate` and removed when it ends. Refine the plan with it;
 the plan opens in a dialog floating over it, to approve or reject.
 
+## From any task
+
+Every agent's session can start more tasks when you ask it, while it
+goes on with its own work:
+
+```
+> open this in a new task, with branches feature/x of all these repositories, cloned
+```
+
+The agent puts a plan to unibox, which asks you in a dialog floating over
+the session in Rex. Elsewhere - or when you close the dialog - the plan
+waits, every list says so under its title, and `unibox plan` puts it to
+you from any terminal. The agent never starts a task itself, and starts
+none you did not ask for.
+
+## Your checkouts stay where their tasks are
+
+A task that mounts your checkout keeps it on its branch. A plan, or
+`unibox run`, that would switch a checkout another task mounts to another
+branch is refused - it would change the files under that task - with what
+to do instead: clone the new task's repositories from the forge, or take
+the same branch, which two tasks share well. The plan is checked as the
+agent proposes it, and again just before it starts, against what there
+is then.
+
 ## A light model
 
 The plan is quick work; a light model makes it quicker:
