@@ -17,7 +17,7 @@ import (
 // unibox do alone, at a terminal, is a form: the sandbox, the agent, its
 // model and effort - each the person's or the team's default to begin with
 // - and what the person needs, written in a box that takes lines and
-// pastes. The model is a dropdown of what the agent offers, filtered
+// pastes. It starts writing in the box; esc is normal mode. The model is a dropdown of what the agent offers, filtered
 // fuzzily after /. It is modal: in normal mode the keys move between the fields
 // and change them; i or enter on the box writes in it, esc leaves it.
 
@@ -89,6 +89,10 @@ func (o *options) newDoForm(ctx context.Context, boxes []doBox, start int) doFor
 	m := doFormModel{o: o, ctx: ctx, boxes: boxes, box: start, field: doRequest, request: ta, typed: ti,
 		models: map[string]unibox.AgentModels{}, loading: map[string]bool{}, errs: map[string]string{}}
 	m.defaults()
+	// The box is written in at once, as what the person needs is what
+	// they came to say; esc goes to the other fields.
+	m.writing = true
+	m.request.Focus()
 	return m
 }
 

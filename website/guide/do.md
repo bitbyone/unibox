@@ -15,7 +15,8 @@ unibox do --model haiku "..."     # a light model plans quickly
 model and the reasoning effort - yours or the team's to begin with - and
 a box for what you need, which takes lines and pastes.
 
-It is modal. In normal mode `j` and `k` move between the fields, `h`,
+It opens writing in the box, so you type what you need at once. It is
+modal: `esc` is normal mode, where `j` and `k` move between the fields, `h`,
 `l` and `enter` change one; `i` or `enter` on the box writes in it, and
 `esc` is normal mode again. `ctrl+s`, or `enter` on *Plan it*, plans; `q`
 leaves.

@@ -34,12 +34,12 @@ func TestUniboxDoAloneIsAFormOfWhatAPlanIsAskedWith(t *testing.T) {
 			m = next.(doFormModel)
 		}
 	}
-	// It starts on what the person needs, in normal mode.
-	if m.field != doRequest || m.writing {
+	// It starts writing what the person needs.
+	if m.field != doRequest || !m.writing {
 		t.Fatalf("%+v", m.field)
 	}
 	// Nothing written, nothing is planned.
-	press(tea.KeyCtrlS)
+	press(tea.KeyEsc, tea.KeyCtrlS)
 	if m.chosen != nil || !strings.Contains(m.View(), "say what you need first") {
 		t.Fatalf("%+v", m.chosen)
 	}
@@ -58,7 +58,7 @@ func TestUniboxDoAloneIsAFormOfWhatAPlanIsAskedWith(t *testing.T) {
 	}
 	// q in normal mode leaves it, planning nothing.
 	m = o.newDoForm(context.Background(), []doBox{{name: "dev", env: "dev", agents: []string{"claude"}}}, 0)
-	press("q")
+	press(tea.KeyEsc, "q")
 	if !m.done || m.chosen != nil {
 		t.Fatalf("%+v", m)
 	}
@@ -98,7 +98,7 @@ func TestTheModelIsADropdownFilteredFuzzily(t *testing.T) {
 		}
 	}
 	// enter on the model opens the dropdown, every model in it.
-	press("k", "k", tea.KeyEnter)
+	press(tea.KeyEsc, "k", "k", tea.KeyEnter)
 	if !m.picking || !strings.Contains(m.View(), "gpt-5.2-codex") {
 		t.Fatalf("no dropdown:\n%s", m.View())
 	}

@@ -15,7 +15,7 @@ Ready for sbx 0.55.
   - from a dropdown of the models the agent itself offers, filtered
   fuzzily after `/` and kept five days - and the
   reasoning effort, and write what you need in a box that takes lines
-  and pastes. [The form](/guide/do#the-form)
+  and pastes, written in at once. [The form](/guide/do#the-form)
 
 - **Say what you need, and get it planned as tasks.** `unibox do "..."`
   has your sandbox's agent plan the work at once, headless, as tasks with
