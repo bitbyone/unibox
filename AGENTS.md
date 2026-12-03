@@ -277,7 +277,7 @@ about it. Keep command output short: pipe through `head`, `tail` or
   sockets while the session lasts: the guest's, mounted into the task
   (`Request.BeforeSession`; sbx carries a socket through a mount), which
   reads the `Catalog` and proposes a `Plan`, and the control one, on the
-  host alone, through which the pane `Launcher.Beside` opens
+  host alone, through which the dialog `Launcher.Dialog` floats
   (`approve-plan`, hidden, top-level so `do` takes any words) decides it.
   A plan is names `CheckPlan` holds to the catalog; unibox makes each
   `unibox run` itself (`RunArgs`) and opens it with `Launcher.Open`. Rex

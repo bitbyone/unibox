@@ -104,7 +104,7 @@ func (f *fakeLauncher) Open(_ context.Context, layout string, terminals []Termin
 	}
 	return make([]error, len(terminals))
 }
-func (f *fakeLauncher) Beside(_ context.Context, command []string) error {
+func (f *fakeLauncher) Dialog(_ context.Context, command []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.beside = append(f.beside, command)
@@ -238,6 +238,22 @@ func TestRexSplitsAPlansTerminalsAlike(t *testing.T) {
 	want := "run --focus=false --shell=none --label a -- u run a\n" +
 		"run --focus=false --shell=none --label b -b a --split=right --ratio 66 -- u run b\n" +
 		"run --focus=false --shell=none --label c -b b --split=right --ratio 50 -- u run c\n"
+	if string(got) != want {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestRexAsksInADialogOverTheSession(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	mustWriteExecutable(t, filepath.Join(dir, "rex"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+Quote(log)+"\n[ \"$1\" = run ] && echo block:new\n"))
+	r := rexLauncher{rex: filepath.Join(dir, "rex"), block: "block:task"}
+	if err := r.Dialog(context.Background(), []string{"u", "approve-plan"}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(log)
+	want := "run --split=below --label unibox --shell=none -b block:task -- u approve-plan\n" +
+		"api call -s block:task session.float_block {\"block_id\":\"block:new\",\"bounds\":[0.1,0.08,0.8,0.8]}\n"
 	if string(got) != want {
 		t.Fatalf("%s", got)
 	}

@@ -260,13 +260,14 @@ func (t PlannedTask) RunArgs() []string {
 }
 
 // Launcher opens terminals on the person's screen: the tasks', laid out as
-// a plan says, and a pane beside the orchestrator's to approve a plan in.
+// a plan says, and a dialog over the asking session to approve a plan in.
 type Launcher interface {
 	Name() string
 	// Open starts each command in a terminal named by its title, and says
 	// of each whether it could.
 	Open(ctx context.Context, layout string, terminals []Terminal) []error
-	Beside(ctx context.Context, command []string) error
+	// Dialog starts a command over the asking session, to ask there.
+	Dialog(ctx context.Context, command []string) error
 }
 
 // Terminal is a command to start in a terminal of its own, and its name.
@@ -386,7 +387,7 @@ func (br *Broker) guestMux() *http.ServeMux {
 		br.mu.Lock()
 		br.plans[p.ID] = bp
 		br.mu.Unlock()
-		if err := br.Launcher.Beside(context.WithoutCancel(r.Context()), []string{br.Unibox, "approve-plan", "--control", br.controlSocket(), p.ID}); err != nil {
+		if err := br.Launcher.Dialog(context.WithoutCancel(r.Context()), []string{br.Unibox, "approve-plan", "--control", br.controlSocket(), p.ID}); err != nil {
 			br.decide(p.ID, "rejected", []string{"the person could not be asked: " + err.Error()})
 		}
 		writeJSON(w, http.StatusAccepted, br.plan(p.ID))
@@ -510,7 +511,7 @@ func OrchestratorInstructions(socket string) string {
 The person tells you what they need done. You do not do the work here:
 you plan it as tasks, each a session of its own - an agent in a sandbox
 with the repositories it needs, started on a prompt you write - and put
-the plan to the person, who approves it in a pane beside this one. unibox
+the plan to the person, who approves it in a dialog over this one. unibox
 then opens each task in a window of its own.
 
 unibox answers at the socket SOCKET, over HTTP:

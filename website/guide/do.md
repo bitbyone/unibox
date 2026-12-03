@@ -17,7 +17,7 @@ unibox do --model haiku "..."     # a light model plans quickly
 2. It reads what you see in unibox - your envs, their sandboxes, the
    repositories of each env's index and those its tasks held lately, the
    tasks there are - and proposes a plan.
-3. The plan opens in a pane below: each task, where it goes, what it
+3. The plan opens in a dialog over it: each task, where it goes, what it
    holds and what its agent is told. Approve or reject it there. Rejected,
    the agent asks what to change.
 4. Approved, each task opens in Rex as

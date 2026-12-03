@@ -52,22 +52,39 @@ func (r rexLauncher) Open(ctx context.Context, layout string, terminals []Termin
 	return errs
 }
 
-// Beside starts a command in a pane under the orchestrator's, and goes to
-// it, as it asks there and then.
-func (r rexLauncher) Beside(ctx context.Context, command []string) error {
-	args := []string{"run", "--split=below", "--ratio", "45", "--shell=none"}
+// Dialog starts a command floating over the asking session's window, and
+// goes to it, as it asks there and then: Rex starts it split from the
+// session's terminal, then floats it, so it is in that window. Should the
+// float fail, the split still asks.
+func (r rexLauncher) Dialog(ctx context.Context, command []string) error {
+	args := []string{"run", "--split=below", "--label", "unibox", "--shell=none"}
 	if r.block != "" {
 		args = append(args, "-b", r.block)
 	}
-	return r.run(ctx, append(append(args, "--"), command...))
+	out, err := r.output(ctx, append(append(args, "--"), command...))
+	if err != nil || r.block == "" {
+		return err
+	}
+	lines := strings.Fields(out)
+	if len(lines) == 0 {
+		return nil
+	}
+	float := fmt.Sprintf(`{"block_id":%q,"bounds":[0.1,0.08,0.8,0.8]}`, lines[len(lines)-1])
+	_, _ = r.output(ctx, []string{"api", "call", "-s", r.block, "session.float_block", float})
+	return nil
 }
 
 func (r rexLauncher) run(ctx context.Context, args []string) error {
+	_, err := r.output(ctx, args)
+	return err
+}
+
+func (r rexLauncher) output(ctx context.Context, args []string) (string, error) {
 	c := exec.CommandContext(ctx, r.rex, args...)
 	c.Env = os.Environ()
 	out, err := c.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("rex %s: %s: %w", args[0], strings.TrimSpace(string(out)), err)
+		return "", fmt.Errorf("rex %s: %s: %w", args[0], strings.TrimSpace(string(out)), err)
 	}
-	return nil
+	return string(out), nil
 }

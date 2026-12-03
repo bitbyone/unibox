@@ -25,8 +25,8 @@ func (o *options) doCommand() *cobra.Command {
 	c := &cobra.Command{Use: `do ["what you need"]`, Short: "Have an agent plan your work as tasks, each opened in a terminal of its own once you approve", Long: `Starts the agent of the sandbox you work in, in a task of no repository
 named <name>-orchestrate and removed when it ends, on what you need done.
 It plans the work as tasks - each with its env, repositories, branch and
-a prompt - from what unibox has, and puts the plan to you in a pane
-beside it. Approved, unibox opens each task in a window of its own, as
+a prompt - from what unibox has, and puts the plan to you in a dialog
+over it. Approved, unibox opens each task as you asked, as
 unibox run would. The agent reaches unibox only to read what there is and
 to propose a plan: it starts nothing itself. Runs in Rex. Quote what
 you need, so no word of it is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {

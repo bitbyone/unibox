@@ -239,7 +239,7 @@ unibox do ["what you need"] [--model <name>]
 Starts the agent of the sandbox you work in, in a task of no repository
 named `<name>-orchestrate` and removed when it ends, on what you need. It
 plans the work as tasks from what unibox has and puts the plan to you in
-a pane below; approved, each task opens in a window of its own. Runs in
+a dialog over it; approved, each task opens as it asks. Runs in
 Rex. `--model` is the model it runs on (default: the env's `do_model`,
 else every env's, else the agent's). [Planning Work: do](/guide/do)
 
