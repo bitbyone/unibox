@@ -105,3 +105,25 @@ func TestAnEnvRepositoryTriesABranchAndFollowsItRewritten(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestABranchBeingTriedIsToldLikeAnUpdate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	remote, _ := remoteFixture(t)
+	dir := filepath.Join(t.TempDir(), "clone")
+	gitTest(t, filepath.Dir(dir), "clone", remote, dir)
+	c := Config{Envs: map[string]EnvConfig{"dev": {Repo: dir, Source: remote}, "ops": {Repo: dir, Source: remote}}}
+	if n := c.BranchNotices(ctx); len(n) != 0 {
+		t.Fatalf("%+v", n)
+	}
+	gitTest(t, dir, "switch", "-c", "feat/refunds", "--track", "origin/feat/refunds")
+	n := c.BranchNotices(ctx)
+	if len(n) != 1 || n[0].What != "envs dev, ops on branch feat/refunds" || n[0].Run != "unibox env branch --default -e dev" {
+		t.Fatalf("%+v", n)
+	}
+	// A checkout of the person's is on the branch they choose.
+	c.Envs = map[string]EnvConfig{"dev": {Repo: dir}}
+	if n := c.BranchNotices(ctx); len(n) != 0 {
+		t.Fatalf("%+v", n)
+	}
+}

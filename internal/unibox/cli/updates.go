@@ -42,13 +42,15 @@ func (o *options) atTerminal() bool {
 // process of its own that the command does not wait for, and sets the
 // line every list shows from what the last one found.
 func (o *options) prepareUpdates(cmd *cobra.Command) {
-	if !o.atTerminal() || slices.Contains(noUpdateNotice, cmd.Name()) || !o.manager.Config.UpdateChecks() {
+	if !o.atTerminal() || slices.Contains(noUpdateNotice, cmd.Name()) {
 		return
 	}
-	if releases, repos, err := o.paths.ClaimCheck(time.Now()); err == nil && (releases || repos) {
-		o.startUpdateCheck(releases, repos)
+	if o.manager.Config.UpdateChecks() {
+		if releases, repos, err := o.paths.ClaimCheck(time.Now()); err == nil && (releases || repos) {
+			o.startUpdateCheck(releases, repos)
+		}
 	}
-	if notices := o.notices(); len(notices) > 0 {
+	if notices := o.notices(cmd.Context()); len(notices) > 0 {
 		updateNotice = noticeText(notices[0])
 		if len(notices) > 1 {
 			updateNotice += noticeStyle.Render(fmt.Sprintf("  +%d more", len(notices)-1))
@@ -76,10 +78,17 @@ func (o *options) startUpdateCheck(releases, repos bool) {
 	}
 }
 
-func (o *options) notices() []unibox.Notice {
+// notices are what a person at a terminal is told under a list's title
+// and after a command: an env repository on a branch being tried first,
+// told whether or not updates are checked, then what is newer.
+func (o *options) notices(ctx context.Context) []unibox.Notice {
+	out := o.manager.Config.BranchNotices(ctx)
+	if !o.manager.Config.UpdateChecks() {
+		return out
+	}
 	exe, _ := os.Executable()
 	sbx, _ := exec.LookPath("sbx")
-	return o.paths.Current(installed()).Notices(resolved(exe), resolved(sbx), o.manager.Config.ReposOfEnvs())
+	return append(out, o.paths.Current(installed()).Notices(resolved(exe), resolved(sbx), o.manager.Config.ReposOfEnvs())...)
 }
 
 // installed are the unibox and sbx a check of the releases compares with.
@@ -105,7 +114,7 @@ func (o *options) tellUpdates(cmd *cobra.Command) {
 	if updateNotice == "" || slices.Contains(noUpdateNotice, cmd.Name()) {
 		return
 	}
-	for _, n := range o.notices() {
+	for _, n := range o.notices(cmd.Context()) {
 		fmt.Fprintln(o.log, noticeText(n))
 	}
 }

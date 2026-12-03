@@ -52,8 +52,9 @@ $ unibox env branch feature/jira
 ```
 
 `b` in `unibox env` does the same. Every env of that repository goes
-with the branch, and `unibox env ls` and `unibox doctor` show it is being
-tried. `unibox env update` follows the branch as it changes, rebased or
+with the branch. While it is on one, every list says so under its title,
+as it tells of updates, and so does each command after it finishes;
+`unibox env ls` and `unibox doctor` show it too. `unibox env update` follows the branch as it changes, rebased or
 not; when the branch is merged and gone, it says to go back. Your tasks
 stay through the recreate, on the branch and back. A repository you
 cloned yourself is switched with `git switch`, not here.

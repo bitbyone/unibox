@@ -15,7 +15,8 @@ Ready for sbx 0.55.
   env repository on one of its remote's branches, picked from a list or
   named, and offers to recreate your sandbox from it; `--default` goes
   back, and `b` in `unibox env` does the same. `unibox env update` follows
-  the branch even when it is rebased. [Try a branch](/guide/updating#try-a-branch)
+  the branch even when it is rebased. Every list says, under its title,
+  while an env is on a branch. [Try a branch](/guide/updating#try-a-branch)
 - **Tokens a team can let wait.** A service an env binds, such as the
   issue tracker, can be `optional: true` under `secrets:` in the env's
   unibox.yaml. `unibox init` then offers its token with *Skip (set it

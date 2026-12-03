@@ -175,7 +175,9 @@ about it. Keep command output short: pipe through `head`, `tail` or
   branch of its remote to try a merge request (`SwitchBranch`), every env
   of it going along; `env update` follows the branch rewritten
   (`TakeRewritten`), as long as nothing of the person's is in the clone -
-  no change uncommitted, no commit the remote's reflog never had. `destroy --all` leaves the clones.
+  no change uncommitted, no commit the remote's reflog never had. A
+  branch being tried is a notice before the updates (`BranchNotices`),
+  told whether or not updates are checked. `destroy --all` leaves the clones.
 - **What only unibox reads sits beside the sbxenv file.** The team's
   ports are in `<name>.unibox.yaml`, which sbx never reads, so a team
   member without unibox is limited by nothing. The team's ports are

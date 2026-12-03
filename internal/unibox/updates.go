@@ -387,6 +387,29 @@ func (u Updates) Notices(unibox, sbx string, repos map[string][]string) []Notice
 	return out
 }
 
+// BranchNotices tell of each env repository unibox cloned that is on a
+// branch other than its remote's default one, being tried, and how to go
+// back; a checkout of the person's is on what branch they choose.
+func (c Config) BranchNotices(ctx context.Context) []Notice {
+	out := []Notice{}
+	for repo, envs := range c.ReposOfEnvs() {
+		if c.Envs[envs[0]].Source == "" {
+			continue
+		}
+		branch := OnBranch(ctx, repo)
+		if branch == "" {
+			continue
+		}
+		what := "env " + envs[0]
+		if len(envs) > 1 {
+			what = "envs " + strings.Join(envs, ", ")
+		}
+		out = append(out, Notice{what + " on branch " + branch, "unibox env branch --default -e " + envs[0]})
+	}
+	slices.SortFunc(out, func(a, b Notice) int { return strings.Compare(a.What, b.What) })
+	return out
+}
+
 // ReposOfEnvs are the repositories the person's envs are in, each with its
 // envs' names.
 func (c Config) ReposOfEnvs() map[string][]string {
