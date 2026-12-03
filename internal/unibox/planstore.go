@@ -21,9 +21,11 @@ import (
 type StoredPlan struct {
 	Plan
 	// From is the task that asked, and Sandbox its sandbox.
-	From    string    `json:"from"`
-	Sandbox string    `json:"sandbox"`
-	Created time.Time `json:"created"`
+	From    string `json:"from"`
+	Sandbox string `json:"sandbox"`
+	// Terminal is the asking session's, which here is split from.
+	Terminal string    `json:"terminal,omitempty"`
+	Created  time.Time `json:"created"`
 }
 
 // planKeep is how long a decided plan is kept for its asker to read.

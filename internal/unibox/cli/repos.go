@@ -429,7 +429,8 @@ func (o *options) withIndexedRepos(req *unibox.Request, always, on bool) error {
 		if !named || in.Name != "" {
 			continue
 		}
-		if _, err := os.Stat(in.Source); err == nil {
+		// A file of that name is no checkout, and the index's it is.
+		if info, err := os.Stat(in.Source); err == nil && info.IsDir() {
 			continue
 		}
 		// A branch the person gives wins over the index's; the task's own

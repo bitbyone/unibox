@@ -41,25 +41,51 @@ type rexLauncher struct {
 func (r rexLauncher) Name() string { return "Rex" }
 
 // Open starts the commands behind the window in use, where the person
-// goes when they are ready, or in a new session: a window each, or one new
-// window of them as layout lays them out. A terminal is labelled with its
-// title; a window of its own is named by it, one of several by window.
-func (r rexLauncher) Open(ctx context.Context, layout, session, window string, terminals []Terminal) []error {
+// goes when they are ready; split from the person's own terminal, in the
+// window they are in, when it is to open here; or in a new session. A
+// terminal is labelled with its title; a window of its own is named by it,
+// one of several by the opening's Window.
+func (r rexLauncher) Here() string { return r.block }
+
+func (r rexLauncher) Open(ctx context.Context, o Opening, terminals []Terminal) []error {
+	mine := cmpOr(o.Terminal, r.block)
+	here := o.Here && !r.outside && mine != ""
+	session := o.Session
 	if r.outside && session == "" {
-		session = cmpOr(window, "unibox")
+		session = cmpOr(o.Window, "unibox")
+	}
+	layout := o.Layout
+	if here && (layout == "" || layout == "windows") {
+		layout = "columns"
+	}
+	steps := Placements(layout, len(terminals))
+	if here {
+		// The person's terminal is the first of the layout, made already.
+		steps = nil
+		for _, s := range Placements(layout, len(terminals)+1) {
+			if s.Index > 0 {
+				s.Index, s.Anchor = s.Index-1, s.Anchor-1
+				steps = append(steps, s)
+			}
+		}
 	}
 	errs := make([]error, len(terminals))
 	blocks := make([]string, len(terminals))
+	start := []string{}
+	if o.Dir != "" {
+		start = []string{"--cwd", o.Dir}
+	}
 	sessionID := ""
-	for n, step := range Placements(layout, len(terminals)) {
+	for n, step := range steps {
 		t := terminals[step.Index]
 		name := t.Title
 		if layout != "" && layout != "windows" {
-			name = window
+			name = o.Window
 		}
 		if n == 0 && session != "" {
 			// A new session's first window holds the first terminal.
-			out, err := r.output(ctx, append([]string{"new", session, "--window", name, "--json", "--shell=none", "--"}, t.Command...))
+			args := append(append([]string{"new", session, "--window", name, "--json", "--shell=none"}, start...), "--")
+			out, err := r.output(ctx, append(args, t.Command...))
 			var made struct {
 				Session string `json:"session_id"`
 				Windows []struct {
@@ -78,16 +104,22 @@ func (r rexLauncher) Open(ctx context.Context, layout, session, window string, t
 			_ = r.run(ctx, []string{"api", "call", "-s", sessionID, "session.set_block_label", label})
 			continue
 		}
-		args := []string{"run", "--focus=false", "--shell=none", "--json", "--label", t.Title}
+		args := append([]string{"run", "--focus=false", "--shell=none", "--json", "--label", t.Title}, start...)
 		if sessionID != "" {
 			args = append(args, "-s", sessionID)
 		}
-		if step.Anchor >= 0 {
-			if blocks[step.Anchor] == "" {
+		anchor := ""
+		switch {
+		case step.Anchor >= 0:
+			if anchor = blocks[step.Anchor]; anchor == "" {
 				errs[step.Index] = fmt.Errorf("the terminal it splits from did not start")
 				continue
 			}
-			args = append(args, "-b", blocks[step.Anchor], "--split="+step.Split, "--ratio", strconv.Itoa(step.Ratio))
+		case here:
+			anchor = mine
+		}
+		if anchor != "" {
+			args = append(args, "-b", anchor, "--split="+step.Split, "--ratio", strconv.Itoa(step.Ratio))
 		}
 		out, err := r.output(ctx, append(append(args, "--"), t.Command...))
 		if errs[step.Index] = err; err != nil {
@@ -98,7 +130,7 @@ func (r rexLauncher) Open(ctx context.Context, layout, session, window string, t
 			Blocks []string `json:"block_ids"`
 		}
 		_ = json.Unmarshal([]byte(out), &made)
-		if step.Anchor < 0 && made.Window != "" && name != "" {
+		if anchor == "" && made.Window != "" && name != "" {
 			_ = r.run(ctx, []string{"window", "rename", made.Window, name})
 		}
 		if len(made.Blocks) > 0 {

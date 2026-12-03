@@ -71,6 +71,9 @@ type Plan struct {
 	// Session opens the tasks in a new terminal session of this name,
 	// rather than the one in use.
 	Session string `json:"session,omitempty"`
+	// Where is "here" to split the tasks from the person's own terminal,
+	// in the window they are in; unsaid, a new window of the session.
+	Where string `json:"where,omitempty"`
 	// Status is pending until the person decides, then approved or
 	// rejected; Results say of each task whether it was started.
 	Status  string   `json:"status"`
@@ -204,6 +207,12 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	}
 	if len(p.Session) > 40 || strings.ContainsAny(p.Session, "\n\t") {
 		return fmt.Errorf("the session %q is a name: a line of at most 40", p.Session)
+	}
+	switch {
+	case p.Where != "" && p.Where != "here":
+		return fmt.Errorf("where is here, or left out for a new window; not %q", p.Where)
+	case p.Where == "here" && p.Session != "":
+		return fmt.Errorf("where here is the session in use; a new session is not here")
 	}
 	switch p.Layout {
 	case "", "windows":
@@ -347,13 +356,25 @@ func (t PlannedTask) RunArgs() []string {
 // a plan says, and a dialog over the asking session to approve a plan in.
 type Launcher interface {
 	Name() string
-	// Open starts each command in a terminal named by its title, in
-	// windows laid out as layout says, one of several named window, in a
-	// new session of that name unless session is "", and says of each
-	// whether it could.
-	Open(ctx context.Context, layout, session, window string, terminals []Terminal) []error
+	// Open starts each command in a terminal named by its title, as
+	// opening says, and says of each whether it could.
+	Open(ctx context.Context, opening Opening, terminals []Terminal) []error
 	// Dialog starts a command over the asking session, to ask there.
 	Dialog(ctx context.Context, command []string) error
+	// Here is the terminal unibox runs in, as Opening.Terminal names it.
+	Here() string
+}
+
+// Opening is how a plan's terminals open: laid out as Layout says, in a
+// new session of that name unless Session is "", or split from the
+// person's own terminal when Here; a window of several named Window. Dir
+// is where each starts.
+type Opening struct {
+	Layout, Session, Window, Dir string
+	Here                         bool
+	// Terminal is the person's own terminal, as the launcher's Here said
+	// it where the plan was asked; "" for the one unibox runs in.
+	Terminal string
 }
 
 // Terminal is a command to start in a terminal of its own, and its name.
@@ -463,7 +484,11 @@ func (br *Broker) mux() *http.ServeMux {
 			return
 		}
 		p.ID, p.Status, p.Results = newPlanID(), "pending", nil
-		if err := br.Paths.SavePlan(StoredPlan{Plan: p, From: br.From, Sandbox: br.Sandbox, Created: time.Now()}); err != nil {
+		asked := StoredPlan{Plan: p, From: br.From, Sandbox: br.Sandbox, Created: time.Now()}
+		if br.Launcher != nil {
+			asked.Terminal = br.Launcher.Here()
+		}
+		if err := br.Paths.SavePlan(asked); err != nil {
 			refuse(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -585,8 +610,15 @@ const PlanFormat = `What the words mean
 - How the tasks' terminals open is said in general terms, whatever
   terminal the person uses, which unibox opens them in: a session holds
   windows, also called tabs; a window holds one terminal, or several
-  split beside each other. Words map to the plan so:
+  split beside each other. Where the tasks open:
+  - Nothing said: a new tab of the session the person is in (where left
+    out, no session) - never a new session unasked.
   - "a new session", "in its own session": session, named.
+  - "here", "in this tab", "as a split", "as a new split", "split here",
+    "next to this", "beside me": where here - split from the person's
+    own terminal, in the tab they are in, as the layout says (columns
+    unless they say otherwise).
+  How they are laid out:
   - "tabs", "windows", "each in its own tab", or nothing said: layout
     windows (or left out) - a window each, named by its task.
   - "splits", "side by side", "vsplit", "vertical splits", "columns":
@@ -639,6 +671,8 @@ The plan
 - summary: the person's ask in a line, as they read it before approving.
 - session: a name opens the tasks in a new terminal session of that
   name; left out, they open in the session in use.
+- where: here splits them from the person's own terminal, in the tab
+  they are in; left out, a new tab. Never with session.
 - layout: windows (or left out), columns, rows or grid, as above. title:
   the window's name for columns, rows or a grid, a word or two of the
   work.
@@ -671,6 +705,10 @@ Examples
   repository, rm true, no prompt.
 - "a new session idk with 4 agent panes in a grid": session "idk",
   layout grid, title "idk", four tasks of no repository, no prompt.
+- "a task tooling with unibox and incomm, open it as a new split": where
+  here, one task holding unibox and incomm, no prompt.
+- "a task on payments to fix the login": no session, no where - a new
+  tab - one task holding payments, prompt the fix.
 - "review payments for security with codex, write it up in /sec":
   one task holding payments, agent codex, prompt "Review the payments
   repository for security issues ... Write the findings to /sec/...".

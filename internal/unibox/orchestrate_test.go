@@ -59,6 +59,14 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 			t.Errorf("%+v: %v, want %q", task, err, want)
 		}
 	}
+	for where, want := range map[*Plan]string{
+		{Where: "there", Tasks: []PlannedTask{{Name: "a"}}}:                "where is here",
+		{Where: "here", Session: "new", Tasks: []PlannedTask{{Name: "a"}}}: "not here",
+	} {
+		if err := where.check(c); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v: %v", where, err)
+		}
+	}
 	if err := (&Plan{Layout: "spiral", Tasks: []PlannedTask{{Name: "a", Prompt: "x"}}}).check(c); err == nil || !strings.Contains(err.Error(), "layout") {
 		t.Errorf("an unknown layout: %v", err)
 	}
@@ -125,10 +133,12 @@ type fakeLauncher struct {
 }
 
 func (f *fakeLauncher) Name() string { return "fake" }
-func (f *fakeLauncher) Open(_ context.Context, layout, _, _ string, terminals []Terminal) []error {
+func (f *fakeLauncher) Here() string { return "terminal:asker" }
+
+func (f *fakeLauncher) Open(_ context.Context, o Opening, terminals []Terminal) []error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.layouts = append(f.layouts, layout)
+	f.layouts = append(f.layouts, o.Layout)
 	for _, t := range terminals {
 		f.opened = append(f.opened, t.Command)
 	}
@@ -189,7 +199,7 @@ func TestAnAgentProposesAndOnlyThePersonDecides(t *testing.T) {
 	}
 	// It waits in the host's files, where the person decides it.
 	pending, err := paths.PendingPlans()
-	if err != nil || len(pending) != 1 || pending[0].From != "refunds" || pending[0].Sandbox != "dev" {
+	if err != nil || len(pending) != 1 || pending[0].From != "refunds" || pending[0].Sandbox != "dev" || pending[0].Terminal != "terminal:asker" {
 		t.Fatalf("%+v %v", pending, err)
 	}
 	// The guest's socket decides nothing.
@@ -302,7 +312,7 @@ esac
 	open := func(layout, session string, terms []Terminal) string {
 		t.Helper()
 		_ = os.Remove(log)
-		if errs := r.Open(context.Background(), layout, session, "refunds", terms); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
+		if errs := r.Open(context.Background(), Opening{Layout: layout, Session: session, Window: "refunds"}, terms); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
 			t.Fatal(errs)
 		}
 		got, _ := os.ReadFile(log)
@@ -320,6 +330,21 @@ esac
 		"run --focus=false --shell=none --json --label b -- u run b\n"+
 		"window rename window:2 b\n" {
 		t.Fatalf("windows: %s", got)
+	}
+	// Here, split from the person's terminal, which shares the window
+	// alike; each starts in the directory given.
+	_ = os.Remove(log)
+	mine := rexLauncher{rex: r.rex, block: "block:me"}
+	mine.Open(context.Background(), Opening{Here: true, Window: "refunds", Dir: "/start"}, terminals[:2])
+	if got, _ := os.ReadFile(log); string(got) != "run --focus=false --shell=none --json --label a --cwd /start -b block:me --split=right --ratio 66 -- u run a\n"+
+		"run --focus=false --shell=none --json --label b --cwd /start -b block:1 --split=right --ratio 50 -- u run b\n" {
+		t.Fatalf("here: %s", got)
+	}
+	// Asked from another terminal, here is that one.
+	_ = os.Remove(log)
+	mine.Open(context.Background(), Opening{Here: true, Terminal: "block:asker"}, terminals[:1])
+	if got, _ := os.ReadFile(log); !strings.Contains(string(got), "-b block:asker --split=right --ratio 50") {
+		t.Fatalf("here of the asker: %s", got)
 	}
 	// In a new session, its first window holds the first.
 	if got := open("columns", "work", terminals[:2]); got != "new work --window refunds --json --shell=none -- u run a\n"+
@@ -405,7 +430,7 @@ func TestRexIsFoundInItOrBesideIt(t *testing.T) {
 	if err := l.Dialog(context.Background(), []string{"u"}); err == nil {
 		t.Fatal("a dialog outside Rex")
 	}
-	l.Open(context.Background(), "", "", "refunds", []Terminal{{"a", []string{"u"}}})
+	l.Open(context.Background(), Opening{Window: "refunds"}, []Terminal{{"a", []string{"u"}}})
 	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "new refunds ") {
 		t.Fatalf("%s", got)
 	}
@@ -413,7 +438,7 @@ func TestRexIsFoundInItOrBesideIt(t *testing.T) {
 	t.Setenv("REX_SERVER", "unix:///x")
 	t.Setenv("REX_BLOCK", "block:me")
 	_ = os.Remove(log)
-	FindLauncher().Open(context.Background(), "", "", "refunds", []Terminal{{"a", []string{"u"}}})
+	FindLauncher().Open(context.Background(), Opening{Window: "refunds"}, []Terminal{{"a", []string{"u"}}})
 	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "run ") {
 		t.Fatalf("%s", got)
 	}

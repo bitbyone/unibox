@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -256,14 +258,16 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 	return Plan{}, fmt.Errorf("%s planned nothing unibox can start: %w", a.ID, refused)
 }
 
-// LaunchPlan opens an approved plan's tasks as it lays them out, and says
-// of each whether it started.
-func LaunchPlan(ctx context.Context, l Launcher, unibox string, p Plan) []string {
+// LaunchPlan opens an approved plan's tasks as it lays them out, from
+// where at says - the directory they start in, the terminal that asked -
+// and says of each whether it started.
+func LaunchPlan(ctx context.Context, l Launcher, unibox string, at Opening, p Plan) []string {
 	terminals := []Terminal{}
 	for _, t := range p.Tasks {
 		terminals = append(terminals, Terminal{t.Name, append([]string{unibox}, t.RunArgs()...)})
 	}
-	errs := l.Open(ctx, p.Layout, p.Session, cmpOr(p.Title, p.Tasks[0].Name), terminals)
+	at.Layout, at.Session, at.Window, at.Here = p.Layout, p.Session, cmpOr(p.Title, p.Tasks[0].Name), p.Where == "here"
+	errs := l.Open(ctx, at, terminals)
 	results := []string{}
 	for i, t := range p.Tasks {
 		if i < len(errs) && errs[i] != nil {
@@ -294,4 +298,13 @@ func (a Agent) howArgs(how DoAgent) []string {
 		}
 	}
 	return out
+}
+
+// PlanDir is the empty directory a plan's tasks start in: a name of the
+// plan's is a repository of the index, never something of wherever unibox
+// do happened to run.
+func (p Paths) PlanDir() string {
+	dir := filepath.Join(cmpOr(p.Cache, p.Config), "plan-start")
+	_ = os.MkdirAll(dir, 0o700)
+	return dir
 }

@@ -193,7 +193,7 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 	}
 	results := []string{}
 	if launcher := unibox.FindLauncher(); launcher != nil {
-		results = unibox.LaunchPlan(ctx, launcher, o.exe(), sp.Plan)
+		results = unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir(), Terminal: sp.Terminal}, sp.Plan)
 	} else {
 		_ = o.printPlanCommands(sp.Plan)
 		results = append(results, "the person starts the tasks by hand")
@@ -252,8 +252,13 @@ func planText(p unibox.Plan) string {
 			}
 		}
 	}
-	if p.Session != "" {
+	switch {
+	case p.Session != "":
 		fmt.Fprintf(&b, "\nin a new session %s", p.Session)
+	case p.Where == "here":
+		fmt.Fprint(&b, "\nhere, split from your terminal")
+	default:
+		fmt.Fprint(&b, "\nin a new tab of this session")
 	}
 	switch p.Layout {
 	case "columns":
@@ -364,7 +369,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		if launcher == nil {
 			return o.printPlanCommands(plan)
 		}
-		for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), plan) {
+		for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir()}, plan) {
 			fmt.Fprintln(o.output, r)
 		}
 		return nil
