@@ -251,6 +251,12 @@ func planText(p unibox.Plan) string {
 				fmt.Fprintln(&b, "  │ "+line)
 			}
 		}
+		// What runs, exactly, beside what it means.
+		command := []string{"unibox"}
+		for _, a := range t.Command() {
+			command = append(command, shellWord(a))
+		}
+		fmt.Fprintln(&b, portHelp.Render("  $ "+strings.Join(command, " ")))
 	}
 	switch {
 	case p.Session != "":
@@ -383,7 +389,7 @@ func (o *options) printPlanCommands(p unibox.Plan) error {
 	for _, t := range p.Tasks {
 		line := []string{"unibox"}
 		for _, a := range t.RunArgs() {
-			line = append(line, unibox.Quote(a))
+			line = append(line, shellWord(a))
 		}
 		fmt.Fprintln(o.output, "  "+strings.Join(line, " "))
 	}
@@ -409,4 +415,12 @@ func (o *options) spinning(work func(progress func(string)) error) error {
 	go s.spin()
 	defer s.stop()
 	return work(s.set)
+}
+
+// shellWord is an argument as a shell takes it, quoted only when it must.
+func shellWord(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@,+~") == "" {
+		return s
+	}
+	return unibox.Quote(s)
 }

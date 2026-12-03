@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -499,5 +500,18 @@ func TestAPathUnderAHomeBehindALinkIsUnderTilde(t *testing.T) {
 	}
 	if got := tildePath(filepath.Join(link, "code")); got != "~/code" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestAPlanShowsTheCommandsItRuns(t *testing.T) {
+	t.Parallel()
+	p := unibox.Plan{Tasks: []unibox.PlannedTask{{Name: "tooling", Env: "my2n-dev", Repos: []unibox.PlannedRepo{{Repo: "/home/me/unagit"}}, Rm: true, Prompt: "Look at it's tests"}}}
+	got := planText(p)
+	want := "$ unibox run --task tooling -e my2n-dev --repo /home/me/unagit --rm --prompt " + unibox.Quote("Look at it's tests") + " --hold"
+	if !strings.Contains(got, want) {
+		t.Fatalf("%s\nwant %s", got, want)
+	}
+	if !slices.Equal(p.Tasks[0].Command(), append(p.Tasks[0].RunArgs(), "--hold")) {
+		t.Fatal("shown is not what runs")
 	}
 }

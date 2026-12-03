@@ -22,7 +22,8 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    the tasks there are - is in what it is asked, so it looks nothing up.
    A spinner says what it does.
 2. The plan is shown: each task, where it goes, what it holds and what
-   its agent is told, and how they open. **Start** it, **Change
+   its agent is told, the exact `unibox run` it starts it with, and how
+   they open. **Start** it, **Change
    something** - say what in a sentence and it plans again - or leave it.
    A plan unibox refuses, naming what you do not have, is asked again
    once on its own.

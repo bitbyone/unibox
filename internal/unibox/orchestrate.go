@@ -361,6 +361,11 @@ func (t PlannedTask) RunArgs() []string {
 	return args
 }
 
+// Command is what unibox runs for a planned task, as the person is shown
+// it before approving: unibox run with the task's arguments, and --hold,
+// which keeps what goes wrong on its terminal until the person reads it.
+func (t PlannedTask) Command() []string { return append(t.RunArgs(), "--hold") }
+
 // Launcher opens terminals on the person's screen: the tasks', laid out as
 // a plan says, and a dialog over the asking session to approve a plan in.
 type Launcher interface {
@@ -644,7 +649,9 @@ const PlanFormat = `What the words mean
     horizontal splits": layout grid - one window of them in rows of
     equal columns, as square as it goes: 4 as 2x2, 6 as 3 by 2, 9 as
     3x3, the last row shorter when they do not fill it.
-  - "remove it when done", "temporary", "--rm", "throwaway": rm true.
+  - "temp", "temporary", "temp task", "temp agent", "temporary agent",
+    "throwaway", "remove it when done", "--rm": rm true - the task is
+    removed when its session ends.
   - "empty", "blank", "idle", "just open", "nothing to do yet": no
     prompt - the agent starts and waits for the person.
   Columns or rows hold at most six tasks, a grid nine; more go to
