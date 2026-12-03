@@ -1,0 +1,273 @@
+package unibox
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// Plans are made headless: the sandbox's agent is asked once, with no
+// conversation and nothing to look up, as everything it chooses from is in
+// its prompt; it answers the plan alone, which unibox reads from what the
+// agent prints. A light model makes it a matter of seconds.
+
+// headlessArgs start an agent, from the command it is started with, to
+// answer one prompt and exit, printing its events as JSON lines where it
+// can: what it does meanwhile, then its answer.
+func (a Agent) headlessArgs(command []string, model, prompt string) []string {
+	var opts []string
+	if model != "" {
+		opts = []string{"--model", model}
+	}
+	switch a.ID {
+	case "claude":
+		return append(append(slices.Clone(command), opts...), "-p", prompt, "--output-format", "stream-json", "--verbose")
+	case "codex":
+		// exec takes the options codex itself does, after it.
+		return append(append(append([]string{command[0], "exec"}, command[1:]...), opts...), "--json", "--skip-git-repo-check", prompt)
+	case "copilot":
+		return append(append(slices.Clone(command), opts...), "-p", prompt, "--output-format", "json")
+	case "opencode":
+		return append(append([]string{command[0], "run"}, opts...), prompt)
+	}
+	return append(append(slices.Clone(command), opts...), prompt)
+}
+
+// agentAnswer reads what a headless agent prints: JSON events of claude,
+// codex or copilot, telling progress what it does, or plain text. It is
+// the agent's last message, or all it printed when it printed no events.
+func agentAnswer(r io.Reader, progress func(string)) (answer string, err error) {
+	plain := &strings.Builder{}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 8<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		var e map[string]any
+		// An event says its type; a plan printed bare is text.
+		if json.Unmarshal(line, &e) != nil || e["type"] == nil {
+			plain.Write(line)
+			plain.WriteByte('\n')
+			continue
+		}
+		text, what, failed := agentEvent(e)
+		if text != "" {
+			answer = text
+		}
+		if what != "" {
+			progress(what)
+		}
+		if failed != "" {
+			err = fmt.Errorf("%s", failed)
+		}
+	}
+	if answer == "" && err == nil {
+		answer = plain.String()
+	}
+	return answer, err
+}
+
+// agentEvent reads one event: a message of the agent's, what it is doing,
+// or why it failed.
+func agentEvent(e map[string]any) (text, what, failed string) {
+	str := func(m any, keys ...string) string {
+		for _, k := range keys {
+			mm, ok := m.(map[string]any)
+			if !ok {
+				return ""
+			}
+			m = mm[k]
+		}
+		s, _ := m.(string)
+		return s
+	}
+	switch str(e, "type") {
+	// copilot
+	case "assistant.message":
+		return str(e, "data", "content"), "writing the plan", ""
+	case "model.call_start":
+		return "", "thinking", ""
+	case "tool.execution_start":
+		return "", "using " + str(e, "data", "toolName"), ""
+	case "session.error":
+		return "", "", str(e, "data", "message")
+	// claude
+	case "system":
+		return "", "starting", ""
+	case "assistant":
+		message, _ := e["message"].(map[string]any)
+		content, _ := message["content"].([]any)
+		for _, c := range content {
+			switch str(c, "type") {
+			case "text":
+				text, what = str(c, "text"), "writing the plan"
+			case "tool_use":
+				what = "using " + str(c, "name")
+			}
+		}
+		return text, what, ""
+	case "result":
+		if e["is_error"] == true {
+			return "", "", str(e, "result")
+		}
+		return str(e, "result"), "", ""
+	// codex
+	case "turn.started":
+		return "", "thinking", ""
+	case "item.started", "item.completed":
+		switch str(e, "item", "type") {
+		case "agent_message":
+			return str(e, "item", "text"), "writing the plan", ""
+		case "command_execution":
+			return "", "running " + str(e, "item", "command"), ""
+		}
+	case "error", "turn.failed":
+		return "", "", cmpOr(str(e, "message"), str(e, "error", "message"))
+	}
+	return "", "", ""
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// readPlan takes the plan out of an agent's answer: the JSON object in it,
+// fenced or not.
+func readPlan(answer string) (Plan, error) {
+	start, end := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
+	if start < 0 || end < start {
+		return Plan{}, fmt.Errorf("the agent answered no plan: %s", firstLine(answer))
+	}
+	var p Plan
+	d := json.NewDecoder(bytes.NewReader([]byte(answer[start : end+1])))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&p); err != nil {
+		return Plan{}, fmt.Errorf("the agent's plan is no JSON unibox reads: %w", err)
+	}
+	p.ID, p.Status, p.Results = "", "", nil
+	return p, nil
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > 200 {
+		s = s[:200] + "…"
+	}
+	return cmpOr(s, "nothing")
+}
+
+// PlanRequest is what the person asks a plan of: their words, and when
+// they asked for a change, the plan before and what to change of it.
+type PlanRequest struct {
+	Request, Change string
+	Before          *Plan
+	Model           string
+	// Task is the task it is asked from, whose repositories "these" are.
+	Task string
+}
+
+// planPrompt is the whole of what the agent is told.
+func planPrompt(c Catalog, req PlanRequest, refused error) string {
+	catalog, _ := json.MarshalIndent(c, "", "  ")
+	var b strings.Builder
+	b.WriteString(`You plan the person's work as tasks for unibox, which starts each as a
+session of its own: an agent in a sandbox with the repositories it needs,
+started on a prompt you write. Answer with the plan alone, as JSON, and
+nothing else: no question, no commentary. Choose from the catalog only.
+
+`)
+	b.WriteString(PlanFormat)
+	fmt.Fprintf(&b, "\nThe catalog:\n\n%s\n", catalog)
+	if req.Task != "" {
+		fmt.Fprintf(&b, "\nThe person asks from task %s: \"this\" and \"these repositories\" are its own.\n", req.Task)
+	}
+	fmt.Fprintf(&b, "\nWhat the person needs:\n\n%s\n", strings.TrimSpace(req.Request))
+	if req.Before != nil {
+		before, _ := json.MarshalIndent(req.Before, "", "  ")
+		fmt.Fprintf(&b, "\nYour plan before:\n\n%s\n\nWhat the person wants changed of it:\n\n%s\n", before, strings.TrimSpace(req.Change))
+	}
+	if refused != nil {
+		fmt.Fprintf(&b, "\nunibox refused your last answer: %v. Answer a plan that holds.\n", refused)
+	}
+	return b.String()
+}
+
+// PlanTasks asks the agent of a running sandbox for a plan, headless, telling
+// progress what it does; a plan unibox refuses is asked again once, with
+// why.
+func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req PlanRequest, progress func(string)) (Plan, error) {
+	b, err := m.sandbox(sandbox)
+	if err != nil {
+		return Plan{}, err
+	}
+	command, err := m.agentCommand(ctx, b, b.Agent)
+	if err != nil {
+		return Plan{}, err
+	}
+	a := FindAgent(b.Agent)
+	var refused error
+	for range 2 {
+		progress("asking " + a.ID)
+		args := withEnv(a.Env, a.headlessArgs(command, req.Model, planPrompt(c, req, refused)))
+		out, w := io.Pipe()
+		var errout bytes.Buffer
+		cmd := m.SBX.Exec(ctx, b.Name, Command{Args: args, Directory: "/tmp", Output: w, Error: &errout})
+		var answer string
+		var readErr error
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			answer, readErr = agentAnswer(out, progress)
+			_, _ = io.Copy(io.Discard, out)
+		}()
+		runErr := cmd.Run()
+		_ = w.Close()
+		wg.Wait()
+		switch {
+		case readErr != nil:
+			return Plan{}, fmt.Errorf("%s could not plan: %w", a.ID, readErr)
+		case runErr != nil && answer == "":
+			return Plan{}, fmt.Errorf("%s could not plan: %s: %w", a.ID, firstLine(errout.String()), runErr)
+		}
+		p, err := readPlan(answer)
+		if err == nil {
+			err = c.CheckPlan(&p)
+		}
+		if err == nil {
+			return p, nil
+		}
+		refused = err
+	}
+	return Plan{}, fmt.Errorf("%s planned nothing unibox can start: %w", a.ID, refused)
+}
+
+// LaunchPlan opens an approved plan's tasks as it lays them out, and says
+// of each whether it started.
+func LaunchPlan(ctx context.Context, l Launcher, unibox string, p Plan) []string {
+	terminals := []Terminal{}
+	for _, t := range p.Tasks {
+		terminals = append(terminals, Terminal{t.Name, append([]string{unibox}, t.RunArgs()...)})
+	}
+	errs := l.Open(ctx, p.Layout, cmpOr(p.Title, p.Tasks[0].Name), terminals)
+	results := []string{}
+	for i, t := range p.Tasks {
+		if i < len(errs) && errs[i] != nil {
+			results = append(results, fmt.Sprintf("%s: not started: %v", t.Name, errs[i]))
+			continue
+		}
+		results = append(results, fmt.Sprintf("%s: started in %s", t.Name, l.Name()))
+	}
+	return results
+}

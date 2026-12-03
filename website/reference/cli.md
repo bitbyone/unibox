@@ -233,15 +233,16 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 ### `unibox do`
 
 ```
-unibox do ["what you need"] [--model <name>]
+unibox do ["what you need"] [--model <name>] [--chat]
 ```
 
-Starts the agent of the sandbox you work in, in a task of no repository
-named `<name>-orchestrate` and removed when it ends, on what you need. It
-plans the work as tasks from what unibox has and puts the plan to you in
-a dialog over it; approved, each task opens as it asks. Runs in
-Rex. `--model` is the model it runs on (default: the env's `do_model`,
-else every env's, else the agent's). [Planning Work: do](/guide/do)
+Asks the agent of the sandbox you work in, once and headless, to plan
+what you need as tasks from what unibox has, and shows the plan: start
+it, change it in a sentence, or leave it. Started, each task opens in Rex
+as it asks, laid out and named. `--model` is the model it plans on
+(default: the env's `do_model`, else every env's, else the agent's);
+`--chat` plans in a conversation instead, approved in a dialog over it.
+`-y` starts the plan unasked. [Planning Work: do](/guide/do)
 
 ### `unibox resume`
 

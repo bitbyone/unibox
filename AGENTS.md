@@ -270,7 +270,12 @@ about it. Keep command output short: pipe through `head`, `tail` or
   terminal goes to `sbx env create` or the session; `runTask`
   (`cli/spinner.go`) draws it as a spinner, cleared before the manager's
   log writes. Anything new that hands the terminal on says "" first.
-- **`unibox do` plans; the person approves; unibox starts.** The
+- **`unibox do` plans; the person approves; unibox starts.** By default
+  the sandbox's agent is asked once, headless (`PlanTasks`, `plan.go`):
+  the catalog and `PlanFormat` are its prompt, each agent's
+  `headlessArgs` start it, `agentAnswer` reads the events claude, codex
+  and copilot print as JSON lines for the spinner and the answer, and a
+  plan `CheckPlan` refuses is asked again once with why. With `--chat` the
   orchestrator is the sandbox's agent in a bare `<name>-orchestrate` task
   with `--rm`, its first message what the person typed (`Request.Prompt`,
   each agent's `PromptArgs`). `Broker` (`orchestrate.go`) answers two unix

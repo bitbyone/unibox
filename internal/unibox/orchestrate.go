@@ -446,19 +446,7 @@ func (br *Broker) controlMux() *http.ServeMux {
 			writeJSON(w, http.StatusOK, br.plan(id))
 			return
 		}
-		terminals := []Terminal{}
-		for _, t := range p.Tasks {
-			terminals = append(terminals, Terminal{t.Name, append([]string{br.Unibox}, t.RunArgs()...)})
-		}
-		errs := br.Launcher.Open(context.WithoutCancel(r.Context()), p.Layout, cmp.Or(p.Title, p.Tasks[0].Name), terminals)
-		results := []string{}
-		for i, t := range p.Tasks {
-			if i < len(errs) && errs[i] != nil {
-				results = append(results, fmt.Sprintf("%s: not started: %v", t.Name, errs[i]))
-				continue
-			}
-			results = append(results, fmt.Sprintf("%s: started in %s", t.Name, br.Launcher.Name()))
-		}
+		results := LaunchPlan(context.WithoutCancel(r.Context()), br.Launcher, br.Unibox, p)
 		br.decide(id, "approved", results)
 		writeJSON(w, http.StatusOK, br.plan(id))
 	})
@@ -540,7 +528,16 @@ unibox answers at the socket SOCKET, over HTTP:
 
       curl -s --unix-socket SOCKET 'http://unibox/plans/ID?wait=600'
 
-A plan:
+`+PlanFormat+`- Choose from the catalog only; ask the person when what they need is
+  not in it. Say the plan in the conversation before you put it to them.
+- Rejected, ask the person what to change, and put a new plan.
+- Without curl, python3's http.client over an AF_UNIX socket does the same.
+`, "SOCKET", socket)
+}
+
+// PlanFormat is how a plan is written, as an orchestrator is told it,
+// with the chat or without.
+const PlanFormat = `A plan:
 
     {
       "summary": "what the person asked, in a line",
@@ -569,9 +566,4 @@ A plan:
 - Name tasks and the title as the person says, else by the work, short.
 - Each task's agent knows nothing but its prompt and its repositories:
   write the prompt for it to work alone.
-- Choose from the catalog only; ask the person when what they need is
-  not in it. Say the plan in the conversation before you put it to them.
-- Rejected, ask the person what to change, and put a new plan.
-- Without curl, python3's http.client over an AF_UNIX socket does the same.
-`, "SOCKET", socket)
-}
+`

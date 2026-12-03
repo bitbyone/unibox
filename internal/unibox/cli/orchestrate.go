@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/tobola/unibox/internal/unibox"
 	"github.com/tobola/unibox/internal/unibox/api"
+	"golang.org/x/term"
 )
 
 // doCommand, unibox do, starts an orchestrator: the env's agent in a task of
@@ -22,16 +23,22 @@ import (
 // plan to them through a socket unibox answers while the session lasts.
 func (o *options) doCommand() *cobra.Command {
 	var model string
-	c := &cobra.Command{Use: `do ["what you need"]`, Short: "Have an agent plan your work as tasks, each opened in a terminal of its own once you approve", Long: `Starts the agent of the sandbox you work in, in a task of no repository
-named <name>-orchestrate and removed when it ends, on what you need done.
-It plans the work as tasks - each with its env, repositories, branch and
-a prompt - from what unibox has, and puts the plan to you in a dialog
-over it. Approved, unibox opens each task as you asked, as
-unibox run would. The agent reaches unibox only to read what there is and
-to propose a plan: it starts nothing itself. Runs in Rex. Quote what
-you need, so no word of it is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
+	var chat bool
+	c := &cobra.Command{Use: `do ["what you need"]`, Short: "Have an agent plan your work as tasks, each opened in a terminal of its own once you approve", Long: `Asks the agent of the sandbox you work in, once and headless, to plan
+what you need as tasks - each with its env, repositories, branch and a
+first message - from what unibox has, a spinner saying what it does. The
+plan is shown here: start it, say what to change in a sentence, or leave
+it. Started, each task opens in Rex as unibox run would, laid out and
+named as you asked. --model, or do_model for the env, plans on a light
+model, which takes seconds. --chat plans with the agent in a
+conversation instead, in a task named <name>-orchestrate, and puts the
+plan to you in a dialog over it. Quote what you need, so no word of it
+is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		if o.json {
 			return fmt.Errorf("do owns the terminal; run it without --json")
+		}
+		if !chat {
+			return o.doHeadless(cmd, strings.Join(args, " "), model)
 		}
 		launcher := unibox.FindLauncher()
 		if launcher == nil {
@@ -80,6 +87,7 @@ you need, so no word of it is taken for a flag.`, RunE: func(cmd *cobra.Command,
 		}
 		return o.runTask(cmd.Context(), req, nil)
 	}}
+	c.Flags().BoolVar(&chat, "chat", false, "Plan with the agent in a conversation in this terminal, rather than at once")
 	c.Flags().StringVar(&model, "model", "", "The model the orchestrator runs on, such as a light one for a quick plan (default: do_model of the env, else of every env, else the agent's)")
 	// No subcommands: unibox do approve the merge request is a request.
 	return c
@@ -203,4 +211,121 @@ func branchSuffix(branch string) string {
 		return ""
 	}
 	return " @ " + branch
+}
+
+// doHeadless is unibox do without the chat: the sandbox's agent is asked
+// once for a plan, a spinner saying what it does, and the plan is put to
+// the person here, who starts it, has it changed in a word, or leaves it.
+func (o *options) doHeadless(cmd *cobra.Command, request, model string) error {
+	ctx := cmd.Context()
+	if strings.TrimSpace(request) == "" {
+		if !o.canAsk() {
+			return fmt.Errorf("say what you need: unibox do \"...\"")
+		}
+		var err error
+		if request, err = o.askText("What do you need?", "the tasks to start, their repositories, branches and how to open them", "", nil); err != nil || strings.TrimSpace(request) == "" {
+			return err
+		}
+	}
+	var target unibox.Request
+	o.defaultTarget(&target)
+	sandbox := target.Sandbox
+	if sandbox == "" && target.Env != "" {
+		if env, err := o.manager.Config.LoadEnv(target.Env); err == nil {
+			sandbox = env.SandboxName()
+		}
+	}
+	state, err := o.paths.ReadState()
+	if err != nil {
+		return err
+	}
+	box, ok := state.Sandboxes[sandbox]
+	if !ok {
+		return unibox.Fail(4, "sandbox_not_found", "unibox do plans with a sandbox's agent, and there is none to work in; unibox sandbox create makes one")
+	}
+	envModel, _ := o.manager.Config.DoModelFor(box.Env)
+	req := unibox.PlanRequest{Request: request, Model: cmp.Or(model, envModel)}
+	catalog, err := o.manager.Catalog(box.Env, sandbox)
+	if err != nil {
+		return err
+	}
+	for {
+		var plan unibox.Plan
+		err := o.spinning(func(progress func(string)) (err error) {
+			label := "planning"
+			if req.Model != "" {
+				label += " (" + req.Model + ")"
+			}
+			plan, err = o.manager.PlanTasks(ctx, sandbox, catalog, req, func(what string) { progress(label + " · " + what) })
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(o.output, planText(plan))
+		launcher := unibox.FindLauncher()
+		choice := "start"
+		if !o.yes {
+			if !o.canAsk() {
+				return o.printPlanCommands(plan)
+			}
+			if choice, err = o.askPick("Start it?", "", []pick{{"start", "Start"}, {"change", "Change something"}, {"cancel", "Leave it"}}, "start"); err != nil {
+				return err
+			}
+		}
+		switch choice {
+		case "cancel":
+			return nil
+		case "change":
+			change, err := o.askText("What to change?", "in a word or a sentence; the agent plans again", "", nil)
+			if err != nil {
+				return err
+			}
+			before := plan
+			req.Before, req.Change = &before, change
+			continue
+		}
+		if launcher == nil {
+			return o.printPlanCommands(plan)
+		}
+		for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), plan) {
+			fmt.Fprintln(o.output, r)
+		}
+		return nil
+	}
+}
+
+// printPlanCommands says the commands that start a plan, where unibox
+// cannot open terminals for them.
+func (o *options) printPlanCommands(p unibox.Plan) error {
+	fmt.Fprintln(o.output, "unibox opens tasks in Rex; elsewhere, start each in a terminal of its own:")
+	for _, t := range p.Tasks {
+		line := []string{"unibox"}
+		for _, a := range t.RunArgs() {
+			line = append(line, unibox.Quote(a))
+		}
+		fmt.Fprintln(o.output, "  "+strings.Join(line, " "))
+	}
+	return nil
+}
+
+func (o *options) exe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "unibox"
+	}
+	return exe
+}
+
+// spinning runs work with a spinner saying what it does, at a terminal;
+// elsewhere it is not told.
+func (o *options) spinning(work func(progress func(string)) error) error {
+	f, ok := o.log.(*os.File)
+	if !ok || !term.IsTerminal(int(f.Fd())) {
+		return work(func(string) {})
+	}
+	s := &taskSpinner{out: f, quit: make(chan struct{}), done: make(chan struct{})}
+	go s.spin()
+	defer s.stop()
+	return work(s.set)
 }

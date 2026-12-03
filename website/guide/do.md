@@ -11,16 +11,22 @@ unibox do --model haiku "..."     # a light model plans quickly
 
 ## What happens
 
-1. The agent of the sandbox you work in starts in this terminal, in a task
-   of no repository named `<name>-orchestrate`, on what you wrote. It is
-   an ordinary session: talk to it, and refine the plan with it.
-2. It reads what you see in unibox - your envs, their sandboxes, the
-   repositories of each env's index and those its tasks held lately, the
-   tasks there are - and proposes a plan.
-3. The plan opens in a dialog over it: each task, where it goes, what it
-   holds and what its agent is told. Approve or reject it there. Rejected,
-   the agent asks what to change.
-4. Approved, each task opens in Rex as
+```term
+$ unibox do "refunds in payments and ledger, the dashboard in admin, side by side"
+⠋ planning (haiku) · writing the plan
+```
+
+1. unibox asks the agent of the sandbox you work in, once and headless,
+   for a plan: everything it chooses from - your envs, their sandboxes,
+   the repositories of each env's index and those its tasks held lately,
+   the tasks there are - is in what it is asked, so it looks nothing up.
+   A spinner says what it does.
+2. The plan is shown: each task, where it goes, what it holds and what
+   its agent is told, and how they open. **Start** it, **Change
+   something** - say what in a sentence and it plans again - or leave it.
+   A plan unibox refuses, naming what you do not have, is asked again
+   once on its own.
+3. Started, each task opens in Rex as
    `unibox run --task <name> -e <env> --repo ... --branch ... --prompt "..."`
    would, behind the window you are in: a window each, or as you ask -
    "open them side by side" - one window of them in columns or rows, at
@@ -28,8 +34,14 @@ unibox do --model haiku "..."     # a light model plans quickly
    and a window named by its task, or the plan's title for columns or
    rows - as you name them, or by the work.
 
-The orchestrator's task goes when its session ends; the tasks it planned
-stay, as any task does.
+Outside Rex, unibox prints the commands that start the tasks instead.
+
+## Planning in a conversation
+
+For work you would rather talk through, `unibox do --chat "..."` starts
+the agent in this terminal instead, in a task of no repository named
+`<name>-orchestrate` and removed when it ends. Refine the plan with it;
+the plan opens in a dialog floating over it, to approve or reject.
 
 ## A light model
 

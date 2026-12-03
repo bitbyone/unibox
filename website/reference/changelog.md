@@ -12,9 +12,10 @@ Ready for sbx 0.55.
 ### New
 
 - **Say what you need, and get it planned as tasks.** `unibox do "..."`
-  starts your sandbox's agent on it, which plans the work as tasks with
-  their env, repositories, branch and first message, and puts the plan to
-  you in a dialog over it; approved, each opens in a Rex window of its own.
+  has your sandbox's agent plan the work at once, headless, as tasks with
+  their env, repositories, branch and first message, and shows you the
+  plan to start, change in a sentence or leave; started, each opens in
+  Rex. `--chat` plans in a conversation instead.
   `--model`, or `do_model` in `unibox config` for every env or one, runs
   it on a light model. Ask for the tasks side by side or one above
   another, and they open so in one window.
