@@ -56,6 +56,10 @@ type Plan struct {
 	ID      string        `json:"id"`
 	Summary string        `json:"summary,omitempty"`
 	Tasks   []PlannedTask `json:"tasks"`
+	// Layout is how the tasks' terminals are laid out: a window each
+	// (windows, unsaid), or one new window of them side by side (columns)
+	// or one above another (rows).
+	Layout string `json:"layout,omitempty"`
 	// Status is pending until the person decides, then approved or
 	// rejected; Results say of each task whether it was started.
 	Status  string   `json:"status"`
@@ -141,8 +145,12 @@ func (m *Manager) Catalog(contextEnv, contextSandbox string) (Catalog, error) {
 
 var plannedName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 
-// maxPlannedTasks keeps a plan to what a person reads before approving.
-const maxPlannedTasks = 12
+// maxPlannedTasks keeps a plan to what a person reads before approving,
+// and maxSplit one window to terminals wide enough to work in.
+const (
+	maxPlannedTasks = 12
+	maxSplit        = 6
+)
 
 // CheckPlan refuses a plan that names what the catalog does not have, or
 // a task name that is taken, and fills in each task's env from its
@@ -153,6 +161,15 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	}
 	if len(p.Tasks) > maxPlannedTasks {
 		return fmt.Errorf("the plan has %d tasks; at most %d are put to the person at once", len(p.Tasks), maxPlannedTasks)
+	}
+	switch p.Layout {
+	case "", "windows":
+	case "columns", "rows":
+		if len(p.Tasks) > maxSplit {
+			return fmt.Errorf("%d tasks are too many for one window's %s; at most %d, or windows", len(p.Tasks), p.Layout, maxSplit)
+		}
+	default:
+		return fmt.Errorf("layout %q is none unibox knows: windows, columns or rows", p.Layout)
 	}
 	taken := map[string]bool{}
 	for _, t := range c.Tasks {
@@ -242,12 +259,20 @@ func (t PlannedTask) RunArgs() []string {
 	return append(args, "--prompt", t.Prompt)
 }
 
-// Launcher opens terminals on the person's screen: a window of its own for
-// each task, and a pane beside the orchestrator's to approve a plan in.
+// Launcher opens terminals on the person's screen: the tasks', laid out as
+// a plan says, and a pane beside the orchestrator's to approve a plan in.
 type Launcher interface {
 	Name() string
-	Open(ctx context.Context, title string, command []string) error
+	// Open starts each command in a terminal named by its title, and says
+	// of each whether it could.
+	Open(ctx context.Context, layout string, terminals []Terminal) []error
 	Beside(ctx context.Context, command []string) error
+}
+
+// Terminal is a command to start in a terminal of its own, and its name.
+type Terminal struct {
+	Title   string
+	Command []string
 }
 
 // Broker answers an orchestrator's socket while its session lasts.
@@ -413,14 +438,18 @@ func (br *Broker) controlMux() *http.ServeMux {
 			writeJSON(w, http.StatusOK, br.plan(id))
 			return
 		}
-		results := []string{}
+		terminals := []Terminal{}
 		for _, t := range p.Tasks {
-			command := append([]string{br.Unibox}, t.RunArgs()...)
-			if err := br.Launcher.Open(context.WithoutCancel(r.Context()), t.Name, command); err != nil {
-				results = append(results, fmt.Sprintf("%s: not started: %v", t.Name, err))
+			terminals = append(terminals, Terminal{t.Name, append([]string{br.Unibox}, t.RunArgs()...)})
+		}
+		errs := br.Launcher.Open(context.WithoutCancel(r.Context()), p.Layout, terminals)
+		results := []string{}
+		for i, t := range p.Tasks {
+			if i < len(errs) && errs[i] != nil {
+				results = append(results, fmt.Sprintf("%s: not started: %v", t.Name, errs[i]))
 				continue
 			}
-			results = append(results, fmt.Sprintf("%s: started in a %s window", t.Name, br.Launcher.Name()))
+			results = append(results, fmt.Sprintf("%s: started in %s", t.Name, br.Launcher.Name()))
 		}
 		br.decide(id, "approved", results)
 		writeJSON(w, http.StatusOK, br.plan(id))
@@ -507,6 +536,7 @@ A plan:
 
     {
       "summary": "what the person asked, in a line",
+      "layout": "columns",
       "tasks": [
         {
           "name": "refunds-api",
@@ -523,6 +553,9 @@ A plan:
   none for a task of no repository. branch: the work branch of every
   repository without one of its own. Also clone (true clones from the
   forge instead of mounting the person's checkout) and agent.
+- layout: how the tasks open - windows, a window each (left out), or
+  one window of them side by side (columns) or one above another (rows),
+  at most six; as the person asks.
 - Each task's agent knows nothing but its prompt and its repositories:
   write the prompt for it to work alone.
 - Choose from the catalog only; ask the person when what they need is

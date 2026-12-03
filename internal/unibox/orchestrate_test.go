@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -56,6 +57,16 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 			t.Errorf("%+v: %v, want %q", task, err, want)
 		}
 	}
+	if err := (&Plan{Layout: "grid", Tasks: []PlannedTask{{Name: "a", Prompt: "x"}}}).check(c); err == nil || !strings.Contains(err.Error(), "layout") {
+		t.Errorf("an unknown layout: %v", err)
+	}
+	seven := Plan{Layout: "columns"}
+	for i := range 7 {
+		seven.Tasks = append(seven.Tasks, PlannedTask{Name: fmt.Sprintf("t%d", i), Prompt: "x"})
+	}
+	if err := seven.check(c); err == nil || !strings.Contains(err.Error(), "too many") {
+		t.Errorf("seven columns: %v", err)
+	}
 	twice := Plan{Tasks: []PlannedTask{{Name: "a", Prompt: "x"}, {Name: "a", Prompt: "y"}}}
 	if err := twice.check(c); err == nil {
 		t.Error("a name twice in a plan was taken")
@@ -80,14 +91,18 @@ func TestAPlannedTaskStartsAsUniboxRunWould(t *testing.T) {
 type fakeLauncher struct {
 	mu             sync.Mutex
 	opened, beside [][]string
+	layouts        []string
 }
 
 func (f *fakeLauncher) Name() string { return "fake" }
-func (f *fakeLauncher) Open(_ context.Context, _ string, command []string) error {
+func (f *fakeLauncher) Open(_ context.Context, layout string, terminals []Terminal) []error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.opened = append(f.opened, command)
-	return nil
+	f.layouts = append(f.layouts, layout)
+	for _, t := range terminals {
+		f.opened = append(f.opened, t.Command)
+	}
+	return make([]error, len(terminals))
 }
 func (f *fakeLauncher) Beside(_ context.Context, command []string) error {
 	f.mu.Lock()
@@ -134,7 +149,7 @@ func TestTheOrchestratorProposesAndOnlyThePersonApproves(t *testing.T) {
 	if status, _ := call(guest, http.MethodPost, "/plans", `{"tasks":[{"name":"a","prompt":"x","run":"rm -rf /"}]}`); status != http.StatusBadRequest {
 		t.Fatalf("a field unibox does not know: %d", status)
 	}
-	status, p := call(guest, http.MethodPost, "/plans", `{"summary":"refunds","tasks":[{"name":"refunds-api","repos":[{"repo":"payments"}],"prompt":"do it"}]}`)
+	status, p := call(guest, http.MethodPost, "/plans", `{"summary":"refunds","layout":"columns","tasks":[{"name":"refunds-api","repos":[{"repo":"payments"}],"prompt":"do it"}]}`)
 	if status != http.StatusAccepted || p.Status != "pending" || p.ID == "" {
 		t.Fatalf("%d %+v", status, p)
 	}
@@ -161,8 +176,8 @@ func TestTheOrchestratorProposesAndOnlyThePersonApproves(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	want := append([]string{"/bin/unibox"}, PlannedTask{Name: "refunds-api", Env: "dev", Repos: []PlannedRepo{{Repo: "payments"}}, Prompt: "do it"}.RunArgs()...)
-	if len(launcher.opened) != 1 || !slices.Equal(launcher.opened[0], want) {
-		t.Fatalf("%q", launcher.opened)
+	if len(launcher.opened) != 1 || !slices.Equal(launcher.opened[0], want) || !slices.Equal(launcher.layouts, []string{"columns"}) {
+		t.Fatalf("%q %q", launcher.opened, launcher.layouts)
 	}
 	if status, _ := call(host, http.MethodPost, "/plans/"+p.ID+"/approve", ""); status != http.StatusConflict {
 		t.Fatalf("approved twice: %d", status)
@@ -207,5 +222,23 @@ func TestASessionIsToldMoreAndStartsOnAPrompt(t *testing.T) {
 	}
 	if b, err := m.sandbox("dev"); err != nil || len(b.Tasks) != 0 {
 		t.Fatalf("the task stayed: %+v %v", b.Tasks, err)
+	}
+}
+
+func TestRexSplitsAPlansTerminalsAlike(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	mustWriteExecutable(t, filepath.Join(dir, "rex"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+Quote(log)+"\n"))
+	r := rexLauncher{rex: filepath.Join(dir, "rex")}
+	terminals := []Terminal{{"a", []string{"u", "run", "a"}}, {"b", []string{"u", "run", "b"}}, {"c", []string{"u", "run", "c"}}}
+	if errs := r.Open(context.Background(), "columns", terminals); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
+		t.Fatal(errs)
+	}
+	got, _ := os.ReadFile(log)
+	want := "run --focus=false --shell=none --label a -- u run a\n" +
+		"run --focus=false --shell=none --label b -b a --split=right --ratio 66 -- u run b\n" +
+		"run --focus=false --shell=none --label c -b b --split=right --ratio 50 -- u run c\n"
+	if string(got) != want {
+		t.Fatalf("%s", got)
 	}
 }

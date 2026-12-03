@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 )
 
@@ -28,10 +29,27 @@ type rexLauncher struct{ rex, block string }
 
 func (r rexLauncher) Name() string { return "Rex" }
 
-// Open starts a command in a window of its own, behind the one in use: the
-// person goes to it when they are ready.
-func (r rexLauncher) Open(ctx context.Context, title string, command []string) error {
-	return r.run(ctx, append([]string{"run", "--focus=false", "--shell=none", "--"}, command...))
+// Open starts the commands behind the window in use, where the person
+// goes when they are ready: a window each, or one new window of them in
+// columns or rows, each split from the one before so they share it alike.
+// A terminal is labelled with its title, by which the next is split off.
+func (r rexLauncher) Open(ctx context.Context, layout string, terminals []Terminal) []error {
+	errs := make([]error, len(terminals))
+	split := map[string]string{"columns": "right", "rows": "below"}[layout]
+	anchor := ""
+	for i, t := range terminals {
+		args := []string{"run", "--focus=false", "--shell=none", "--label", t.Title}
+		if split != "" && anchor != "" {
+			// The rest's share of what the one before holds: two thirds,
+			// then a half, of three.
+			left := len(terminals) - i
+			args = append(args, "-b", anchor, "--split="+split, "--ratio", strconv.Itoa(100*left/(left+1)))
+		}
+		if errs[i] = r.run(ctx, append(append(args, "--"), t.Command...)); errs[i] == nil {
+			anchor = t.Title
+		}
+	}
+	return errs
 }
 
 // Beside starts a command in a pane under the orchestrator's, and goes to

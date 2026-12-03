@@ -20,9 +20,11 @@ unibox do --model haiku "..."     # a light model plans quickly
 3. The plan opens in a pane below: each task, where it goes, what it
    holds and what its agent is told. Approve or reject it there. Rejected,
    the agent asks what to change.
-4. Approved, each task opens in a Rex window of its own, as
+4. Approved, each task opens in Rex as
    `unibox run --task <name> -e <env> --repo ... --branch ... --prompt "..."`
-   would, behind the one you are in.
+   would, behind the window you are in: a window each, or as you ask -
+   "open them side by side" - one window of them in columns or rows, at
+   most six, sharing it alike. Each terminal is labelled with its task.
 
 The orchestrator's task goes when its session ends; the tasks it planned
 stay, as any task does.

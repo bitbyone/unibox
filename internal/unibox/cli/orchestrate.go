@@ -186,6 +186,14 @@ func planText(p unibox.Plan) string {
 			fmt.Fprintln(&b, "  │ "+line)
 		}
 	}
+	switch p.Layout {
+	case "columns":
+		fmt.Fprintln(&b, "\nopened side by side in one window")
+	case "rows":
+		fmt.Fprintln(&b, "\nopened one above another in one window")
+	default:
+		fmt.Fprintln(&b, "\nopened each in a window of its own")
+	}
 	fmt.Fprintln(&b)
 	return b.String()
 }
