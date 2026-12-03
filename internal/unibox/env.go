@@ -31,9 +31,11 @@ type EnvConfig struct {
 	// StopIdle is the person's stop_idle for this env's sandboxes, over
 	// the one for every env.
 	StopIdle *bool `yaml:"stop_idle,omitempty" json:"stop_idle,omitempty"`
-	// DoModel is the model unibox do's orchestrator runs on in the env's
-	// sandbox, over every env's: another env's agent may lack it.
-	DoModel string `yaml:"do_model,omitempty" json:"do_model,omitempty"`
+	// DoAgent, DoModel and DoEffort are how unibox do plans in the env's
+	// sandbox, over every env's: another env's agent may differ.
+	DoAgent  string `yaml:"do_agent,omitempty" json:"do_agent,omitempty"`
+	DoModel  string `yaml:"do_model,omitempty" json:"do_model,omitempty"`
+	DoEffort string `yaml:"do_effort,omitempty" json:"do_effort,omitempty"`
 }
 
 // EnvSecret is how an env's own token is read on the host.

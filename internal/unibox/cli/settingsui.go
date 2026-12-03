@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"cmp"
+	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +27,9 @@ type setting struct {
 var globalSettings = []setting{
 	{key: "stop_idle", about: "stop a sandbox when its last session ends"},
 	{key: "update_check", about: "tell of a newer unibox or sbx and of new env commits"},
-	{key: "do_model", about: "model unibox do plans on, as the agent names it; empty: its own"},
+	{key: "do_agent", about: "agent unibox do plans with, where the sandbox has it"},
+	{key: "do_model", about: "model unibox do plans on: the agent's id of it"},
+	{key: "do_effort", about: "reasoning effort unibox do plans with; low is quick"},
 	{key: "author", about: "who your commits in a sandbox are by"},
 	{key: "co_author", about: "agents name themselves co-author of commits"},
 	{key: "cpus", about: "CPUs a sandbox gets: a count, 0 for all, or a share"},
@@ -38,7 +43,7 @@ var globalSettings = []setting{
 }
 
 // envSettings are those an env has of its own, over the Global tab's.
-var envSettings = []string{"stop_idle", "do_model", "author", "co_author", "cpus", "memory"}
+var envSettings = []string{"stop_idle", "do_agent", "do_model", "do_effort", "author", "co_author", "cpus", "memory"}
 
 func settingOf(key string) setting {
 	i := slices.IndexFunc(globalSettings, func(s setting) bool { return s.key == key })
@@ -87,8 +92,9 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 					value, from = onOff(cfg.StopIdle()), saidFrom(cfg.StopIdleSandbox != nil)
 				case "update_check":
 					value, from = onOff(cfg.UpdateChecks()), saidFrom(cfg.UpdateCheck != nil)
-				case "do_model":
-					value, from = cfg.DoModel, saidFrom(cfg.DoModel != "")
+				case "do_agent", "do_model", "do_effort":
+					value, _ = cfg.DoSetting("", s.key)
+					from = saidFrom(value != "")
 				case "author":
 					value, from = v.Author, saidFrom(v.Author != "")
 				case "co_author":
@@ -133,20 +139,11 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 			case "stop_idle":
 				on, said := o.manager.Config.StopIdleFor(env.Name)
 				value, from = onOff(on), layer(said, "env", "global")
-			case "do_model":
-				var said string
-				value, said = o.manager.Config.DoModelFor(env.Name)
-				from = layer(said, "env", "global")
-				values[key] = o.manager.Config.Envs[env.Name].DoModel
-				if value == "" {
-					// The team's, for the agent unibox do plans with there.
-					if state, err := o.paths.ReadState(); err == nil {
-						agent, how := o.manager.DoAgent(state.Sandboxes[env.SandboxName()], env, "", unibox.DoAgent{})
-						if how.Model != "" {
-							value, from = how.Model+" ("+agent+")", "team"
-						}
-					}
-				}
+			case "do_agent", "do_model", "do_effort":
+				value, from = o.doValue(env, key)
+				// What the env says of its own, to change.
+				own := o.manager.Config.Envs[env.Name]
+				values[key] = map[string]string{"do_agent": own.DoAgent, "do_model": own.DoModel, "do_effort": own.DoEffort}[key]
 			case "author":
 				var at string
 				value, at = v.AuthorFor(env, "")
@@ -262,8 +259,32 @@ func (o *options) changeSetting(cmd *cobra.Command, key, env, now string) (strin
 		return "", err
 	}
 	switch key {
+	case "do_agent", "do_effort":
+		picks := []pick{}
+		if key == "do_effort" {
+			for _, e := range unibox.Efforts {
+				picks = append(picks, pick{e, e})
+			}
+		} else {
+			for _, a := range o.doAgents(env) {
+				picks = append(picks, pick{a, a})
+			}
+		}
+		if len(picks) == 0 {
+			return "", fmt.Errorf("the sandbox of env %s is not made yet, so its agents are not known", env)
+		}
+		value, err := o.askPick(map[string]string{"do_agent": "Agent unibox do plans with", "do_effort": "Reasoning effort unibox do plans with"}[key], "d in the list takes the wider one", picks, cmp.Or(now, picks[0].value))
+		if err != nil {
+			return "", err
+		}
+		return o.quietStep(cmd, append([]string{"config", "set", key, value}, scope...)...)
 	case "do_model":
-		model, err := o.askText("Model of unibox do", "As the agent names it, such as haiku for claude; empty takes the wider one", now, nil)
+		model, err := o.askText("Model unibox do plans on", "The agent's id of it, such as claude-haiku-4.5 for copilot or haiku for claude; empty takes the wider one", now, func(s string) error {
+			if strings.ContainsAny(s, " \t") {
+				return fmt.Errorf("an id has no spaces, such as claude-haiku-4.5")
+			}
+			return nil
+		})
 		if err != nil {
 			return "", err
 		}
@@ -374,4 +395,60 @@ func (o *options) setResource(env, key, value string) (string, error) {
 		return "", err
 	}
 	return key + " changed; a sandbox gets it when it is next recreated", nil
+}
+
+// doValue is how unibox do plans in an env's sandbox, as the settings list
+// shows it: what stands, and whose it is - the person's for the env or
+// every env, the team's, or the sandbox's agent and the agent's default.
+func (o *options) doValue(env unibox.Env, key string) (value, from string) {
+	state, _ := o.paths.ReadState()
+	b := state.Sandboxes[env.SandboxName()]
+	agent, how := o.manager.DoAgent(b, env, "", unibox.DoAgent{})
+	yours, said := o.manager.Config.DoSetting(env.Name, key)
+	switch key {
+	case "do_agent":
+		switch {
+		case agent == "":
+			return "", layer("", "env", "global")
+		case said != "" && yours == agent:
+			return agent, layer(said, "env", "global")
+		case agent == env.Do.Agent:
+			return agent, "team"
+		}
+		return agent, "sandbox"
+	case "do_model":
+		value = how.Model
+	case "do_effort":
+		value = how.Effort
+	}
+	switch {
+	case said != "":
+		return value, layer(said, "env", "global")
+	case value != "":
+		return value + " (" + agent + ")", "team"
+	}
+	return "", layer("", "env", "global")
+}
+
+// doAgents are the agents unibox do may plan with in an env's sandbox, or
+// for "" every agent unibox knows.
+func (o *options) doAgents(env string) []string {
+	if env == "" {
+		out := []string{}
+		for _, a := range unibox.Agents {
+			out = append(out, a.ID)
+		}
+		return out
+	}
+	e, err := o.manager.Config.LoadEnv(env)
+	if err != nil {
+		return nil
+	}
+	state, _ := o.paths.ReadState()
+	b := state.Sandboxes[e.SandboxName()]
+	out := slices.Sorted(maps.Keys(b.Agents))
+	if b.Agent != "" && !slices.Contains(out, b.Agent) {
+		out = append([]string{b.Agent}, out...)
+	}
+	return out
 }

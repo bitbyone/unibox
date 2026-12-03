@@ -157,20 +157,20 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 		}
 		return o.settingsUI(cmd)
 	}}
-	c.PersistentFlags().StringVarP(&envFlag, "env", "e", "", "Env whose own stop_idle or do_model is read or changed, over every env's")
+	c.PersistentFlags().StringVarP(&envFlag, "env", "e", "", "Env whose own stop_idle, do_agent, do_model or do_effort is read or changed, over every env's")
 	c.AddCommand(&cobra.Command{Use: "get [key]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		cfg := o.manager.Config
 		var value any = cfg
 		switch {
 		case envFlag != "":
-			if len(args) != 1 || (args[0] != "stop_idle" && args[0] != "do_model") {
-				return errors.New("only stop_idle and do_model are said per env; leave -e out for the others")
+			if len(args) != 1 || (args[0] != "stop_idle" && !slices.Contains(unibox.DoKeys, args[0])) {
+				return errors.New("only stop_idle, do_agent, do_model and do_effort are said per env; leave -e out for the others")
 			}
 			if _, ok := cfg.Envs[envFlag]; !ok {
 				return fmt.Errorf("no env %s; unibox env ls lists them", envFlag)
 			}
-			if args[0] == "do_model" {
-				value, _ = cfg.DoModelFor(envFlag)
+			if slices.Contains(unibox.DoKeys, args[0]) {
+				value, _ = cfg.DoSetting(envFlag, args[0])
 			} else {
 				value, _ = cfg.StopIdleFor(envFlag)
 			}
@@ -209,9 +209,14 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
                commits in the env repositories: releases asked daily,
                repositories fetched every 4 hours, in the background
                (UNIBOX_NO_UPDATE_CHECK=1 stops it too)
-  do_model     the model unibox do's orchestrator runs on, as its agent
-               names them - a light one plans quickly (default: the agent's);
-               with -e for one env, whose agent may name another
+  do_agent     the agent unibox do plans with, where the sandbox has it
+               (default: the team's, else the sandbox's); with -e for one env
+  do_model     the model it plans on, as the agent names its models -
+               a light one plans quickly (default: the team's, else the
+               agent's); with -e for one env
+  do_effort    its reasoning effort - none, minimal, low, medium, high,
+               xhigh or max, as its model takes (default: the team's,
+               else the agent's); with -e for one env
   ssh_agent    whether sandboxes may use your SSH agent (sbx is set to match)
   ssh_sandbox  whether editors and apps reach sandboxes as ssh <sandbox>.sbx
                (sbx is set to match, its daemon restarted)
@@ -230,8 +235,8 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
                clipboard, which lets the sandbox write it (sbx's setting)`, Example: "  unibox config set stop_idle false\n  unibox config set stop_idle true -e dev", RunE: func(cmd *cobra.Command, args []string) error {
 		cfg := o.manager.Config
 		key, value := args[0], args[1]
-		if envFlag != "" && key == "do_model" {
-			return o.setEnvDoModel(envFlag, value)
+		if slices.Contains(unibox.DoKeys, key) {
+			return o.setDo(envFlag, key, value)
 		}
 		if envFlag != "" {
 			v, err := strconv.ParseBool(value)
@@ -268,8 +273,6 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 				return o.success("editors reach a sandbox as ssh <sandbox>.sbx")
 			}
 			return o.success("configuration updated")
-		case "do_model":
-			cfg.DoModel = value
 		case "stop_idle", "ssh_agent", "update_check":
 			v, err := strconv.ParseBool(value)
 			if err != nil {
@@ -299,8 +302,8 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 	}})
 	c.AddCommand(&cobra.Command{Use: "unset key", Args: cobra.ExactArgs(1), Short: "Forget a setting, back to its default", RunE: func(cmd *cobra.Command, args []string) error {
 		cfg := o.manager.Config
-		if envFlag != "" && args[0] == "do_model" {
-			return o.setEnvDoModel(envFlag, "")
+		if slices.Contains(unibox.DoKeys, args[0]) {
+			return o.setDo(envFlag, args[0], "")
 		}
 		if envFlag != "" {
 			return o.setEnvStopIdle(args[0], envFlag, nil)
@@ -317,8 +320,7 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 			cfg.StopIdleSandbox = nil
 		case "update_check":
 			cfg.UpdateCheck = nil
-		case "do_model":
-			cfg.DoModel = ""
+
 		case "ssh_agent":
 			// Unsaid, a forwarding sbx is refused; so it is turned off.
 			if err := o.setSSHAgent(cmd, false); err != nil {
@@ -345,16 +347,13 @@ with what it has of its own over them and the args it asks for.`, RunE: func(cmd
 
 // setEnvStopIdle keeps an env's own stop_idle, or forgets it with nil, so
 // every env's stands for it again.
-// setEnvDoModel keeps the model unibox do runs on in an env's sandbox,
-// or with "" forgets it, so every env's stands.
-func (o *options) setEnvDoModel(env, model string) error {
+// setDo keeps how unibox do plans, for an env or every env's for "", or
+// with "" forgets it, so the wider one stands.
+func (o *options) setDo(env, key, value string) error {
 	cfg := o.manager.Config
-	e, ok := cfg.Envs[env]
-	if !ok {
-		return fmt.Errorf("no env %s; unibox env ls lists them", env)
+	if err := cfg.SetDo(env, key, value); err != nil {
+		return err
 	}
-	e.DoModel = model
-	cfg.Envs[env] = e
 	if err := o.paths.SaveConfig(cfg); err != nil {
 		return err
 	}
@@ -364,7 +363,7 @@ func (o *options) setEnvDoModel(env, model string) error {
 
 func (o *options) setEnvStopIdle(key, env string, v *bool) error {
 	if key != "stop_idle" {
-		return errors.New("only stop_idle and do_model are said per env; leave -e out for the others")
+		return errors.New("only stop_idle, do_agent, do_model and do_effort are said per env; leave -e out for the others")
 	}
 	cfg := o.manager.Config
 	e, ok := cfg.Envs[env]
@@ -380,7 +379,7 @@ func (o *options) setEnvStopIdle(key, env string, v *bool) error {
 	return o.success("configuration updated")
 }
 
-const configKeys = "stop_idle, update_check, do_model, ssh_agent, ssh_sandbox, remember_host_commands, claude_remote_control, clipboard_image_paste and clipboard_text_copy"
+const configKeys = "stop_idle, update_check, do_agent, do_model, do_effort, ssh_agent, ssh_sandbox, remember_host_commands, claude_remote_control, clipboard_image_paste and clipboard_text_copy"
 
 func configValue(c unibox.Config, key string) (any, error) {
 	switch key {
@@ -396,8 +395,9 @@ func configValue(c unibox.Config, key string) (any, error) {
 	case "ssh_sandbox", "editor_ssh":
 		on, _ := c.EditorSSH()
 		return on, nil
-	case "do_model":
-		return c.DoModel, nil
+	case "do_agent", "do_model", "do_effort":
+		v, _ := c.DoSetting("", key)
+		return v, nil
 	}
 	return nil, fmt.Errorf("unknown configuration key %q", key)
 }

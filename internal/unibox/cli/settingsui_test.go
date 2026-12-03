@@ -84,4 +84,19 @@ func TestConfigKeepsAnEnvsOwnStopIdle(t *testing.T) {
 	if cfg, _ := paths.LoadConfig(); cfg.DoModel != "" {
 		t.Fatal(cfg.DoModel)
 	}
+	// The agent and effort alike; what no agent takes is refused.
+	for _, set := range [][]string{{"do_agent", "codex", "-e", "team"}, {"do_effort", "low"}} {
+		if _, _, err := run(t, paths, "", append([]string{"config", "set"}, set...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cfg, _ := paths.LoadConfig(); cfg.Envs["team"].DoAgent != "codex" || cfg.DoEffort != "low" {
+		t.Fatalf("%+v %q", cfg.Envs["team"], cfg.DoEffort)
+	}
+	for set, want := range map[string]string{"do_effort fast": "one of", "do_model Claude Haiku 5.5": "no spaces"} {
+		key, value, _ := strings.Cut(set, " ")
+		if _, _, err := run(t, paths, "", "config", "set", key, value); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", set, err)
+		}
+	}
 }

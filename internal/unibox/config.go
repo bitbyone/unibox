@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -65,9 +66,13 @@ type Config struct {
 	// unibox or sbx is out and the env repositories have new commits;
 	// unsaid, it does.
 	UpdateCheck *bool `yaml:"update_check,omitempty" json:"update_check,omitempty"`
-	// DoModel is the model unibox do's orchestrator runs on unless told,
-	// a light one for a quick plan; unsaid, the agent's own.
-	DoModel string `yaml:"do_model,omitempty" json:"do_model,omitempty"`
+	// DoAgent, DoModel and DoEffort are the agent unibox do plans with
+	// where the sandbox has it, its model and its reasoning effort, unless
+	// told: a light model and a low effort plan quickly. Unsaid, the
+	// team's, else the sandbox's agent and its own defaults.
+	DoAgent  string `yaml:"do_agent,omitempty" json:"do_agent,omitempty"`
+	DoModel  string `yaml:"do_model,omitempty" json:"do_model,omitempty"`
+	DoEffort string `yaml:"do_effort,omitempty" json:"do_effort,omitempty"`
 	// Ports are the person's for every env: their own, or another mapping
 	// or switch of a port the teams name, under each env's own.
 	Ports map[string]Port `yaml:"ports,omitempty" json:"ports,omitempty"`
@@ -423,18 +428,63 @@ type Failure struct {
 
 func (e *Failure) Error() string { return e.Message }
 
-// DoModelFor is the model unibox do's orchestrator runs on in an env's
-// sandbox, and where that is said: the env's own (env), every env's
-// (global), or "" for the agent's own default.
-func (c Config) DoModelFor(env string) (model, from string) {
-	if own := c.Envs[env].DoModel; own != "" {
+// DoKeys are the person's settings of how unibox do plans.
+var DoKeys = []string{"do_agent", "do_model", "do_effort"}
+
+// DoSetting is the person's say of one of DoKeys for an env, and where it
+// is said: the env's own (env), every env's (global), or "" unsaid.
+func (c Config) DoSetting(env, key string) (value, from string) {
+	pick := func(agent, model, effort string) string {
+		return map[string]string{"do_agent": agent, "do_model": model, "do_effort": effort}[key]
+	}
+	e := c.Envs[env]
+	if own := pick(e.DoAgent, e.DoModel, e.DoEffort); own != "" {
 		return own, "env"
 	}
-	if c.DoModel != "" {
-		return c.DoModel, "global"
+	if all := pick(c.DoAgent, c.DoModel, c.DoEffort); all != "" {
+		return all, "global"
 	}
 	return "", ""
 }
+
+// SetDo keeps one of DoKeys for an env, or every env's for "", checking
+// it: "" forgets it, so the wider one stands.
+func (c *Config) SetDo(env, key, value string) error {
+	switch {
+	case value == "":
+	case key == "do_agent":
+		if err := ValidName(value); err != nil {
+			return fmt.Errorf("do_agent: %w", err)
+		}
+	case key == "do_model":
+		if strings.ContainsAny(value, " \t\n") {
+			return fmt.Errorf("do_model is the agent's id of a model, which has no spaces, such as claude-haiku-4.5, not %q", value)
+		}
+	case key == "do_effort":
+		if !slices.Contains(Efforts, value) {
+			return fmt.Errorf("do_effort is one of %s", strings.Join(Efforts, ", "))
+		}
+	default:
+		return fmt.Errorf("%s is none of %s", key, strings.Join(DoKeys, ", "))
+	}
+	set := func(agent, model, effort *string) {
+		*map[string]*string{"do_agent": agent, "do_model": model, "do_effort": effort}[key] = value
+	}
+	if env == "" {
+		set(&c.DoAgent, &c.DoModel, &c.DoEffort)
+		return nil
+	}
+	e, ok := c.Envs[env]
+	if !ok {
+		return fmt.Errorf("no env %s; unibox env ls lists them", env)
+	}
+	set(&e.DoAgent, &e.DoModel, &e.DoEffort)
+	c.Envs[env] = e
+	return nil
+}
+
+// DoModelFor is the person's model for unibox do in an env, as DoSetting.
+func (c Config) DoModelFor(env string) (model, from string) { return c.DoSetting(env, "do_model") }
 func Fail(status int, code, format string, args ...any) error {
 	return &Failure{status, code, fmt.Sprintf(format, args...)}
 }

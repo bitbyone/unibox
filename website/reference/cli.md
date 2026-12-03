@@ -512,15 +512,17 @@ unibox config unset <key> [-e env]
 
 Alone at a terminal, `config` is a list of the settings in tabs: Global,
 for every env, then one per env with what it has of its own over Global
-(`stop_idle`, `do_model`, author, co-author, CPUs, memory) and the args it asks for.
+(`stop_idle`, `do_agent`, `do_model`, `do_effort`, author, co-author, CPUs, memory) and the args it asks for.
 ←/→ turns the tabs, enter changes the row's setting, `d` takes the wider
 one again, `a` adds a value. sbx's settings are for every sandbox, so
-they are Global's alone. `-e` says an env's own `stop_idle` or `do_model`.
+they are Global's alone. `-e` says an env's own `stop_idle`, `do_agent`, `do_model` or `do_effort`.
 
 | Key | Meaning |
 | --- | --- |
 | `stop_idle` | stop a sandbox when its last session ends (default `true`); `-e` for one env's own |
-| `do_model` | the model `unibox do` plans on, as the agent names it (default: the agent's); `-e` for one env's own |
+| `do_agent` | the agent `unibox do` plans with, where the sandbox has it (default: the team's, else the sandbox's); `-e` for one env's own |
+| `do_model` | the model `unibox do` plans on, the agent's id of it (default: the team's, else the agent's); `-e` for one env's own |
+| `do_effort` | the reasoning effort `unibox do` plans with, such as `low` (default: the team's, else the agent's); `-e` for one env's own |
 | `update_check` | tell of a newer unibox or sbx and of new commits in the env repositories, asked in the background (default `true`; `UNIBOX_NO_UPDATE_CHECK=1` stops it for a run) |
 | `ssh_agent` | may sandboxes use your SSH agent; sbx is set to match ([Security](./security#your-ssh-agent)) |
 | `ssh_sandbox` | may editors and apps reach a sandbox as `ssh <sandbox>.sbx`, every sandbox alike (`editor_ssh` before 0.7); sbx is set to match and its daemon restarted |

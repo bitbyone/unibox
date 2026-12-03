@@ -130,11 +130,13 @@ func agentEvent(e map[string]any) (text, what, failed string) {
 	return "", "", ""
 }
 
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
+func cmpOr(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
 	}
-	return b
+	return ""
 }
 
 // readPlan takes the plan out of an agent's answer: the JSON object in it,

@@ -18,7 +18,8 @@ Ready for sbx 0.55.
   Rex. `--chat` plans in a conversation instead.
   The team says in its unibox.yaml which agent plans and on which model
   and reasoning effort (`do_orchestrator:`), so everyone plans alike and quickly;
-  `--agent`, `--model`, `--effort` and your `do_model` say otherwise. Ask for the tasks side by side or one above
+  `--agent`, `--model`, `--effort` and your own `do_agent`, `do_model` and
+  `do_effort` in `unibox config` say otherwise. Ask for the tasks side by side or one above
   another, and they open so in one window.
   [Planning Work: do](/guide/do)
 - **Start tasks from a task.** Ask any agent for another task - its

@@ -612,18 +612,21 @@ func (m *Manager) EnvOfSandbox(sandbox string) string {
 }
 
 // DoAgent is the agent unibox do plans with in a sandbox of an env, and
-// how: the agent asked for, else the team's when the sandbox has it, else
-// the sandbox's; the model asked for, else the person's, else the team's
-// for that agent; the effort asked for, else the team's for that agent.
-// Unsaid, the agent's own default stands.
+// how: the agent asked for, else the person's, else the team's - either
+// when the sandbox has it - else the sandbox's; the model and effort asked
+// for, else the person's, else the team's for that agent. Unsaid, the
+// agent's own default stands.
 func (m *Manager) DoAgent(b api.Sandbox, env Env, agent string, how DoAgent) (string, DoAgent) {
-	if agent == "" && env.Do.Agent != "" && (env.Do.Agent == b.Agent || b.Agents[env.Do.Agent] != nil) {
+	has := func(a string) bool { return a != "" && (a == b.Agent || b.Agents[a] != nil) }
+	if yours, _ := m.Config.DoSetting(env.Name, "do_agent"); agent == "" && has(yours) {
+		agent = yours
+	}
+	if agent == "" && has(env.Do.Agent) {
 		agent = env.Do.Agent
 	}
 	agent = cmpOr(agent, b.Agent)
-	if how.Model == "" {
-		how.Model, _ = m.Config.DoModelFor(env.Name)
-	}
 	team := env.Do.Agents[agent]
-	return agent, DoAgent{Model: cmpOr(how.Model, team.Model), Effort: cmpOr(how.Effort, team.Effort)}
+	model, _ := m.Config.DoSetting(env.Name, "do_model")
+	effort, _ := m.Config.DoSetting(env.Name, "do_effort")
+	return agent, DoAgent{Model: cmpOr(how.Model, model, team.Model), Effort: cmpOr(how.Effort, effort, team.Effort)}
 }

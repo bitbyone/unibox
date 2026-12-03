@@ -83,17 +83,21 @@ do_orchestrator:
     copilot: {model: gpt-5.1-mini, effort: low}
 ```
 
-A model is the agent's own name for it; the effort is `low`, `medium`,
-`high` and the like, as the agent's model takes them (opencode takes
-none). Your own model, for every env or one, stands over the team's:
+A model is the agent's own id of it, such as `claude-haiku-4.5` for
+copilot or `haiku` for claude, never its display name; the effort is
+`low`, `medium`, `high` and the like, as the agent's model takes them
+(opencode takes none). Your own agent, model and effort, for every env or
+one, stand over the team's:
 
 ```sh
-unibox config set do_model sonnet -e work         # env work
+unibox config set do_agent claude -e work         # where work's sandbox has claude
+unibox config set do_model haiku -e work
+unibox config set do_effort low                   # every env
 unibox do --agent codex --model gpt-5.1-codex-mini --effort minimal "..."   # this once
 ```
 
-`unibox config` shows the model in the Global tab and each env's, the
-team's when you have none.
+`unibox config` shows all three in the Global tab and each env's: what
+stands, and whose it is - yours, the team's, or the sandbox's agent.
 
 ## What the agent can do
 

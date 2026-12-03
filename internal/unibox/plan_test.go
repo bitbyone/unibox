@@ -112,6 +112,7 @@ func TestTheTeamSaysTheAgentAndModelsUniboxDoPlansWith(t *testing.T) {
 	for name, c := range map[string]struct {
 		b                    api.Sandbox
 		agent, model, yours  string
+		yourAgent            string
 		wantAgent, wantModel string
 	}{
 		"the team's agent and its model":        {b: withClaude, wantAgent: "claude", wantModel: "haiku"},
@@ -119,9 +120,11 @@ func TestTheTeamSaysTheAgentAndModelsUniboxDoPlansWith(t *testing.T) {
 		"asked for, another agent":              {b: withClaude, agent: "copilot", wantAgent: "copilot", wantModel: "gpt-5.1-mini"},
 		"the person's model wins the team's":    {b: withClaude, yours: "sonnet", wantAgent: "claude", wantModel: "sonnet"},
 		"asked for, a model":                    {b: withClaude, model: "opus", yours: "sonnet", wantAgent: "claude", wantModel: "opus"},
+		"the person's agent wins the team's":    {b: withClaude, yourAgent: "copilot", wantAgent: "copilot", wantModel: "gpt-5.1-mini"},
+		"the person's agent the sandbox lacks":  {b: copilotOnly, yourAgent: "codex", wantAgent: "copilot", wantModel: "gpt-5.1-mini"},
 	} {
 		mm := &Manager{Config: m.Config}
-		mm.Config.DoModel = c.yours
+		mm.Config.DoModel, mm.Config.DoAgent = c.yours, c.yourAgent
 		agent, how := mm.DoAgent(c.b, env, c.agent, DoAgent{Model: c.model})
 		if agent != c.wantAgent || how.Model != c.wantModel || (agent == "claude") != (how.Effort == "low") {
 			t.Errorf("%s: %s %+v", name, agent, how)
