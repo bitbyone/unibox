@@ -10,13 +10,15 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/tobola/unibox/internal/unibox"
 )
 
 // unibox do alone, at a terminal, is a form: the sandbox, the agent, its
 // model and effort - each the person's or the team's default to begin with
 // - and what the person needs, written in a box that takes lines and
-// pastes. It is modal: in normal mode the keys move between the fields
+// pastes. The model is a dropdown of what the agent offers, filtered
+// fuzzily after /. It is modal: in normal mode the keys move between the fields
 // and change them; i or enter on the box writes in it, esc leaves it.
 
 const (
@@ -58,8 +60,14 @@ type doFormModel struct {
 	field   int
 	writing bool
 	typing  bool // the model's own id, typed
-	request textarea.Model
-	typed   textinput.Model
+	// picking is the models' dropdown open, filtered by query while
+	// filtering, its cursor on pick of those shown.
+	picking   bool
+	filtering bool
+	query     string
+	pick      int
+	request   textarea.Model
+	typed     textinput.Model
 	// models are what each sandbox/agent said, loading those asked now.
 	models  map[string]unibox.AgentModels
 	loading map[string]bool
@@ -142,6 +150,132 @@ func (m doFormModel) modelChoices() []string {
 	return out
 }
 
+// modelLabel is how a choice of model reads: its id, or what none means.
+func modelLabel(id string) string { return cmp.Or(id, "the agent's default") }
+
+// shownModels are the models the dropdown shows: those the query matches,
+// the best first, or all of them.
+func (m doFormModel) shownModels() []string {
+	choices := m.modelChoices()
+	labels := make([]string, len(choices))
+	for i, c := range choices {
+		labels[i] = modelLabel(c)
+	}
+	out := []string{}
+	for _, i := range fuzzyFilter(m.query, labels) {
+		out = append(out, choices[i])
+	}
+	return out
+}
+
+// openModels opens the dropdown on the model chosen.
+func (m *doFormModel) openModels() {
+	m.picking, m.filtering, m.query = true, false, ""
+	m.pick = max(slices.Index(m.shownModels(), m.model), 0)
+}
+
+// pickModel takes a key while the dropdown is open: j/k or the arrows
+// move, enter takes, / filters fuzzily, and esc closes it, or clears the
+// filter first. A filter that matches nothing takes what was typed as
+// the id, as the agent may know a model unibox was not told of.
+func (m doFormModel) pickModel(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	shown := m.shownModels()
+	move := func(by int) { m.pick = min(max(m.pick+by, 0), max(len(shown)-1, 0)) }
+	take := func() {
+		switch {
+		case len(shown) > 0:
+			m.model = shown[min(m.pick, len(shown)-1)]
+		case strings.TrimSpace(m.query) != "":
+			m.model = strings.TrimSpace(m.query)
+		}
+		m.picking, m.filtering, m.query = false, false, ""
+	}
+	if m.filtering {
+		switch key.Type {
+		case tea.KeyEsc:
+			m.filtering, m.query, m.pick = false, "", max(slices.Index(m.modelChoices(), m.model), 0)
+		case tea.KeyEnter:
+			take()
+		case tea.KeyBackspace:
+			if r := []rune(m.query); len(r) > 0 {
+				m.query, m.pick = string(r[:len(r)-1]), 0
+			}
+		case tea.KeyUp, tea.KeyCtrlP:
+			move(-1)
+		case tea.KeyDown, tea.KeyCtrlN:
+			move(1)
+		case tea.KeySpace:
+			m.query, m.pick = m.query+" ", 0
+		case tea.KeyRunes:
+			m.query, m.pick = m.query+string(key.Runes), 0
+		}
+		return m, nil
+	}
+	switch key.String() {
+	case "esc", "q":
+		if m.query != "" {
+			m.query, m.pick = "", max(slices.Index(m.modelChoices(), m.model), 0)
+		} else {
+			m.picking = false
+		}
+	case "up", "k":
+		move(-1)
+	case "down", "j":
+		move(1)
+	case "enter", " ":
+		take()
+	case "/":
+		m.filtering = true
+	case "r":
+		return m, (&m).loadModels(true)
+	case "e":
+		m.picking, m.typing = false, true
+		m.typed.SetValue(m.model)
+		return m, m.typed.Focus()
+	}
+	return m, nil
+}
+
+// modelsDrop is the dropdown under the model's row.
+func (m doFormModel) modelsDrop() []string {
+	shown := m.shownModels()
+	lines := []string{}
+	if m.filtering || m.query != "" {
+		typing := ""
+		if m.filtering {
+			typing = "_"
+		}
+		lines = append(lines, "    /"+m.query+typing+"  "+portHelp.Render(fmt.Sprintf("%d of %d", len(shown), len(m.modelChoices()))))
+	}
+	if len(shown) == 0 {
+		hint := "nothing matches"
+		if strings.TrimSpace(m.query) != "" {
+			hint += "; enter takes " + strings.TrimSpace(m.query) + " as the id"
+		}
+		return append(lines, portHelp.Render("    "+hint))
+	}
+	first, end := rowWindow(len(shown), m.pick, doDropRows)
+	rows := []string{}
+	for i := first; i < end; i++ {
+		label := modelLabel(shown[i])
+		if shown[i] == "" {
+			label = portHelp.Render(label)
+		}
+		mark := "    "
+		if shown[i] == m.model {
+			mark = "  * "
+		}
+		if i == m.pick {
+			label = taskPicked.Render(" " + modelLabel(shown[i]) + " ")
+		}
+		rows = append(rows, mark+label)
+	}
+	return append(lines, scrolled(rows, first, end, len(shown))...)
+}
+
+// doDropRows is how many models the dropdown shows at once.
+const doDropRows = 8
+
 func (m doFormModel) Init() tea.Cmd {
 	mm := &m
 	return tea.Batch(textarea.Blink, mm.loadModels(false))
@@ -199,6 +333,9 @@ func (m doFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.request, cmd = m.request.Update(msg)
 		return m, cmd
 	}
+	if m.picking {
+		return m.pickModel(key)
+	}
 	if m.typing {
 		switch key.Type {
 		case tea.KeyEnter:
@@ -237,8 +374,17 @@ func (m doFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.request.Focus()
 		case doPlan:
 			return m.submit()
+		case doModel:
+			(&m).openModels()
+			return m, nil
 		}
 		by = 1
+	case "/":
+		if m.field == doModel {
+			(&m).openModels()
+			m.filtering = true
+			return m, nil
+		}
 	case "r":
 		if m.field == doModel {
 			return m, (&m).loadModels(true)
@@ -319,7 +465,17 @@ func (m doFormModel) View() string {
 			cursor = "> "
 			r.value = taskPicked.Render(" " + r.value + " ")
 		}
-		fmt.Fprintf(&b, "%s%-8s %s%s\n", cursor, r.label, r.value, r.extra)
+		lines := []string{fmt.Sprintf("%s%-8s %s%s", cursor, r.label, r.value, r.extra)}
+		if i == doModel && m.picking {
+			lines = append(lines, m.modelsDrop()...)
+		}
+		// A line wrapped is drawn over wrongly, so each is cut instead.
+		for _, l := range lines {
+			if m.width > 0 {
+				l = ansi.Truncate(l, m.width-1, "…")
+			}
+			b.WriteString(l + "\n")
+		}
 	}
 	cursor := "  "
 	if m.field == doRequest {
@@ -344,10 +500,14 @@ func (m doFormModel) View() string {
 		b.WriteString(strings.Join(helpLines(m.width, "esc", "normal mode", "ctrl+s", "plan it"), "\n"))
 	case m.typing:
 		b.WriteString(strings.Join(helpLines(m.width, "enter", "take it", "esc", "back"), "\n"))
+	case m.picking && m.filtering:
+		b.WriteString(strings.Join(helpLines(m.width, "↑/↓", "move", "enter", "take it", "esc", "clear the filter"), "\n"))
+	case m.picking:
+		b.WriteString(strings.Join(helpLines(m.width, "j/k", "move", "enter", "take it", "/", "filter", "r", "reload models", "e", "type an id", "esc", "close"), "\n"))
 	default:
 		keys := []string{"j/k", "field", "h/l enter", "change", "i/enter", "write", "ctrl+s", "plan it", "q", "quit"}
 		if m.field == doModel {
-			keys = append(keys, "r", "reload models", "e", "type an id")
+			keys = append(keys, "enter", "models", "/", "filter them", "r", "reload models", "e", "type an id")
 		}
 		b.WriteString(strings.Join(helpLines(m.width, keys...), "\n"))
 	}

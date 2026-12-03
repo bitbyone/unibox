@@ -20,10 +20,13 @@ It is modal. In normal mode `j` and `k` move between the fields, `h`,
 `esc` is normal mode again. `ctrl+s`, or `enter` on *Plan it*, plans; `q`
 leaves.
 
-The models offered are the agent's own: copilot's as `copilot help
-config` lists them, opencode's by `opencode models`, claude's aliases.
-unibox keeps the list five days, asks the agent again after, and `r` on
-the model asks it now; `e` takes an id typed in, for an agent unibox
+The model is a dropdown: `enter` on it opens the models, `j` and `k`
+move, `enter` takes one, and `/` filters them fuzzily - `/` on the model
+opens it filtering. A filter that matches nothing takes what you typed as
+the id. The models offered are the agent's own: copilot's as `copilot
+help config` lists them, opencode's by `opencode models`, claude's
+aliases. unibox keeps the list five days, asks the agent again after,
+and `r` asks it now; `e` takes an id typed in, for an agent unibox
 cannot ask, as codex.
 
 ## What happens

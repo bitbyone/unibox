@@ -70,3 +70,51 @@ func TestEffortsAreTheAgentsDefaultFirst(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestTheModelIsADropdownFilteredFuzzily(t *testing.T) {
+	paths := cliFixture(t)
+	var out, log bytes.Buffer
+	o := &options{paths: paths, input: strings.NewReader(""), output: &out, log: &log}
+	root := o.root()
+	root.SetArgs([]string{"version"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	m := o.newDoForm(context.Background(), []doBox{{name: "dev", env: "dev", agents: []string{"copilot"}}}, 0)
+	m.agent, m.model = "copilot", ""
+	m.models[m.key()] = unibox.AgentModels{Models: []string{"claude-sonnet-5.5", "claude-haiku-5.5", "gpt-5.2-codex"}}
+	press := func(keys ...any) {
+		t.Helper()
+		for _, k := range keys {
+			var msg tea.KeyMsg
+			switch k := k.(type) {
+			case tea.KeyType:
+				msg = tea.KeyMsg{Type: k}
+			case string:
+				msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+			}
+			next, _ := m.Update(msg)
+			m = next.(doFormModel)
+		}
+	}
+	// enter on the model opens the dropdown, every model in it.
+	press("k", "k", tea.KeyEnter)
+	if !m.picking || !strings.Contains(m.View(), "gpt-5.2-codex") {
+		t.Fatalf("no dropdown:\n%s", m.View())
+	}
+	// / filters fuzzily, and enter takes the best match.
+	press("/", "hku", tea.KeyEnter)
+	if m.picking || m.model != "claude-haiku-5.5" {
+		t.Fatalf("%q picking=%v", m.model, m.picking)
+	}
+	// j and k move within it; esc closes it, keeping the model.
+	press(tea.KeyEnter, "j", tea.KeyEsc)
+	if m.picking || m.model != "claude-haiku-5.5" {
+		t.Fatalf("%q", m.model)
+	}
+	// A filter that matches nothing takes what was typed as the id.
+	press("/", "o9-mini", tea.KeyEnter)
+	if m.model != "o9-mini" {
+		t.Fatalf("%q", m.model)
+	}
+}
