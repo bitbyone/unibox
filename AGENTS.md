@@ -261,7 +261,10 @@ about it. Keep command output short: pipe through `head`, `tail` or
   from the forge where it can be (a mounted `.git` is no place for an
   unwatched agent), removed after, and writes it asking nothing; config
   writes of repositories are locked (`updateRepos`), as tools describe side
-  by side.
+  by side. `Env.FindRepo` takes a name, a directory or an address (the
+  entry of the address before a checkout found by origin); `repo add`
+  unnamed of what the env has is that one, and never takes a name another
+  address has.
   `instructions:` of the env and each repository become the task's
   `/work/<task>/AGENTS.md` (`CLAUDE.md` a link) before each session.
   `task add-repo` mounts or clones as the task's first repositories were,

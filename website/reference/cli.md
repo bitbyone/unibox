@@ -437,8 +437,8 @@ unibox repo [-e <env>]
 unibox repo ls [-e <env>]
 unibox repo add [name] <url|directory> [--ref <branch>] [--default always|on|off] [--context true|false] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
 unibox repo default <name> always|on|off|- [-e <env>] [--env-repo]
-unibox repo describe <name> <text>|- [-e <env>] [--env-repo]
-unibox repo describe <name> --ai [-e <env>] [--env-repo] [--json]
+unibox repo describe <name|directory|url> <text>|- [-e <env>] [--env-repo]
+unibox repo describe <name|directory|url> --ai [-e <env>] [--env-repo] [--json]
 unibox repo rm <name> [-e <env> | -g, --every-env | --env-repo]
 unibox repo recent [-e <env> | --all]
 unibox repo recent rm <path|url>... [-e <env> | --all]
@@ -458,12 +458,18 @@ wherever `run`, `prepare`, `check` and `add-repo` take a repository.
 `unibox repo add .` names the checkout you are in, `-g` for every env:
 without a name it is named after the checkout's directory or the
 address, and a directory is kept as its checkout's top under `~`, the
-same from wherever a task starts.
+same from wherever a task starts. A repository the env names already -
+by that address, or as a checkout of it - added again without a name is
+that one, and a name another address has is refused, so a tool may add
+what it works with as often as it likes; `--json` says the name it has
+(`repo`), and whether it was `added`.
 `default` writes your say for the env, or with `--env-repo` its
 repository's envs, into `config.yaml`, over the team's; `-` takes it back.
 `describe` says in short what a repository is and what you call it,
 after the team's description, which stays - yours replaces yours alone;
-both are shown in the lists, and `unibox do`'s
+the repository is its name, a checkout of this machine (or a directory
+in one) or a forge address in either spelling, an entry of the address
+itself before a checkout of it; both are shown in the lists, and `unibox do`'s
 agent is told it, so "the ng frontend" finds `fe-my2n`. `--ai` has
 `unibox do`'s agent (its agent, model and effort) write it: the
 repository is read in the env's sandbox, in a task of its own removed

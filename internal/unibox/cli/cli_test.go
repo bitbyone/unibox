@@ -539,3 +539,39 @@ func TestRepoDescribeSaysWhatARepositoryIsForThePerson(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestAToolAddsARepositoryByItsAddressAndDescribesItSo(t *testing.T) {
+	paths := cliFixture(t)
+	address := "https://gitlab.example.com/ng/fe-my2n.git"
+	added := func() map[string]any {
+		t.Helper()
+		out, _, err := run(t, paths, "", "repo", "add", address, "--json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+		return got
+	}
+	if got := added(); got["repo"] != "fe-my2n" || got["added"] != true || got["url"] != address {
+		t.Fatalf("%+v", got)
+	}
+	// Again, it is the one there: nothing is added twice.
+	if got := added(); got["repo"] != "fe-my2n" || got["added"] != false {
+		t.Fatalf("%+v", got)
+	}
+	// Described by its address, in the other spelling.
+	if _, _, err := run(t, paths, "", "repo", "describe", "git@gitlab.example.com:ng/fe-my2n.git", "the ng frontend"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := paths.LoadConfig()
+	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.Description != "the ng frontend" || r.URL != address {
+		t.Fatalf("%+v", cfg.Envs["dev"].Repos)
+	}
+	// A name another address has is not taken over.
+	if _, _, err := run(t, paths, "", "repo", "add", "https://gitlab.example.com/other/fe-my2n.git"); err == nil || !strings.Contains(err.Error(), "name this one") {
+		t.Fatalf("%v", err)
+	}
+}

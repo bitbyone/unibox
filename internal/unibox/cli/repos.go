@@ -120,11 +120,29 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		if add.URL, err = o.repoSource(cmd, source); err != nil {
 			return err
 		}
+		// A repository the env names already - by this address, or as a
+		// checkout of it - added again unnamed is that one, so a tool adding
+		// what it works with adds nothing twice and replaces nothing of the
+		// person's; a name taken by another address is not taken over.
+		if name == "" && scope.Env != "" {
+			if env, err := o.manager.Config.LoadEnv(scope.Env); err == nil {
+				if known, err := env.FindRepo(cmd.Context(), add.URL); err == nil {
+					if add.Ref == "" && add.Default == "" && add.Context == nil && add.Description == "" {
+						return o.repoAdded(scope, known, env.Repos[known].URL, true)
+					}
+					// Said more of, it is that one changed, at its own address.
+					name, add.URL = known, env.Repos[known].URL
+				}
+				if was, taken := env.Repos[repoNameOf(add.URL)]; taken && was.URL != add.URL {
+					return fmt.Errorf("env %s names %s already, as %s; name this one: unibox repo add <name> %s", scope.Env, repoNameOf(add.URL), was.URL, add.URL)
+				}
+			}
+		}
 		name = cmp.Or(name, repoNameOf(add.URL))
 		if err := o.manager.SetRepo(scope, name, add); err != nil {
 			return err
 		}
-		return o.success(fmt.Sprintf("repository %s (%s) is named %s", name, add.URL, o.scopeText(scope)))
+		return o.repoAdded(scope, name, add.URL, false)
 	}}
 	addCmd.Flags().StringVar(&add.Ref, "ref", "", "Branch a task works on (default: the forge's default branch)")
 	addCmd.Flags().StringVar(&add.Default, "default", "", "always, on or off (default off)")
@@ -172,7 +190,7 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 	}}
 	def.Flags().BoolVar(&defEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
 	var describeEnvRepo, describeAI bool
-	describe := &cobra.Command{Use: "describe name text|-|--ai", Args: func(cmd *cobra.Command, args []string) error {
+	describe := &cobra.Command{Use: "describe name|directory|url text|-|--ai", Args: func(cmd *cobra.Command, args []string) error {
 		if describeAI {
 			return cobra.ExactArgs(1)(cmd, args)
 		}
@@ -180,7 +198,9 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 	}, Short: "Say in short what a repository is, after the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
 that differs from its name - "the ng frontend" of fe-my2n. It is shown
 where the repository is picked, and unibox do's agent is told it, so it
-finds the repository by what you call it. Yours comes after the team's
+finds the repository by what you call it. The repository is its name, a
+checkout of this machine, or a forge address, as a tool that added one by
+its address names it again. Yours comes after the team's
 description, which stays as it is, and replaces yours alone; - takes
 yours back.
 
@@ -195,20 +215,28 @@ tools).`, RunE: func(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		scope := unibox.Scope{Env: name, EnvRepo: describeEnvRepo}
+		env, err := o.manager.Config.LoadEnv(name)
+		if err != nil {
+			return err
+		}
+		repo, err := env.FindRepo(cmd.Context(), args[0])
+		if err != nil {
+			return err
+		}
 		if describeAI {
 			var text string
 			err := o.spinning(func(progress func(string)) (err error) {
 				was := o.manager.Progress
 				o.manager.Progress = progress
 				defer func() { o.manager.Progress = was }()
-				text, err = o.manager.DescribeRepo(cmd.Context(), scope, args[0], func(what string) { progress("describing " + args[0] + " · " + what) })
+				text, err = o.manager.DescribeRepo(cmd.Context(), scope, repo, func(what string) { progress("describing " + repo + " · " + what) })
 				return err
 			})
 			if err != nil {
 				return err
 			}
 			if o.json {
-				return o.write(map[string]any{"api_version": api.Version, "env": name, "repo": args[0], "description": text})
+				return o.write(map[string]any{"api_version": api.Version, "env": name, "repo": repo, "description": text})
 			}
 			fmt.Fprintln(o.output, text)
 			return nil
@@ -217,17 +245,16 @@ tools).`, RunE: func(cmd *cobra.Command, args []string) error {
 		if text == "-" {
 			text = ""
 		}
-		if err := o.manager.SetRepoDescription(scope, args[0], text); err != nil {
+		if err := o.manager.SetRepoDescription(scope, repo, text); err != nil {
 			return err
 		}
-		env, err := o.manager.Config.LoadEnv(name)
-		if err != nil {
+		if env, err = o.manager.Config.LoadEnv(name); err != nil {
 			return err
 		}
-		if d := env.Repos[args[0]].Description; d != "" {
-			return o.success(fmt.Sprintf("repository %s of env %s is %s", args[0], name, d))
+		if d := env.Repos[repo].Description; d != "" {
+			return o.success(fmt.Sprintf("repository %s of env %s is %s", repo, name, d))
 		}
-		return o.success(fmt.Sprintf("repository %s of env %s has no description", args[0], name))
+		return o.success(fmt.Sprintf("repository %s of env %s has no description", repo, name))
 	}}
 	describe.Flags().BoolVar(&describeEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
 	describe.Flags().BoolVar(&describeAI, "ai", false, "Have unibox do's agent read the repository and write it, asking nothing")
@@ -727,3 +754,17 @@ func repoItems(repos map[string]unibox.IndexedRepo) []pickItem {
 // oneLine is a description of paragraphs as one line, for a row of a
 // list, which cuts it to the terminal.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// repoAdded says which name a repository added has, as a tool reads it
+// with --json to name it after.
+func (o *options) repoAdded(scope unibox.Scope, name, address string, known bool) error {
+	message := fmt.Sprintf("repository %s (%s) is named %s", name, address, o.scopeText(scope))
+	if known {
+		message = fmt.Sprintf("repository %s (%s) is named already %s", name, address, o.scopeText(scope))
+	}
+	if o.json {
+		return o.write(map[string]any{"api_version": api.Version, "ok": true, "message": message, "env": scope.Env, "repo": name, "url": address, "added": !known})
+	}
+	fmt.Fprintln(o.output, message)
+	return nil
+}

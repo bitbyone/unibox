@@ -1,6 +1,7 @@
 package unibox
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -481,3 +482,74 @@ func (m *Manager) updateRepos(s Scope, change func(c Config, key string, repos m
 
 // RepoDefaultOf reads a repository's default as a person types it.
 func RepoDefaultOf(s string) (string, bool) { return repoDefault(s) }
+
+// FindRepo is the name of the env's repository ref stands for: its name;
+// a directory of this machine - a checkout, or one within it - by the
+// entry that names that checkout, else by its origin; or a forge address,
+// by the entry that names it, else by a checkout of it. An entry that
+// names the address or directory itself wins over one found through an
+// origin, so a tool that added an address finds that one.
+func (e Env) FindRepo(ctx context.Context, ref string) (string, error) {
+	if _, ok := e.Repos[ref]; ok && ValidName(ref) == nil {
+		return ref, nil
+	}
+	address := ""
+	if p, err := ExpandPath(ref); err == nil && isDir(p) {
+		top := realPath(p)
+		if t, err := git(ctx, p, "rev-parse", "--show-toplevel"); err == nil && strings.TrimSpace(t) != "" {
+			top = realPath(strings.TrimSpace(t))
+		}
+		if names := e.reposWhere(func(r IndexedRepo) bool { l := r.LocalPath(); return l != "" && realPath(l) == top }); len(names) > 0 {
+			return e.oneRepo(ref, names)
+		}
+		address = SourceURL(ctx, top)
+	} else if isPath(ref) {
+		return "", Fail(4, "repo_not_found", "%s is no directory of this machine; give a repository's name, directory or address", ref)
+	} else {
+		address = SourceURL(ctx, ref)
+	}
+	if address == "" {
+		return "", e.noRepo(ref)
+	}
+	same := func(source string) bool { return strings.EqualFold(SourceURL(ctx, source), address) }
+	if names := e.reposWhere(func(r IndexedRepo) bool { return r.LocalPath() == "" && same(r.URL) }); len(names) > 0 {
+		return e.oneRepo(ref, names)
+	}
+	if names := e.reposWhere(func(r IndexedRepo) bool { l := r.LocalPath(); return l != "" && isDir(l) && same(l) }); len(names) > 0 {
+		return e.oneRepo(ref, names)
+	}
+	return "", e.noRepo(ref)
+}
+
+func (e Env) reposWhere(match func(IndexedRepo) bool) []string {
+	out := []string{}
+	for _, name := range slices.Sorted(maps.Keys(e.Repos)) {
+		if match(e.Repos[name]) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func (e Env) oneRepo(ref string, names []string) (string, error) {
+	if len(names) > 1 {
+		return "", Fail(4, "repo_ambiguous", "%s is env %s's repositories %s; give one by its name", ref, e.Name, strings.Join(names, ", "))
+	}
+	return names[0], nil
+}
+
+func (e Env) noRepo(ref string) error {
+	return Fail(4, "repo_not_found", "env %s has no repository %s; unibox repo add %s -e %s names it", e.Name, ref, ref, e.Name)
+}
+
+// realPath is a directory as the system has it, links resolved, so two
+// spellings of one checkout compare equal.
+func realPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return p
+}

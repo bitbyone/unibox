@@ -54,7 +54,10 @@ Ready for sbx 0.55.
   ng frontend"`, or `e` in `unibox repo`, says what a repository is and
   what you call it, after the team's description, which stays; `unibox do`
   finds it by both. `--ai` has `unibox do`'s agent read the repository
-  and write what the project is about, asking nothing, so a tool can describe in the background (`--json`).
+  and write what the project is about, asking nothing, so a tool can
+  describe in the background (`--json`). A repository is described by its
+  name, a checkout or its address, and `repo add` of an address the env
+  has already adds nothing.
   [Yours](/guide/repos#yours)
 - **Force a removal from the task list.** A task the list could not
   remove, as it holds work the forge lacks, says why there, in red; `f`

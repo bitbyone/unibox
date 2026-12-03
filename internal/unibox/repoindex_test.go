@@ -1,6 +1,7 @@
 package unibox
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,5 +195,47 @@ func TestThePersonsDescriptionOfATeamsRepositoryIsAddedToTheTeamsAndToldThePlann
 	m.Config = c
 	if env, _ := m.Config.LoadEnv("dev"); env.Repos["fe-my2n"].Description != "Web app" {
 		t.Fatalf("%+v", env.Repos["fe-my2n"])
+	}
+}
+
+func TestARepositoryIsFoundByItsNameACheckoutOrItsAddress(t *testing.T) {
+	t.Parallel()
+	_, host := remoteFixture(t)
+	gitTest(t, host, "remote", "set-url", "origin", "git@gitlab.example.com:ng/fe-my2n.git")
+	if err := os.MkdirAll(filepath.Join(host, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{Name: "dev", Repos: map[string]IndexedRepo{
+		"fe":   {URL: host},
+		"spec": {URL: "https://gitlab.example.com/biz/spec.git"},
+	}}
+	ctx := context.Background()
+	for ref, want := range map[string]string{
+		"fe":                       "fe",
+		host:                       "fe",
+		filepath.Join(host, "src"): "fe",
+		"https://gitlab.example.com/ng/fe-my2n.git": "fe",
+		"https://gitlab.example.com/ng/fe-my2n":     "fe",
+		"git@gitlab.example.com:biz/spec.git":       "spec",
+		"https://gitlab.example.com/biz/spec":       "spec",
+	} {
+		if got, err := env.FindRepo(ctx, ref); err != nil || got != want {
+			t.Errorf("%s: %q %v", ref, got, err)
+		}
+	}
+	// The entry of the address itself wins over a checkout of it.
+	env.Repos["fe-clone"] = IndexedRepo{URL: "https://gitlab.example.com/ng/fe-my2n.git"}
+	if got, err := env.FindRepo(ctx, "git@gitlab.example.com:ng/fe-my2n.git"); err != nil || got != "fe-clone" {
+		t.Fatalf("%q %v", got, err)
+	}
+	env.Repos["fe-again"] = IndexedRepo{URL: "https://gitlab.example.com/ng/fe-my2n"}
+	if _, err := env.FindRepo(ctx, "https://gitlab.example.com/ng/fe-my2n.git"); err == nil || !strings.Contains(err.Error(), "fe-again, fe-clone") {
+		t.Fatal(err)
+	}
+	if _, err := env.FindRepo(ctx, "https://gitlab.example.com/ng/other.git"); err == nil || !strings.Contains(err.Error(), "unibox repo add") {
+		t.Fatal(err)
+	}
+	if _, err := env.FindRepo(ctx, "~/no/such/dir"); err == nil || !strings.Contains(err.Error(), "no directory") {
+		t.Fatal(err)
 	}
 }
