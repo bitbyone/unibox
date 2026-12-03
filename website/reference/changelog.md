@@ -44,6 +44,10 @@ Ready for sbx 0.55.
 
 ### Improvements
 
+- **Tasks start quicker, and together.** A task's start takes about half
+  the time it did, and tasks started at once - a plan's - are prepared
+  side by side, the sandbox checked once for them all.
+
 - Works with sbx 0.55; an older sbx still works as before. If your
   team's kits pass a token in a header of their own, over plain HTTP, or
   as a custom secret shorter than eight characters, sbx 0.55 no longer

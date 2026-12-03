@@ -2,10 +2,12 @@ package unibox
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -170,5 +172,50 @@ func TestATaskPreparedBesideAnotherWaitsForIt(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("still waiting once the guard was let go")
+	}
+}
+
+func TestTasksStartedTogetherArePreparedBesideEachOther(t *testing.T) {
+	m, _ := managerFixture(t)
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	checked := 0
+	progress := func(what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.HasPrefix(what, "checking sandbox") {
+			checked++
+		}
+	}
+	names := []string{"one", "two", "three", "four"}
+	errs := make(chan error, len(names))
+	for _, n := range names {
+		// Each a unibox of its own, as each task's terminal runs one.
+		own := &Manager{Paths: m.Paths, Config: m.Config, SBX: m.SBX, Log: io.Discard, Progress: progress}
+		go func() {
+			_, err := own.Prepare(ctx, Request{Sandbox: "dev", Task: n, Bare: true})
+			errs <- err
+		}()
+	}
+	for range names {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := m.sandbox("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if !slices.ContainsFunc(b.Tasks, func(task api.Task) bool { return task.ID == n && task.State == "ready" }) {
+			t.Fatalf("task %s lost: %+v", n, b.Tasks)
+		}
+	}
+	// The sandbox made moments ago is not checked again for each.
+	if checked != 0 {
+		t.Fatalf("checked the sandbox %d times", checked)
 	}
 }

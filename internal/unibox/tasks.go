@@ -184,9 +184,29 @@ func (m *Manager) claimTask(b api.Sandbox, id string) error {
 				}
 			}
 		}
-		s.Sandboxes[b.Name] = b
+		for _, t := range b.Tasks {
+			if t.ID == id {
+				putTask(s, b, t)
+			}
+		}
 		return nil
 	})
+}
+
+// putTask writes one task of a sandbox into the state as it is now, which
+// tasks prepared beside it may have changed since b was read.
+func putTask(s *State, b api.Sandbox, t api.Task) api.Sandbox {
+	now, ok := s.Sandboxes[b.Name]
+	if !ok {
+		now = b
+	}
+	if slices.ContainsFunc(now.Tasks, func(o api.Task) bool { return o.ID == t.ID }) {
+		replaceTask(&now, t)
+	} else {
+		now.Tasks = append(now.Tasks, t)
+	}
+	s.Sandboxes[b.Name] = now
+	return now
 }
 
 func replaceTask(b *api.Sandbox, t api.Task) {
@@ -505,8 +525,12 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 			}
 		}
 	}()
-	if err = m.ensure(ctx, &b, env, false, false); err != nil {
-		return b, t, nil, nil, err
+	// A sandbox another unibox brought to its env moments ago - the tasks
+	// of a plan start together - is not checked again.
+	if !m.freshlyEnsured(b, env) {
+		if err = m.ensure(ctx, &b, env, false, false); err != nil {
+			return b, t, nil, nil, err
+		}
 	}
 	usage, err = m.usage(b.Name, true)
 	if err != nil {
@@ -521,12 +545,18 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 	// The agent asked for, else the one the task ran last, else the env's.
 	t.Agent = cmp.Or(req.Agent, t.Agent, b.Agent)
 	m.progress("preparing task " + t.Name())
-	if !resume || t.State != "ready" {
+	fresh := !resume || t.State != "ready"
+	if fresh {
 		t.State = "preparing"
 		replaceTask(&b, t)
 		if err = m.claimTask(b, t.ID); err != nil {
 			return b, t, nil, nil, err
 		}
+	}
+	// The task is the sandbox's now, under its own lock: other tasks are
+	// prepared beside it from here.
+	guard.Close()
+	if fresh {
 		fmt.Fprintf(m.Log, "preparing task %s\n", t.Name())
 		if err = m.mountTask(ctx, b, t); err != nil {
 			return b, t, nil, nil, err
@@ -545,8 +575,10 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 	replaceTask(&b, t)
 	// A task's repositories are those the person works with, offered again
 	// beside the index the next time one is picked.
+	// Tasks prepared beside it have written theirs meanwhile: this one's
+	// alone is written into what the state holds now.
 	err = m.Paths.State(func(s *State) error {
-		s.Sandboxes[b.Name] = b
+		b = putTask(s, b, t)
 		noteRecent(s, b.Env, t.Repositories, time.Now())
 		return nil
 	})

@@ -543,7 +543,37 @@ func (m *Manager) ensure(ctx context.Context, b *api.Sandbox, env Env, recreate,
 	if err = m.syncSecrets(ctx, b, env); err != nil {
 		return err
 	}
-	return m.saveBox(*b)
+	return m.Paths.State(func(s *State) error {
+		s.Sandboxes[b.Name] = *b
+		if s.Ensured == nil {
+			s.Ensured = map[string]Ensured{}
+		}
+		s.Ensured[b.Name] = Ensured{Fingerprint: fingerprint, At: time.Now()}
+		return nil
+	})
+}
+
+// ensuredLately is how long a sandbox brought to its env is taken to be
+// so: the tasks of one plan, started together, check it once between them.
+const ensuredLately = 30 * time.Second
+
+// freshlyEnsured says whether a sandbox was brought to its env, as it is
+// now, moments ago, by another unibox preparing a task beside this one.
+func (m *Manager) freshlyEnsured(b api.Sandbox, env Env) bool {
+	s, err := m.Paths.ReadState()
+	if err != nil || b.State == "missing" {
+		return false
+	}
+	e, ok := s.Ensured[b.Name]
+	if !ok || time.Since(e.At) > ensuredLately {
+		return false
+	}
+	args, err := m.args(env)
+	if err != nil {
+		return false
+	}
+	fingerprint, err := m.fingerprint(env, b.Name, args)
+	return err == nil && fingerprint == e.Fingerprint
 }
 
 // NetworkPolicyUnchosen is why sbx creates no sandbox before its global

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/tobola/unibox/internal/unibox/api"
 	"gopkg.in/yaml.v3"
@@ -307,6 +308,15 @@ type State struct {
 	// SSHClientFor is the sbx, as its Binary says, that last wrote the
 	// host entry of ssh <sandbox>.sbx.
 	SSHClientFor string `json:"ssh_client_for,omitempty"`
+	// Ensured is when each sandbox was last brought to its env, and to
+	// what: tasks prepared moments after need not check it again.
+	Ensured map[string]Ensured `json:"ensured,omitempty"`
+}
+
+// Ensured is a sandbox brought to its env at At, by the env's fingerprint.
+type Ensured struct {
+	Fingerprint string    `json:"fingerprint"`
+	At          time.Time `json:"at"`
 }
 
 func freshState() State {

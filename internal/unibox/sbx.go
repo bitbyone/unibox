@@ -29,14 +29,93 @@ type SBX struct {
 	// version the first time a port is listed or switched.
 	portVerbs     bool
 	portVerbsOnce sync.Once
+
+	// settings are sbx's settings by key, as one sbx settings ls read them
+	// - a fifth of a second, where each sbx settings get takes half of one
+	// - until unibox changes one; nil until read.
+	settingsMu sync.Mutex
+	settings   map[string]json.RawMessage
+
+	listMu sync.Mutex
+	list   []byte
+	listAt time.Time
+}
+
+// listedSetting is a setting's value as sbx settings ls listed it, read
+// once; ok is false for one it does not list, which settings get reads.
+func (r *SBX) listedSetting(ctx context.Context, key string) (json.RawMessage, bool) {
+	r.settingsMu.Lock()
+	defer r.settingsMu.Unlock()
+	if r.settings == nil {
+		b, err := commandOutput(hostCommand(ctx, "sbx", "settings", "ls", "--json"))
+		if err != nil {
+			return nil, false
+		}
+		list, err := sbxList[struct {
+			Key   string          `json:"key"`
+			Value json.RawMessage `json:"value"`
+		}](b, "settings")
+		if err != nil {
+			return nil, false
+		}
+		r.settings = map[string]json.RawMessage{}
+		for _, s := range list {
+			r.settings[s.Key] = s.Value
+		}
+	}
+	v, ok := r.settings[key]
+	return v, ok && len(v) > 0
+}
+
+// listed is what sbx ls --json says, read once while nothing unibox does
+// changes it, and at most listFresh ago: a task's start asks it thrice.
+func (r *SBX) listed(ctx context.Context) ([]byte, error) {
+	r.listMu.Lock()
+	defer r.listMu.Unlock()
+	if r.list != nil && time.Since(r.listAt) < listFresh {
+		return r.list, nil
+	}
+	b, err := commandOutput(hostCommand(ctx, "sbx", "ls", "--json"))
+	if err != nil {
+		return b, err
+	}
+	r.list, r.listAt = b, time.Now()
+	return b, nil
+}
+
+// listFresh is how long what sbx ls said stands, besides what unibox
+// itself changes, which forgets it.
+const listFresh = 3 * time.Second
+
+// dropList forgets what sbx ls said, as unibox has changed a sandbox.
+func (r *SBX) dropList() {
+	r.listMu.Lock()
+	r.list = nil
+	r.listMu.Unlock()
+}
+
+// dropSettings forgets the settings read, as unibox has changed one.
+func (r *SBX) dropSettings() {
+	r.settingsMu.Lock()
+	r.settings = nil
+	r.settingsMu.Unlock()
 }
 
 // SSHForwarding says whether sbx forwards the host's SSH agent now.
-func (r *SBX) SSHForwarding(ctx context.Context) (bool, error) { return sbxForwarding(ctx) }
+func (r *SBX) SSHForwarding(ctx context.Context) (bool, error) {
+	if v, ok := r.listedSetting(ctx, "ssh.agentForwardingEnabled"); ok {
+		var on bool
+		if json.Unmarshal(v, &on) == nil {
+			return on, nil
+		}
+	}
+	return sbxForwarding(ctx)
+}
 
 // SetSetting overrides one of sbx's settings, or with value "" takes the
 // override away, back to sbx's default.
 func (r *SBX) SetSetting(ctx context.Context, key, value string) error {
+	defer r.dropSettings()
 	args := []string{"settings", "set", key, value}
 	if value == "" {
 		args = []string{"settings", "unset", key}
@@ -51,6 +130,7 @@ func (r *SBX) SetSetting(ctx context.Context, key, value string) error {
 // off, and restarts its daemon, which a change takes effect with; running
 // sandboxes keep the connections they have until they restart.
 func (r *SBX) SetSSHForwarding(ctx context.Context, on bool) error {
+	defer r.dropSettings()
 	if err := runQuiet(hostCommand(ctx, "sbx", "settings", "set", "ssh.agentForwardingEnabled", strconv.FormatBool(on))); err != nil {
 		return fmt.Errorf("sbx did not change ssh.agentForwardingEnabled: %w", err)
 	}
@@ -93,6 +173,7 @@ func (r *SBX) EditorSSH(ctx context.Context) (bool, error) {
 // configuration, which sbx setup ssh remove takes out first when it goes
 // off.
 func (r *SBX) SetEditorSSH(ctx context.Context, on bool) error {
+	defer r.dropSettings()
 	if !on {
 		if err := runQuiet(hostCommand(ctx, "sbx", "setup", "ssh", "remove")); err != nil {
 			return fmt.Errorf("sbx did not take its host entry out of your SSH client's configuration: %w", err)
@@ -167,7 +248,7 @@ func (r *SBX) Available(ctx context.Context) error {
 	if err := RequireVersion(ctx, r); err != nil {
 		return err
 	}
-	forwarding, err := sbxForwarding(ctx)
+	forwarding, err := r.SSHForwarding(ctx)
 	if err != nil {
 		return err
 	}
@@ -178,7 +259,7 @@ func (r *SBX) Available(ctx context.Context) error {
 	return err
 }
 func (r *SBX) List(ctx context.Context) ([]Box, error) {
-	b, err := commandOutput(hostCommand(ctx, "sbx", "ls", "--json"))
+	b, err := r.listed(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -218,6 +299,7 @@ func (r *SBX) Exec(ctx context.Context, name string, c Command) *exec.Cmd {
 	return cmd
 }
 func (r *SBX) Stop(ctx context.Context, name string) error {
+	defer r.dropList()
 	_, err := commandOutput(hostCommand(ctx, "sbx", "stop", name))
 	return err
 }
@@ -226,6 +308,7 @@ func (r *SBX) Stop(ctx context.Context, name string) error {
 // after every session ends and until it is stopped; sbx keeps a sandbox
 // detached from then on, through stops and starts, until it is made anew.
 func (r *SBX) Start(ctx context.Context, name string) error {
+	defer r.dropList()
 	_, err := commandOutput(hostCommand(ctx, "sbx", "run", "--detach", "--name", name))
 	return err
 }
@@ -234,6 +317,7 @@ func (r *SBX) Start(ctx context.Context, name string) error {
 // user's terminal: sbx asks there what it needs to, and runs the files'
 // host commands. args is the file of the person's args, or empty.
 func (r *SBX) EnvCreate(ctx context.Context, name, args string, files []string, approve bool, in io.Reader, out, errout io.Writer) error {
+	defer r.dropList()
 	argv := envArgs("create", name, args, files)
 	if approve {
 		// The person said yes before sbx asked: its plan is applied.
@@ -255,6 +339,7 @@ func (r *SBX) EnvCreate(ctx context.Context, name, args string, files []string, 
 // EnvRemove removes a sandbox made from sbxenv files, with what sbx made
 // for it alone: its sandbox-scoped secrets and the files' host-side work.
 func (r *SBX) EnvRemove(ctx context.Context, name, args string, files []string, log io.Writer) error {
+	defer r.dropList()
 	return runLogged(hostCommand(ctx, "sbx", append(envArgs("rm", name, args, files), "--force")...), log)
 }
 
@@ -331,6 +416,9 @@ func (r *SBX) EnvPlan(ctx context.Context, name, args string, files []string) (s
 
 // Setting is the value of one of sbx's settings, as JSON.
 func (r *SBX) Setting(ctx context.Context, key string) (string, error) {
+	if v, ok := r.listedSetting(ctx, key); ok {
+		return string(v), nil
+	}
 	b, err := commandOutput(hostCommand(ctx, "sbx", "settings", "get", key, "--json"))
 	if err != nil {
 		return "", err
@@ -526,6 +614,7 @@ func (r *SBX) SecretSignIn(ctx context.Context, service string, in io.Reader, ou
 }
 
 func (r *SBX) Remove(ctx context.Context, name string) error {
+	defer r.dropList()
 	// Confirmation is unibox's: unpushed work and active sessions are
 	// checked before any removal, so sbx must not prompt a stdin it lacks.
 	_, err := commandOutput(hostCommand(ctx, "sbx", "rm", "--force", name))
@@ -601,6 +690,7 @@ func (r *SBX) UnpublishPort(ctx context.Context, sandbox string, p api.Published
 // (sbx mount HOST:TARGET, checked: live, writable, kept across a stop). It
 // is idempotent in sbx, so a task prepared again mounts again harmlessly.
 func (r *SBX) Mount(ctx context.Context, sandbox, host, target string) error {
+	defer r.dropList()
 	mount := func() error { return runQuiet(hostCommand(ctx, "sbx", "mount", sandbox, host+":"+target)) }
 	err := mount()
 	// sbx mounts only into a running sandbox, and exec starts a stopped one.
@@ -625,7 +715,7 @@ func (r *SBX) Mount(ctx context.Context, sandbox, host, target string) error {
 // HOST:TARGET with :ro after a read-only one (sbx 0.51). Only the drive's
 // colon of a Windows path comes before the target's, which has none.
 func (r *SBX) Mounts(ctx context.Context, sandbox string) ([][2]string, error) {
-	b, err := commandOutput(hostCommand(ctx, "sbx", "ls", "--json"))
+	b, err := r.listed(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -661,6 +751,7 @@ func parseMounts(specs []string) [][2]string {
 // only by both. A mount that is not there is taken out already: a removal
 // that stopped after it goes on.
 func (r *SBX) Unmount(ctx context.Context, sandbox, host, target string) error {
+	defer r.dropList()
 	if err := runQuiet(hostCommand(ctx, "sbx", "umount", sandbox, host+":"+target)); err != nil && !strings.Contains(err.Error(), "nothing to unmount") {
 		return fmt.Errorf("sbx did not unmount %s from %s: %w", host, target, err)
 	}

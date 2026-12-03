@@ -264,6 +264,15 @@ about it. Keep command output short: pipe through `head`, `tail` or
   secrets: the picker searches them with `/`, lists them with `r`, `a`
   names one in the person's index for the env and `d` forgets it, as
   `unibox repo recent rm` does.
+- **Tasks are prepared side by side.** A sandbox's guard covers
+  bringing it to its env and claiming the task, then lets go: the task's
+  own work - mounts, its script, its conversations - runs under its own
+  lock, and writes back its task alone (`putTask`), as others write
+  theirs meanwhile. A sandbox brought to its env under 30 s ago, as it is
+  now, is not checked again (`State.Ensured`, `freshlyEnsured`), and a
+  task waits for the guard rather than failing (`waitGuard`). Within one
+  run, sbx's settings are read with one `settings ls` and `sbx ls` once
+  per change (`listed`), each dropped when unibox changes them.
 - **Readying a task says what it does.** `Manager.Progress` is told each
   step of a run that takes sbx's seconds - checking the sandbox, its
   ports, network and tokens, the task, the agent - and "" whenever the

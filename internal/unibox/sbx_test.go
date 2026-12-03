@@ -443,3 +443,39 @@ esac
 		t.Fatalf("the global token's item was not named: %v", err)
 	}
 }
+
+func TestSbxsSettingsAreReadOnceUntilOneChanges(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	mustWriteExecutable(t, filepath.Join(bin, "sbx"), []byte(`#!/bin/sh
+echo "$1 $2" >> `+Quote(log)+`
+case "$1 $2" in
+"settings ls") echo '[{"key":"clipboard.textCopy","value":true},{"key":"ssh.agentForwardingEnabled","value":false}]' ;;
+"settings get") echo '{"key":"'"$3"'","value":{"enabled":true}}' ;;
+esac
+`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r, ctx := &SBX{}, context.Background()
+	for range 3 {
+		if v, err := r.Setting(ctx, "clipboard.textCopy"); err != nil || v != "true" {
+			t.Fatalf("%q %v", v, err)
+		}
+	}
+	if on, err := r.SSHForwarding(ctx); err != nil || on {
+		t.Fatalf("%v %v", on, err)
+	}
+	// One it does not list is asked alone.
+	if v, err := r.Setting(ctx, "feature.ssh"); err != nil || v != `{"enabled":true}` {
+		t.Fatalf("%q %v", v, err)
+	}
+	if err := r.SetSetting(ctx, "clipboard.textCopy", "false"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Setting(ctx, "clipboard.textCopy"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(log)
+	if string(got) != "settings ls\nsettings get\nsettings set\nsettings ls\n" {
+		t.Fatalf("%s", got)
+	}
+}
