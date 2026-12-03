@@ -415,10 +415,17 @@ func (o *options) walk(cmd *cobra.Command, root string, named, vars []string) er
 		}
 		missing := []string{}
 		for _, l := range secrets {
-			if !l.Stored && !l.Optional {
-				missing = append(missing, l.Service)
-				missingOf[env.Name] = append(missingOf[env.Name], l)
+			// An optional token is offered only where the team said so,
+			// with skipping first.
+			if l.Stored || (l.Optional && !l.Offered) {
+				continue
 			}
+			label := l.Service
+			if l.Offered {
+				label += " (optional)"
+			}
+			missing = append(missing, label)
+			missingOf[env.Name] = append(missingOf[env.Name], l)
 		}
 		if len(missing) == 0 {
 			fmt.Fprintf(o.log, "  sbx has every token env %s needs\n", env.Name)
@@ -440,33 +447,71 @@ func (o *options) walk(cmd *cobra.Command, root string, named, vars []string) er
 			fmt.Fprintf(o.log, "  %v\n", keychain)
 			fmt.Fprintln(o.log, "  so sbx asks for each on this terminal, and keeps it for every sandbox")
 		}
-		if store, err := o.askYes("Store them now?", true); err != nil {
-			return err
-		} else if store {
-			for _, name := range lacking {
-				steps := [][]string{{"secret", "set", "-e", name}}
-				if own {
-					steps = nil
-					for _, l := range missingOf[name] {
-						steps = append(steps, []string{"secret", "set", l.Service, "--scope", "env", "-e", name})
-					}
-				}
-				for i, step := range steps {
-					if own {
-						l := missingOf[name][i]
-						fmt.Fprintf(o.log, "%s of env %s: %s\n", l.Service, name, cmp.Or(l.Description, "the token for "+l.Service))
-					}
-					if err = o.runStep(cmd, step...); err != nil {
-						if missing, ok := errors.AsType[tokenNotStored](err); ok {
-							return fmt.Errorf("%w; run unibox init again to go on where you left off, or unibox secret to set the tokens still missing", missing.err)
-						}
+		// Optional tokens alone are asked about one by one, which says
+		// already that they can wait.
+		required := false
+		for _, name := range lacking {
+			required = required || slices.ContainsFunc(missingOf[name], func(l unibox.NeededSecret) bool { return !l.Offered })
+		}
+		store := true
+		if required {
+			if store, err = o.askYes("Store them now?", true); err != nil {
+				return err
+			}
+		}
+		for _, name := range lacking {
+			later := func(service string) {
+				fmt.Fprintf(o.log, "  later: unibox secret set -e %s %s\n", name, service)
+			}
+			kept := []unibox.NeededSecret{}
+			for _, l := range missingOf[name] {
+				switch {
+				case !store && l.Offered:
+					later(l.Service)
+				case !store:
+				case l.Offered:
+					choice, err := o.askPick(fmt.Sprintf("The %s token of env %s", l.Service, name), cmp.Or(l.Description, "optional: the env's sandboxes work without it"), []pick{{"skip", "Skip (set it later if needed)"}, {"now", "Set it now"}}, "skip")
+					if err != nil {
 						return err
 					}
+					if choice == "skip" {
+						later(l.Service)
+						continue
+					}
+					kept = append(kept, l)
+				default:
+					kept = append(kept, l)
 				}
 			}
-		} else {
-			for _, name := range lacking {
+			if !store && slices.ContainsFunc(missingOf[name], func(l unibox.NeededSecret) bool { return !l.Offered }) {
 				fmt.Fprintf(o.log, "  later: unibox secret set -e %s\n", name)
+			}
+			if len(kept) == 0 {
+				continue
+			}
+			// Named, as secret set alone leaves the optional ones out.
+			step := []string{"secret", "set", "-e", name}
+			steps := [][]string{step}
+			for _, l := range kept {
+				steps[0] = append(steps[0], l.Service)
+			}
+			if own {
+				steps = nil
+				for _, l := range kept {
+					steps = append(steps, []string{"secret", "set", l.Service, "--scope", "env", "-e", name})
+				}
+			}
+			for i, step := range steps {
+				if own {
+					l := kept[i]
+					fmt.Fprintf(o.log, "%s of env %s: %s\n", l.Service, name, cmp.Or(l.Description, "the token for "+l.Service))
+				}
+				if err = o.runStep(cmd, step...); err != nil {
+					if missing, ok := errors.AsType[tokenNotStored](err); ok {
+						return fmt.Errorf("%w; run unibox init again to go on where you left off, or unibox secret to set the tokens still missing", missing.err)
+					}
+					return err
+				}
 			}
 		}
 	}

@@ -128,6 +128,9 @@ about it. Keep command output short: pipe through `head`, `tail` or
   token for one env reaches no other's sandboxes, and sbx's global ones
   only where it has none; a subscription's sign-in is sbx's for every
   sandbox whatever the scope asked. `s` in `unibox secret` makes one global.
+  A binding the team's unibox.yaml says `optional: true` of is offered
+  by init with skipping first; sbx sends a bound service's requests
+  unchanged while no token is stored (checked with 0.55), so nothing fails.
 - **A task mounts by default.** Directories go to `/work/<task>/<repo>`
   through `sbx mount`; the agent can write the host's `.git`, which is
   told once per directory (`State.Mounted`). `task rm` unmounts, checks

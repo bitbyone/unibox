@@ -24,7 +24,7 @@ npm        no      optional  the registry's token
 
 ```sh
 unibox secret set               # sbx asks for each missing token
-unibox secret set --all         # the optional ones too
+unibox secret set --all         # the optional ones too, such as one you skipped at init
 unibox secret set github        # one, by name
 unibox secret set copilot -g    # open the page where a new one is made first
 unibox secret                   # the same as a list

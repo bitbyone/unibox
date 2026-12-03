@@ -35,8 +35,12 @@ func ValidSecretName(name string) bool { return secretName.MatchString(name) }
 type NeededSecret struct {
 	Service     string `json:"service"`
 	Description string `json:"description,omitempty"`
-	// Optional is a credential a kit can do without.
+	// Optional is a credential a kit can do without, or the team says its
+	// sandboxes can.
 	Optional bool `json:"optional,omitempty"`
+	// Offered is an optional token init asks for all the same, skipping
+	// first, as the team said it optional of a service it names.
+	Offered bool `json:"offered,omitempty"`
 	// Kits are the kits asking for it; empty for one only the env's
 	// bindings name.
 	Kits   []string `json:"kits,omitempty"`
@@ -67,6 +71,10 @@ type TokenGuide struct {
 	// claude setup-token, which prints it; unibox only names it.
 	Command string     `yaml:"command"`
 	Ways    []TokenWay `yaml:"ways"`
+	// Optional is a token the team's sandboxes work without, though the
+	// env binds it, such as one for the issue tracker: init offers it with
+	// skipping first, and nothing else asks for it.
+	Optional bool `yaml:"optional"`
 	// Recommended is the way the team recommends, which the question
 	// starts on: a way's name, or token (one the person has), generate
 	// (one made on the page), gh (the person's gh login) or another
@@ -224,10 +232,10 @@ func TokenGuides(sbxenvFiles []string) (map[string]TokenGuide, error) {
 			if len(g.Ways) > 0 {
 				// Ways the team names replace what was said before, and
 				// which of the old ways it recommended.
-				out[service] = TokenGuide{Hint: cmp.Or(g.Hint, was.Hint), Ways: g.Ways, Recommended: g.Recommended}
+				out[service] = TokenGuide{Hint: cmp.Or(g.Hint, was.Hint), Ways: g.Ways, Recommended: g.Recommended, Optional: g.Optional || was.Optional}
 				continue
 			}
-			out[service] = TokenGuide{Page: cmp.Or(g.Page, was.Page), Hint: cmp.Or(g.Hint, was.Hint), Command: cmp.Or(g.Command, was.Command), Recommended: cmp.Or(g.Recommended, was.Recommended)}
+			out[service] = TokenGuide{Page: cmp.Or(g.Page, was.Page), Hint: cmp.Or(g.Hint, was.Hint), Command: cmp.Or(g.Command, was.Command), Recommended: cmp.Or(g.Recommended, was.Recommended), Optional: g.Optional || was.Optional}
 		}
 		for service, g := range doc.Secrets {
 			if g.Recommended == "" {
@@ -317,6 +325,9 @@ func (m *Manager) NeededSecrets(ctx context.Context, env Env, sandbox string) ([
 	for _, service := range order {
 		l := *byService[service]
 		l.Page, l.Hint = guides[service].Page, guides[service].Hint
+		if guides[service].Optional {
+			l.Optional, l.Offered = true, true
+		}
 		for _, s := range secrets {
 			if s.Scope != "global" && (sandbox == "" || s.Scope != sandbox) {
 				continue

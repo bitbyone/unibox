@@ -9,6 +9,15 @@ unibox` or `scoop update unibox` takes the latest.
 
 Ready for sbx 0.55.
 
+### New
+
+- **Tokens a team can let wait.** A service an env binds, such as the
+  issue tracker, can be `optional: true` under `secrets:` in the env's
+  unibox.yaml. `unibox init` then offers its token with *Skip (set it
+  later if needed)* first, and the sandbox works without it, the service
+  refusing its requests until the token is set with `unibox secret set`.
+  [For env authors](/guide/env-authors)
+
 ### Improvements
 
 - Works with sbx 0.55; an older sbx still works as before. If your

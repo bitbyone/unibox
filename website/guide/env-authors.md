@@ -10,6 +10,12 @@ This site is for people using an env repository. If you maintain one:
   `description`; `unibox init` asks for them by that description.
 - Mark a kit's credential optional when the sandbox works without it;
   `unibox secret set` then skips it unless asked with `--all`.
+- A service the env binds but not everyone uses, such as the issue
+  tracker, is `optional: true` under `secrets:` in the env's
+  `unibox.yaml`: `unibox init` offers its token with *Skip (set it later
+  if needed)* first, and doctor only warns while it is missing. Without
+  the token sbx sends the requests unchanged, so the service refuses
+  them (401 or 403), and nothing else fails.
 - Name the team's ports in `unibox.yaml` at the repository root (every
   env) or `<env>.unibox.yaml` beside the sbxenv file:
 

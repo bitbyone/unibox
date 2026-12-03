@@ -148,6 +148,9 @@ secrets:                        # where a service's token is made, for unibox se
       - {name: API key, page: https://platform.claude.com/settings/keys}
   github:
     recommended: copilot          # the way the question starts on: a way's name, token, generate, gh or copilot
+  jira:
+    optional: true                # bound, but the sandboxes work without it: init offers it with Skip first
+    page: https://id.atlassian.com/manage-profile/security/api-tokens
 resources:                      # what the env's sandboxes start from
   cpus: 50%
   memory: 16g

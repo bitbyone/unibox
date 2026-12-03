@@ -342,6 +342,29 @@ func TestNeededSecretsAreTheKitsCredentialsAndTheEnvsBindings(t *testing.T) {
 	}
 }
 
+func TestABindingTheTeamSaysOptionalIsOfferedNotNeeded(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	file := m.Config.Envs["dev"].Files[0]
+	data, _ := os.ReadFile(file)
+	write(t, file, string(data)+"bindings:\n  jira: {apiKey: {domains: [example.atlassian.net]}}\n")
+	write(t, TeamFile(file), "secrets:\n  jira:\n    optional: true\n    page: https://id.atlassian.com/manage-profile/security/api-tokens\n")
+	logins, err := m.NeededSecrets(context.Background(), mustEnv(t, m), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(logins, func(l NeededSecret) bool { return l.Service == "jira" })
+	if i < 0 || !logins[i].Optional || !logins[i].Offered || logins[i].Stored {
+		t.Fatalf("%+v", logins)
+	}
+	// A kit's own optional credential stays one init does not offer.
+	for _, l := range logins {
+		if l.Service != "jira" && l.Offered {
+			t.Fatalf("%+v", l)
+		}
+	}
+}
+
 func TestTheCopilotTokenIsAskedForBeforeGitHubs(t *testing.T) {
 	t.Parallel()
 	m, f := managerFixture(t)
