@@ -91,6 +91,9 @@ type Catalog struct {
 	} `json:"context"`
 	Envs  []CatalogEnv  `json:"envs"`
 	Tasks []CatalogTask `json:"tasks"`
+	// Checkouts are the person's checkouts on their machine any task has
+	// held: mounted, as they are, a task of any env may hold one.
+	Checkouts []string `json:"checkouts,omitempty"`
 }
 
 // CatalogEnv is an env, the sandbox it makes and the repositories its
@@ -161,6 +164,9 @@ func (m *Manager) Catalog(contextEnv, contextSandbox, task string) (Catalog, err
 		recent, _ := m.Paths.RecentRepos(name)
 		for _, r := range recent {
 			e.Recent = append(e.Recent, CatalogRecent{Source: r.Source()})
+			if r.Path != "" && !slices.Contains(c.Checkouts, r.Path) {
+				c.Checkouts = append(c.Checkouts, r.Path)
+			}
 		}
 		c.Envs = append(c.Envs, e)
 	}
@@ -261,8 +267,11 @@ func (c Catalog) CheckPlan(p *Plan) error {
 		for _, r := range t.Repos {
 			_, indexed := env.Repos[r.Repo]
 			recent := slices.ContainsFunc(env.Recent, func(rec CatalogRecent) bool { return rec.Source == r.Repo })
-			if !indexed && !recent {
-				return fmt.Errorf("task %s: env %s has no repository %q; choose one of its repos by name, or a recent one by source", t.Name, env.Name, r.Repo)
+			// A checkout of the person's is mounted as it is, in any env;
+			// cloned, it is the forge's, which another env may not reach.
+			checkout := !t.Clone && slices.Contains(c.Checkouts, r.Repo)
+			if !indexed && !recent && !checkout {
+				return fmt.Errorf("task %s: env %s has no repository %q; choose one of its repos by name, a recent one by source, or one of the checkouts, mounted", t.Name, env.Name, r.Repo)
 			}
 			if err := c.sharedCheckout(*t, r); err != nil {
 				return err
@@ -606,7 +615,13 @@ const PlanFormat = `What the words mean
   prompt is its first message: the work it does as soon as it starts,
   with nobody there to explain more.
 - An env is the person's sandbox definition; the env's sandbox runs its
-  tasks. Tasks go to the person's current env unless they name another.
+  tasks. Tasks go to the person's current env (the catalog's context)
+  unless they name another - by its name or a part of it, "my2n" for
+  my2n-dev. Never move a task to another env for its repositories: the
+  env is the person's choice, and what an env lacks is said in the
+  summary instead.
+- The person's checkouts (the catalog's checkouts) are directories on
+  their machine; mounted as they are, a task of any env holds one.
 - How the tasks' terminals open is said in general terms, whatever
   terminal the person uses, which unibox opens them in: a session holds
   windows, also called tabs; a window holds one terminal, or several
@@ -638,7 +653,8 @@ const PlanFormat = `What the words mean
 What you can do, and cannot
 
 - You choose only from the catalog: its envs, each env's repositories
-  (by name from repos, or a recent one by its source), its agents. You
+  (by name from repos, or a recent one by its source), the checkouts
+  (by path, in any env, mounted rather than cloned), its agents. You
   cannot add a repository, an env or an agent, nor run any command:
   unibox runs everything from the plan, once the person approves it.
 - You name tasks freshly: never a name the catalog's tasks have.
@@ -679,8 +695,9 @@ The plan
 - tasks, each:
   - name: lower case letters, digits and dashes, at most 48, not taken.
   - env: the catalog's; left out, the context's env.
-  - repos: what the task holds, by name or recent source of that env;
-    none for a task of no repository, a directory of its own.
+  - repos: what the task holds, by name or recent source of that env,
+    or a checkout's path; none for a task of no repository, a directory
+    of its own. A name the person gives is matched to one of these.
   - branch: the work branch of every repository without its own; a
     repository's branch is its alone. Left out, a mounted checkout stays
     on its branch and a clone takes the forge's default.

@@ -448,3 +448,33 @@ func TestRexIsFoundInItOrBesideIt(t *testing.T) {
 		t.Fatalf("%s", got)
 	}
 }
+
+func TestACheckoutIsMountedInAnyEnvButClonedInItsOwn(t *testing.T) {
+	t.Parallel()
+	c := catalogFixture()
+	c.Checkouts = []string{"/home/me/unagit"}
+	mounted := Plan{Tasks: []PlannedTask{{Name: "tooling", Env: "ops", Repos: []PlannedRepo{{Repo: "/home/me/unagit"}, {Repo: "infra"}}}}}
+	if err := mounted.check(c); err != nil {
+		t.Fatal(err)
+	}
+	// Cloned, it is the forge's, which env ops may not reach.
+	cloned := Plan{Tasks: []PlannedTask{{Name: "tooling", Env: "ops", Clone: true, Repos: []PlannedRepo{{Repo: "/home/me/unagit"}}}}}
+	if err := cloned.check(c); err == nil || !strings.Contains(err.Error(), "no repository") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestTheCatalogHoldsThePersonsCheckouts(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	if err := m.Paths.State(func(s *State) error {
+		s.Recent = append(s.Recent, RecentRepo{Env: "dev", Path: "/home/me/unagit"}, RecentRepo{Env: "dev", URL: "https://forge/x.git"})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := m.Catalog("dev", "dev", "")
+	if err != nil || !slices.Equal(c.Checkouts, []string{"/home/me/unagit"}) {
+		t.Fatalf("%v %q", err, c.Checkouts)
+	}
+}
