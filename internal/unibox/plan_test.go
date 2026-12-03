@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tobola/unibox/internal/unibox/api"
 )
@@ -138,5 +139,36 @@ func TestTheTeamSaysTheAgentAndModelsUniboxDoPlansWith(t *testing.T) {
 		if _, err := m.Config.LoadEnv("dev"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", text, err)
 		}
+	}
+}
+
+func TestATaskPreparedBesideAnotherWaitsForIt(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	held, err := m.guard("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		l, err := m.waitGuard(context.Background(), "dev")
+		if l != nil {
+			l.Close()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		t.Fatalf("did not wait: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	held.Close()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting once the guard was let go")
 	}
 }

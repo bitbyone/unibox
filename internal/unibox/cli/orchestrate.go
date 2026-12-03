@@ -239,10 +239,21 @@ func planText(p unibox.Plan) string {
 		if t.Clone {
 			fmt.Fprint(&b, "  cloned")
 		}
-		fmt.Fprintln(&b)
-		for _, line := range strings.Split(strings.TrimSpace(t.Prompt), "\n") {
-			fmt.Fprintln(&b, "  │ "+line)
+		if t.Rm {
+			fmt.Fprint(&b, "  removed when it ends")
 		}
+		fmt.Fprintln(&b)
+		if strings.TrimSpace(t.Prompt) == "" {
+			fmt.Fprintln(&b, portHelp.Render("  no first message: the agent waits for you"))
+		}
+		for _, line := range strings.Split(strings.TrimSpace(t.Prompt), "\n") {
+			if line != "" {
+				fmt.Fprintln(&b, "  │ "+line)
+			}
+		}
+	}
+	if p.Session != "" {
+		fmt.Fprintf(&b, "\nin a new session %s", p.Session)
 	}
 	switch p.Layout {
 	case "columns":

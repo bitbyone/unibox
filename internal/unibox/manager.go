@@ -80,6 +80,37 @@ func (m *Manager) saveBox(b api.Sandbox) error {
 func (m *Manager) guard(name string) (*FileLock, error) {
 	return LockFile(filepath.Join(m.Paths.Config, "locks", name+"-guard.lock"), false, false)
 }
+
+// waitGuard takes a sandbox's guard for preparing a task, waiting while
+// another unibox prepares one there: the tasks of a plan start together,
+// and each is ready seconds after the one before.
+func (m *Manager) waitGuard(ctx context.Context, name string) (*FileLock, error) {
+	if l, err := m.guard(name); err == nil {
+		return l, nil
+	}
+	m.progress("waiting for another unibox to finish preparing in sandbox " + name)
+	got := make(chan struct{})
+	var l *FileLock
+	var err error
+	go func() {
+		defer close(got)
+		l, err = LockFile(filepath.Join(m.Paths.Config, "locks", name+"-guard.lock"), false, true)
+	}()
+	select {
+	case <-got:
+		return l, err
+	case <-ctx.Done():
+		// The lock taken late is let go at once.
+		go func() {
+			<-got
+			if l != nil {
+				l.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+}
+
 func (m *Manager) usage(name string, shared bool) (*FileLock, error) {
 	return LockFile(filepath.Join(m.Paths.Config, "locks", name+"-usage.lock"), shared, false)
 }

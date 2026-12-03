@@ -47,7 +47,6 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 	for want, task := range map[string]PlannedTask{
 		"is taken":           {Name: "refunds", Prompt: "x"},
 		"lower case":         {Name: "Refunds API", Prompt: "x"},
-		"write the prompt":   {Name: "a", Prompt: " "},
 		"no env":             {Name: "a", Env: "prod", Prompt: "x"},
 		"no repository":      {Name: "a", Repos: []PlannedRepo{{Repo: "infra"}}, Prompt: "x"},
 		"is no branch name":  {Name: "a", Branch: "--force", Prompt: "x"},
@@ -112,8 +111,9 @@ func TestAPlannedTaskStartsAsUniboxRunWould(t *testing.T) {
 	if got := task.RunArgs(); !slices.Equal(got, want) {
 		t.Fatalf("%q", got)
 	}
-	bare := PlannedTask{Name: "notes", Env: "dev", Sandbox: "dev", Prompt: "x"}
-	if got := bare.RunArgs(); !slices.Equal(got, []string{"run", "--task", "notes", "-e", "dev", "-s", "dev", "--bare", "--prompt", "x"}) {
+	// An empty task: removed when it ends, its agent told nothing.
+	bare := PlannedTask{Name: "notes", Env: "dev", Sandbox: "dev", Rm: true}
+	if got := bare.RunArgs(); !slices.Equal(got, []string{"run", "--task", "notes", "-e", "dev", "-s", "dev", "--bare", "--rm"}) {
 		t.Fatalf("%q", got)
 	}
 }
@@ -125,7 +125,7 @@ type fakeLauncher struct {
 }
 
 func (f *fakeLauncher) Name() string { return "fake" }
-func (f *fakeLauncher) Open(_ context.Context, layout, _ string, terminals []Terminal) []error {
+func (f *fakeLauncher) Open(_ context.Context, layout, _, _ string, terminals []Terminal) []error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.layouts = append(f.layouts, layout)
@@ -288,30 +288,44 @@ func TestASessionIsToldMoreAndStartsOnAPrompt(t *testing.T) {
 func TestRexSplitsAPlansTerminalsAlike(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
-	mustWriteExecutable(t, filepath.Join(dir, "rex"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+Quote(log)+"\n[ \"$1\" = run ] && echo '{\"window_id\":\"window:w\",\"block_ids\":[\"block:b\"]}'\n"))
+	// rex answers each block it makes by a number of its own.
+	mustWriteExecutable(t, filepath.Join(dir, "rex"), []byte(`#!/bin/sh
+printf '%s\n' "$*" >> `+Quote(log)+`
+n=$(grep -c '^run\|^new' `+Quote(log)+`)
+case "$1" in
+run) echo "{\"window_id\":\"window:$n\",\"block_ids\":[\"block:$n\"]}" ;;
+new) echo "{\"session_id\":\"session:s\",\"initial_windows\":[{\"window_id\":\"window:$n\",\"block_ids\":[\"block:$n\"]}]}" ;;
+esac
+`))
 	r := rexLauncher{rex: filepath.Join(dir, "rex")}
 	terminals := []Terminal{{"a", []string{"u", "run", "a"}}, {"b", []string{"u", "run", "b"}}, {"c", []string{"u", "run", "c"}}}
-	if errs := r.Open(context.Background(), "columns", "refunds", terminals); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
-		t.Fatal(errs)
+	open := func(layout, session string, terms []Terminal) string {
+		t.Helper()
+		_ = os.Remove(log)
+		if errs := r.Open(context.Background(), layout, session, "refunds", terms); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
+			t.Fatal(errs)
+		}
+		got, _ := os.ReadFile(log)
+		return string(got)
 	}
-	got, _ := os.ReadFile(log)
-	want := "run --focus=false --shell=none --json --label a -- u run a\n" +
-		"window rename window:w refunds\n" +
-		"run --focus=false --shell=none --json --label b -b a --split=right --ratio 66 -- u run b\n" +
-		"run --focus=false --shell=none --json --label c -b b --split=right --ratio 50 -- u run c\n"
-	if string(got) != want {
-		t.Fatalf("%s", got)
+	if got := open("columns", "", terminals); got != "run --focus=false --shell=none --json --label a -- u run a\n"+
+		"window rename window:1 refunds\n"+
+		"run --focus=false --shell=none --json --label b -b block:1 --split=right --ratio 66 -- u run b\n"+
+		"run --focus=false --shell=none --json --label c -b block:2 --split=right --ratio 50 -- u run c\n" {
+		t.Fatalf("columns: %s", got)
 	}
 	// A window of its own is named by its task.
-	_ = os.Remove(log)
-	r.Open(context.Background(), "", "refunds", terminals[:2])
-	got, _ = os.ReadFile(log)
-	want = "run --focus=false --shell=none --json --label a -- u run a\n" +
-		"window rename window:w a\n" +
-		"run --focus=false --shell=none --json --label b -- u run b\n" +
-		"window rename window:w b\n"
-	if string(got) != want {
-		t.Fatalf("%s", got)
+	if got := open("", "", terminals[:2]); got != "run --focus=false --shell=none --json --label a -- u run a\n"+
+		"window rename window:1 a\n"+
+		"run --focus=false --shell=none --json --label b -- u run b\n"+
+		"window rename window:2 b\n" {
+		t.Fatalf("windows: %s", got)
+	}
+	// In a new session, its first window holds the first.
+	if got := open("columns", "work", terminals[:2]); got != "new work --window refunds --json --shell=none -- u run a\n"+
+		"api call -s session:s session.set_block_label {\"block_id\":\"block:1\",\"label\":\"a\"}\n"+
+		"run --focus=false --shell=none --json --label b -s session:s -b block:1 --split=right --ratio 50 -- u run b\n" {
+		t.Fatalf("a new session: %s", got)
 	}
 }
 

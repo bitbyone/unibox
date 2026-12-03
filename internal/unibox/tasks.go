@@ -467,7 +467,7 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 	if err != nil {
 		return b, api.Task{}, nil, nil, err
 	}
-	guard, err := m.guard(b.Name)
+	guard, err := m.waitGuard(ctx, b.Name)
 	if err != nil {
 		return b, api.Task{}, nil, nil, err
 	}

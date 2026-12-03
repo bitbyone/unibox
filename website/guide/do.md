@@ -34,6 +34,12 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    and a window named by its task, or the plan's title for columns or
    rows - as you name them, or by the work.
 
+Ask in your words: "in a new session", "side by side" or "vsplits", "one
+above another", "each in its own tab", "removed when done", "empty" for a
+task whose agent waits for you rather than starting on work. The plan
+says each as a field - session, layout, rm, a task with no first
+message - never in what the task's agent is told.
+
 Outside Rex, unibox prints the commands that start the tasks instead.
 
 ## Planning in a conversation

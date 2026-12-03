@@ -53,6 +53,10 @@ Ready for sbx 0.55.
 
 ### Fixes
 
+- **Tasks started together no longer fail but the first.** A task
+  prepared while another is prepared in the same sandbox waits for it,
+  saying so, rather than stopping with "resource is busy".
+
 - **A checkout another task works in is not switched under it.** A task
   that would switch your checkout another task mounts to another branch
   is refused, saying to clone instead or take the same branch.

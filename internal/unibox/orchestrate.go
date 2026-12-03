@@ -49,7 +49,11 @@ type PlannedTask struct {
 	Branch string `json:"branch,omitempty"`
 	Clone  bool   `json:"clone,omitempty"`
 	Agent  string `json:"agent,omitempty"`
-	Prompt string `json:"prompt"`
+	// Rm removes the task when its session ends, as unibox run --rm.
+	Rm bool `json:"rm,omitempty"`
+	// Prompt is the agent's first message, the work it is to do; without
+	// one, the agent starts and waits for the person.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // Plan is what an orchestrator puts to the person, and what became of it.
@@ -64,6 +68,9 @@ type Plan struct {
 	// Title names the window of columns or rows; a window of its own is
 	// named by its task.
 	Title string `json:"title,omitempty"`
+	// Session opens the tasks in a new terminal session of this name,
+	// rather than the one in use.
+	Session string `json:"session,omitempty"`
 	// Status is pending until the person decides, then approved or
 	// rejected; Results say of each task whether it was started.
 	Status  string   `json:"status"`
@@ -194,6 +201,9 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	if len(p.Title) > 40 || strings.ContainsAny(p.Title, "\n\t") {
 		return fmt.Errorf("the title %q names a window: a line of at most 40", p.Title)
 	}
+	if len(p.Session) > 40 || strings.ContainsAny(p.Session, "\n\t") {
+		return fmt.Errorf("the session %q is a name: a line of at most 40", p.Session)
+	}
 	switch p.Layout {
 	case "", "windows":
 	case "columns", "rows":
@@ -218,9 +228,6 @@ func (c Catalog) CheckPlan(p *Plan) error {
 			return fmt.Errorf("task %s: the name is taken; choose another", t.Name)
 		}
 		taken[t.Name] = true
-		if strings.TrimSpace(t.Prompt) == "" {
-			return fmt.Errorf("task %s: write the prompt its agent starts on", t.Name)
-		}
 		if t.Sandbox != "" && t.Env == "" {
 			for _, e := range c.Envs {
 				if e.Sandbox == t.Sandbox {
@@ -322,7 +329,13 @@ func (t PlannedTask) RunArgs() []string {
 	if t.Agent != "" {
 		args = append(args, "--agent", t.Agent)
 	}
-	return append(args, "--prompt", t.Prompt)
+	if t.Rm {
+		args = append(args, "--rm")
+	}
+	if strings.TrimSpace(t.Prompt) != "" {
+		args = append(args, "--prompt", t.Prompt)
+	}
+	return args
 }
 
 // Launcher opens terminals on the person's screen: the tasks', laid out as
@@ -330,9 +343,10 @@ func (t PlannedTask) RunArgs() []string {
 type Launcher interface {
 	Name() string
 	// Open starts each command in a terminal named by its title, in
-	// windows laid out as layout says, one of several named window, and
-	// says of each whether it could.
-	Open(ctx context.Context, layout, window string, terminals []Terminal) []error
+	// windows laid out as layout says, one of several named window, in a
+	// new session of that name unless session is "", and says of each
+	// whether it could.
+	Open(ctx context.Context, layout, session, window string, terminals []Terminal) []error
 	// Dialog starts a command over the asking session, to ask there.
 	Dialog(ctx context.Context, command []string) error
 }
@@ -545,10 +559,56 @@ with your work here meanwhile.
 
 // PlanFormat is how a plan is written, as an orchestrator is told it,
 // with the chat or without.
-const PlanFormat = `A plan:
+const PlanFormat = `What the words mean
+
+- A task is unibox's unit of work: a directory in a sandbox, with the
+  repositories it holds, and an agent working there in a session of its
+  own. Each task of a plan is started for you by unibox as unibox run
+  would, in a terminal of its own. A task's name is unique across all
+  sandboxes.
+- A repository a task holds is mounted - the person's own checkout on
+  their machine, which the agent works on as it is, on one branch at a
+  time - or cloned from the forge into the sandbox, which leaves the
+  person's checkout alone. A local directory is mounted unless clone is
+  true; an address is cloned.
+- The agent is the coding agent of the task's session - claude, codex,
+  copilot or opencode - one of the agents the env's sandbox has. Its
+  prompt is its first message: the work it does as soon as it starts,
+  with nobody there to explain more.
+- An env is the person's sandbox definition; the env's sandbox runs its
+  tasks. Tasks go to the person's current env unless they name another.
+- The terminal - Rex - has sessions, each of windows, also called tabs;
+  a window holds one terminal, or several split beside each other.
+  Words map to the plan so:
+  - "a new session", "in its own session": session, named.
+  - "tabs", "windows", "each in its own tab", or nothing said: layout
+    windows (or left out) - a window each, named by its task.
+  - "splits", "side by side", "vsplit", "vertical splits", "columns":
+    layout columns - one window of the tasks left to right.
+  - "one above another", "hsplit", "horizontal splits", "rows": layout
+    rows - one window of them top to bottom.
+  - "remove it when done", "temporary", "--rm", "throwaway": rm true.
+  - "empty", "blank", "idle", "just open", "nothing to do yet": no
+    prompt - the agent starts and waits for the person.
+  A layout holds at most six tasks; more go to windows.
+
+What you can do, and cannot
+
+- You choose only from the catalog: its envs, each env's repositories
+  (by name from repos, or a recent one by its source), its agents. You
+  cannot add a repository, an env or an agent, nor run any command:
+  unibox runs everything from the plan, once the person approves it.
+- You name tasks freshly: never a name the catalog's tasks have.
+- Everything about how the tasks start and open is a field of the plan.
+  The prompt is the work alone, written for an agent that sees nothing
+  else: never put unibox, its options, the session, the layout or the
+  removal into a prompt.
+
+The plan
 
     {
       "summary": "what the person asked, in a line",
+      "session": "refunds",
       "layout": "columns",
       "title": "refunds",
       "tasks": [
@@ -557,28 +617,52 @@ const PlanFormat = `A plan:
           "env": "dev",
           "repos": [{"repo": "payments"}, {"repo": "ledger", "branch": "main"}],
           "branch": "feat/refunds",
-          "prompt": "What this task's agent is to do, alone: the goal, what to do in which repository, and when it is done."
+          "clone": false,
+          "agent": "codex",
+          "rm": false,
+          "prompt": "Add refunds to the payments API: ... Done when the tests pass and the change is committed on feat/refunds."
         }
       ]
     }
 
-- name: lower case, digits and dashes, not taken. env: the catalog's;
-  left out, the context's. repos: names or recent sources of that env;
-  none for a task of no repository. branch: the work branch of every
-  repository without one of its own. Also clone (true clones from the
-  forge instead of mounting the person's checkout) and agent: one of the
-  env's agents, for work another agent does better or the person names.
-- layout: how the tasks open - windows, a window each (left out), or
-  one window of them side by side (columns) or one above another (rows),
-  at most six; as the person asks. title: that window's name, a word or
-  two of the work; a window of its own is named by its task.
-- Name tasks and the title as the person says, else by the work, short.
-- A repository the person's checkout of is mounted by a task (mounted in
-  the catalog's tasks) stays on that task's branch: plan another branch
-  of it only with clone true, and two tasks of a plan on one checkout on
-  one branch.
-- Each task's agent knows nothing but its prompt and its repositories:
-  write the prompt for it to work alone.
+- summary: the person's ask in a line, as they read it before approving.
+- session: a name opens the tasks in a new terminal session of that
+  name; left out, they open in the session in use.
+- layout: windows (or left out), columns or rows, as above. title: the
+  window's name for columns or rows, a word or two of the work.
+- tasks, each:
+  - name: lower case letters, digits and dashes, at most 48, not taken.
+  - env: the catalog's; left out, the context's env.
+  - repos: what the task holds, by name or recent source of that env;
+    none for a task of no repository, a directory of its own.
+  - branch: the work branch of every repository without its own; a
+    repository's branch is its alone. Left out, a mounted checkout stays
+    on its branch and a clone takes the forge's default.
+  - clone: true clones every repository from the forge instead of
+    mounting the person's checkout - for another branch of a checkout a
+    task already mounts, or work beside the person's own.
+  - agent: one of the env's agents, when the person names one or the
+    work suits another; left out, the env's.
+  - rm: true removes the task when its session ends.
+  - prompt: the agent's first message, as above; left out for an empty
+    task.
+- Name tasks, the title and the session as the person says, else by the
+  work, short.
+- A checkout a task mounts (mounted in the catalog's tasks) stays on that
+  task's branch: plan another branch of it only with clone true, and the
+  plan's own tasks on one checkout on one branch.
+
+Examples
+
+- "two empty tasks side by side in a new session, removed when done":
+  session "scratch", layout columns, title "scratch", two tasks of no
+  repository, rm true, no prompt.
+- "review payments for security with codex, write it up in /sec":
+  one task holding payments, agent codex, prompt "Review the payments
+  repository for security issues ... Write the findings to /sec/...".
+- "feature x on payments and ledger, cloned, each in its own tab": two
+  tasks, branch feature/x, clone true, layout windows, prompts that say
+  what of feature x each does.
 `
 
 // UnmountSocket takes a session's socket out of its task, mount point and
