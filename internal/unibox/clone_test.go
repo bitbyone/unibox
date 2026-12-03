@@ -1,7 +1,11 @@
 package unibox
 
 import (
+	"context"
+	"io"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -31,5 +35,73 @@ func TestAGitAddressIsClonedUnderItsHostAndPath(t *testing.T) {
 		if _, err := p.CloneDir(address); err == nil {
 			t.Errorf("%s was given a directory", address)
 		}
+	}
+}
+
+func TestAnEnvRepositoryTriesABranchAndFollowsItRewritten(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	remote, host := remoteFixture(t)
+	dir := filepath.Join(t.TempDir(), "clone")
+	gitTest(t, filepath.Dir(dir), "clone", remote, dir)
+	branches, current, main, err := EnvBranches(ctx, dir, false, nil, io.Discard)
+	names := []string{}
+	for _, b := range branches {
+		names = append(names, b.Name)
+	}
+	slices.Sort(names)
+	if err != nil || current != "main" || main != "main" || !slices.Equal(names, []string{"feat/refunds", "main"}) {
+		t.Fatalf("%v %q %q %v", names, current, main, err)
+	}
+	if b := OnBranch(ctx, dir); b != "" {
+		t.Fatal(b)
+	}
+	if err := SwitchBranch(ctx, dir, "nope"); err == nil || !strings.Contains(err.Error(), "no branch nope") {
+		t.Fatal(err)
+	}
+	if err := SwitchBranch(ctx, dir, "feat/refunds"); err != nil {
+		t.Fatal(err)
+	}
+	if b := OnBranch(ctx, dir); b != "feat/refunds" {
+		t.Fatal(b)
+	}
+	// The merge request's branch is rebased: a fast-forward cannot follow.
+	gitTest(t, host, "switch", "feat/refunds")
+	write(t, filepath.Join(host, "feature.txt"), "rewritten\n")
+	gitTest(t, host, "commit", "-a", "--amend", "-m", "Feature, rewritten")
+	gitTest(t, host, "push", "--force", "origin", "feat/refunds")
+	if _, err := Pull(ctx, dir, false, nil, io.Discard); err == nil {
+		t.Fatal("a rewritten branch fast-forwarded")
+	}
+	if err := TakeRewritten(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := gitTest(t, dir, "rev-parse", "HEAD"), gitTest(t, host, "rev-parse", "HEAD"); got != want {
+		t.Fatalf("%s, want %s", got, want)
+	}
+	// What is the person's stops it: a commit the remote never had...
+	write(t, filepath.Join(dir, "mine.txt"), "mine\n")
+	gitTest(t, dir, "add", "mine.txt")
+	gitTest(t, dir, "commit", "-m", "Mine")
+	if err := TakeRewritten(ctx, dir); err == nil || !strings.Contains(err.Error(), "never had") {
+		t.Fatal(err)
+	}
+	gitTest(t, dir, "reset", "--hard", "HEAD~1")
+	// ...and a change not committed.
+	write(t, filepath.Join(dir, "feature.txt"), "mine\n")
+	if err := SwitchBranch(ctx, dir, "main"); err == nil || !strings.Contains(err.Error(), "not committed") {
+		t.Fatal(err)
+	}
+	gitTest(t, dir, "checkout", "--", "feature.txt")
+	// Merged and deleted, the branch says how to go back.
+	gitTest(t, host, "push", "origin", "--delete", "feat/refunds")
+	if err := TakeRewritten(ctx, dir); err == nil || !strings.Contains(err.Error(), "gone from its remote") {
+		t.Fatal(err)
+	}
+	if err := SwitchBranch(ctx, dir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if b := OnBranch(ctx, dir); b != "" {
+		t.Fatal(b)
 	}
 }

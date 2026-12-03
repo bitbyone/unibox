@@ -103,6 +103,7 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			{key: "enter", name: "show", help: "show"},
 			{key: " ", name: "default", help: "make default"},
 			{key: "u", name: "update", help: "update"},
+			{key: "b", name: "branch", help: "try a branch"},
 			{key: "c", name: "create", help: "create a sandbox"},
 			{key: "d", name: "rm", help: "forget", confirm: "forget env %s? its files and sandbox stay"},
 		}}
@@ -115,7 +116,7 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			if e, err := cfg.LoadEnv(name); err == nil {
 				sandbox = e.SandboxName()
 			}
-			m.rows = append(m.rows, []string{mark, sandbox, strconv.Itoa(len(cfg.Envs[name].Files)), envRepoText(cfg.Envs[name])})
+			m.rows = append(m.rows, []string{mark, sandbox, strconv.Itoa(len(cfg.Envs[name].Files)), envRepoBranchText(cmd.Context(), cfg.Envs[name])})
 			m.ids = append(m.ids, name)
 		}
 		return m, nil
@@ -129,6 +130,9 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 		case "update":
 			// A pull may ask on the terminal.
 			return "", o.runStep(cmd, "env", "update", name)
+		case "branch":
+			// It offers the branches, then asks to recreate.
+			return errListDone, o.runStep(cmd, "env", "branch", "-e", name)
 		case "create":
 			args, err := o.askCreate(name)
 			if err != nil {

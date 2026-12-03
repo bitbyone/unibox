@@ -171,7 +171,11 @@ about it. Keep command output short: pipe through `head`, `tail` or
   repository its files are in (`repo`) and the address unibox cloned it
   from (`source`); `env update` fast-forwards those, and the user's own
   checkout only while nothing in it is uncommitted and its branch follows
-  a remote one (`Untouched`). `destroy --all` leaves the clones.
+  a remote one (`Untouched`). `env branch` puts a clone of unibox's on a
+  branch of its remote to try a merge request (`SwitchBranch`), every env
+  of it going along; `env update` follows the branch rewritten
+  (`TakeRewritten`), as long as nothing of the person's is in the clone -
+  no change uncommitted, no commit the remote's reflog never had. `destroy --all` leaves the clones.
 - **What only unibox reads sits beside the sbxenv file.** The team's
   ports are in `<name>.unibox.yaml`, which sbx never reads, so a team
   member without unibox is limited by nothing. The team's ports are

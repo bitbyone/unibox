@@ -32,6 +32,32 @@ unibox sandbox recreate dev   # apply the changed env to the sandbox
 unibox init                   # add a new sbxenv file as an env
 ```
 
+## Try a branch
+
+A change to the envs or the kits comes as a merge request. Try it before
+it is merged by putting the env repository on its branch, and recreating
+your sandbox from it:
+
+```sh
+unibox env branch                  # pick one of the remote's branches
+unibox env branch feature/jira     # or name it
+unibox env branch --default        # back to the default branch
+```
+
+```term
+$ unibox env branch feature/jira
+~/.local/share/unibox/repos/github.com/acme/agent-sandboxes: on branch feature/jira, for env(s) dev; unibox env branch --default goes back
+  env dev changed for sandbox dev: unibox sandbox recreate dev
+? Recreate sandbox dev from branch feature/jira now? Its tasks stay
+```
+
+`b` in `unibox env` does the same. Every env of that repository goes
+with the branch, and `unibox env ls` and `unibox doctor` show it is being
+tried. `unibox env update` follows the branch as it changes, rebased or
+not; when the branch is merged and gone, it says to go back. Your tasks
+stay through the recreate, on the branch and back. A repository you
+cloned yourself is switched with `git switch`, not here.
+
 ## Told what is newer
 
 At a terminal unibox tells you, after a command and in the right corner

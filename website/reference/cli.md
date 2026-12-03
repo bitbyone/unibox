@@ -82,6 +82,7 @@ unibox env add [env] [file...] [--name <sandbox>] [--default]
 unibox env ls
 unibox env show [env]
 unibox env update [env]
+unibox env branch [branch] [-e <env>] [--default]
 unibox env rm <env>
 ```
 
@@ -96,10 +97,16 @@ An env names one or more sbxenv files, merged by sbx in order. Kept in
 - `show` - what the files declare (args, kits, agent, ports) and what you set.
 - `update` - fast-forward the env repositories and say what changes. A
   checkout of your own only when clean and tracking a remote branch.
+- `branch` - put the repository unibox cloned the env from on a branch of
+  its remote, such as a merge request's, and offer to recreate the
+  sandboxes it changes; every env of the repository goes with it.
+  Without a branch, pick one at a terminal (newest first, `/` filters),
+  or list them elsewhere. `--default` goes back. `update` follows the
+  branch, rebased or not. A checkout of your own is switched with git.
 - `rm` - forget an env; files and sandbox stay.
 
-List keys: `enter` show, `space` make default, `u` update, `c` create a
-sandbox, `d` forget.
+List keys: `enter` show, `space` make default, `u` update, `b` try a
+branch, `c` create a sandbox, `d` forget.
 
 ### `unibox var`
 

@@ -185,6 +185,9 @@ func (o *options) doctorCommand() *cobra.Command {
 				continue
 			}
 			add(area, "files", "pass", strings.Join(env.SBX.Files, ", "), "")
+			if b := unibox.OnBranch(ctx, env.Config.Repo); b != "" && env.Config.Source != "" {
+				add(area, "branch", "warn", "its files and kits are branch "+b+"'s, being tried", "unibox env branch --default -e "+name+" goes back")
+			}
 			// Left be, as they may be a newer unibox's; a typo shows here.
 			for _, k := range unibox.UnknownTeamKeys(env.Config.Files) {
 				add(area, "unknown key", "warn", k, "a newer unibox reads it, which an upgrade brings; otherwise the team mistyped it")

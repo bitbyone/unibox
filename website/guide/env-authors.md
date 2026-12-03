@@ -1,5 +1,9 @@
 # For Env Authors
 
+Changes to the envs and kits go through merge requests; whoever reviews
+one tries it with `unibox env branch <branch>` and a sandbox recreate,
+then `unibox env branch --default` ([Try a branch](/guide/updating#try-a-branch)).
+
 This site is for people using an env repository. If you maintain one:
 
 - The sbxenv format and kits are sbx's: see the

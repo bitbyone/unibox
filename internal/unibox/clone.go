@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // scpLike is git's short form of an SSH address, user@host:path.
@@ -221,4 +222,126 @@ func Behind(ctx context.Context, dir string) (int, error) {
 	n := 0
 	_, err = fmt.Sscan(count, &n)
 	return n, err
+}
+
+// EnvBranch is a branch of an env repository's remote, the newest commit's
+// time with it.
+type EnvBranch struct {
+	Name string    `json:"name"`
+	When time.Time `json:"when"`
+}
+
+// EnvBranches fetches a clone's remote, pruning the branches it no longer
+// has, and lists them newest first, with the branch the clone is on and
+// the remote's default one.
+func EnvBranches(ctx context.Context, dir string, ask bool, in io.Reader, out io.Writer) (branches []EnvBranch, current, main string, err error) {
+	c := userGit(ctx, ask, "-C", dir, "fetch", "--prune", "--quiet", "origin")
+	c.Stdin, c.Stdout, c.Stderr = in, out, out
+	if err := c.Run(); err != nil {
+		return nil, "", "", fmt.Errorf("git could not fetch the remote of %s; check you can reach it: %w", dir, err)
+	}
+	list, err := gitOutput(ctx, dir, "for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=3) %(committerdate:unix)", "refs/remotes/origin")
+	if err != nil {
+		return nil, "", "", err
+	}
+	for _, line := range strings.Split(list, "\n") {
+		name, unix, ok := strings.Cut(line, " ")
+		if !ok || name == "HEAD" {
+			continue
+		}
+		var secs int64
+		_, _ = fmt.Sscan(unix, &secs)
+		branches = append(branches, EnvBranch{name, time.Unix(secs, 0)})
+	}
+	current, _ = gitOutput(ctx, dir, "branch", "--show-current")
+	return branches, current, DefaultBranch(ctx, dir), nil
+}
+
+// DefaultBranch is the branch a clone's remote starts on, as the clone
+// learned it, or "" when it does not say.
+func DefaultBranch(ctx context.Context, dir string) string {
+	ref, err := gitOutput(ctx, dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(ref, "origin/")
+}
+
+// OnBranch is the branch a clone of unibox's is on when it is not its
+// remote's default one, a branch being tried, or "".
+func OnBranch(ctx context.Context, dir string) string {
+	current, err := gitOutput(ctx, dir, "branch", "--show-current")
+	if err != nil || current == "" {
+		return ""
+	}
+	if main := DefaultBranch(ctx, dir); main == "" || current == main {
+		return ""
+	}
+	return current
+}
+
+// SwitchBranch puts a clone of unibox's on a branch of its remote, as the
+// remote has it; EnvBranches fetched it. Nothing of the person's is lost:
+// a change not committed, or a commit the remote lacks on the branch
+// left, stops it.
+func SwitchBranch(ctx context.Context, dir, branch string) error {
+	if _, err := gitOutput(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch); err != nil {
+		return fmt.Errorf("the remote of %s has no branch %s; unibox env branch lists those it has", dir, branch)
+	}
+	if err := clean(ctx, dir); err != nil {
+		return err
+	}
+	if _, err := gitOutput(ctx, dir, "switch", "--quiet", "-C", branch, "--track", "origin/"+branch); err != nil {
+		return fmt.Errorf("git could not switch %s to %s: %w", dir, branch, err)
+	}
+	return nil
+}
+
+// TakeRewritten sets a clone of unibox's on a branch being tried to what
+// its remote has, when the branch was rewritten there - rebased, as a
+// merge request's often is - and a fast-forward cannot follow; clean says
+// nothing of the person's goes with it.
+func TakeRewritten(ctx context.Context, dir string) error {
+	// Pruned, a branch gone from the remote is no longer taken as there.
+	if err := runQuiet(userGit(ctx, false, "-C", dir, "fetch", "--prune", "--quiet", "origin")); err != nil {
+		return fmt.Errorf("could not reach the remote of %s: %w", dir, err)
+	}
+	if _, err := gitOutput(ctx, dir, "rev-parse", "--verify", "--quiet", "@{upstream}"); err != nil {
+		branch, _ := gitOutput(ctx, dir, "branch", "--show-current")
+		return fmt.Errorf("branch %s of %s is gone from its remote, merged perhaps; unibox env branch --default goes back to the default one", branch, dir)
+	}
+	if err := clean(ctx, dir); err != nil {
+		return err
+	}
+	_, err := gitOutput(ctx, dir, "reset", "--quiet", "--hard", "@{upstream}")
+	return err
+}
+
+// clean refuses a clone with changes not committed, or commits on its
+// branch its remote never had: the commits of a branch rewritten there
+// were its remote's before, as the remote branch's reflog keeps.
+func clean(ctx context.Context, dir string) error {
+	status, err := gitOutput(ctx, dir, "status", "--porcelain", "--untracked-files=no")
+	if err != nil {
+		return err
+	}
+	if status != "" {
+		return fmt.Errorf("%s has changes not committed; commit or stash them there first", dir)
+	}
+	upstream, err := gitOutput(ctx, dir, "rev-parse", "--symbolic-full-name", "@{upstream}")
+	if err != nil {
+		return nil
+	}
+	// The reflog lists what each fetch set; the value before its oldest
+	// entry, the clone's own, is that entry's @{n}.
+	list, _ := gitOutput(ctx, dir, "reflog", "show", "--format=%H", upstream)
+	had := strings.Fields(list)
+	if first, err := gitOutput(ctx, dir, "rev-parse", "--verify", "--quiet", fmt.Sprintf("%s@{%d}", upstream, len(had))); err == nil {
+		had = append(had, first)
+	}
+	args := append([]string{"rev-list", "--count", "HEAD", "--not", upstream}, had...)
+	if ahead, err := gitOutput(ctx, dir, args...); err == nil && ahead != "0" {
+		return fmt.Errorf("%s has %s commit(s) its remote never had; push or drop them there first", dir, ahead)
+	}
+	return nil
 }
