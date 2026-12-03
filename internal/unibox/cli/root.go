@@ -517,7 +517,7 @@ func (o *options) allTasks(cmd *cobra.Command, sandbox string) ([]api.Task, []ap
 // list; resuming takes the terminal and ends it.
 func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 	ctx := cmd.Context()
-	last := ""
+	last, removeErr := "", ""
 	for {
 		_, _, rows, err := o.allTasks(cmd, sandbox)
 		if err != nil {
@@ -529,7 +529,13 @@ func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 		}
 		lipgloss.HasDarkBackground()
 		start := startRow(rows, last, o.defaultSandbox())
-		out, err := tea.NewProgram(tasksModel{rows: rows, cursor: start, context: o.contextCorner()}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(ctx)).Run()
+		model := tasksModel{rows: rows, cursor: start, context: o.contextCorner()}
+		// A removal that failed says why on the list, and offers to force it.
+		if removeErr != "" && start < len(rows) && rows[start].ID == last {
+			model.mode, model.removeErr = tasksRemoveFailed, removeErr
+		}
+		removeErr = ""
+		out, err := tea.NewProgram(model, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(ctx)).Run()
 		if err != nil {
 			return err
 		}
@@ -576,9 +582,9 @@ func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 			if _, err := o.manager.AliasTask(t.ID, alias); err != nil {
 				fmt.Fprintln(o.log, err)
 			}
-		case "remove":
-			if err := o.manager.Remove(ctx, t.Sandbox, t.ID, false); err != nil {
-				fmt.Fprintln(o.log, err)
+		case "remove", "force-remove":
+			if err := o.manager.Remove(ctx, t.Sandbox, t.ID, chosen.kind == "force-remove"); err != nil {
+				removeErr = err.Error()
 			} else {
 				fmt.Fprintf(o.log, "removed task %s\n", t.Name())
 			}

@@ -161,3 +161,44 @@ func TestTaskListStartsInTheContextsSandbox(t *testing.T) {
 		}
 	}
 }
+
+func TestAFailedRemovalSaysWhyAndIsForcedByTypingForce(t *testing.T) {
+	t.Parallel()
+	rows := []taskRow{{Task: api.Task{ID: "t1", Sandbox: "dev", State: "ready"}}}
+	failed := func() tasksModel {
+		return tasksModel{rows: rows, mode: tasksRemoveFailed, removeErr: "task t1 may contain unpushed work"}
+	}
+	press := func(m tasksModel, msgs ...tea.KeyMsg) tasksModel {
+		t.Helper()
+		for _, msg := range msgs {
+			next, _ := m.Update(msg)
+			m = next.(tasksModel)
+		}
+		return m
+	}
+	runes := func(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+	enter, esc := tea.KeyMsg{Type: tea.KeyEnter}, tea.KeyMsg{Type: tea.KeyEsc}
+	if v := failed().View(); !strings.Contains(v, "was not removed: task t1 may contain unpushed work") || !strings.Contains(v, "f force") {
+		t.Fatalf("%q", v)
+	}
+	// Acknowledged, the list is back as it was.
+	for _, ack := range []tea.KeyMsg{enter, esc} {
+		if m := press(failed(), ack); m.mode != tasksList || m.chosen != nil || m.removeErr != "" {
+			t.Fatalf("%+v", m)
+		}
+	}
+	m := press(failed(), runes("f"))
+	if !strings.Contains(m.View(), "Write 'force' to delete it") {
+		t.Fatalf("%q", m.View())
+	}
+	// Anything but the word removes nothing.
+	if m := press(m, runes("forc"), enter); m.chosen != nil || m.mode != tasksForce || m.typed != "" {
+		t.Fatalf("%+v", m)
+	}
+	if m := press(m, runes("forcx"), tea.KeyMsg{Type: tea.KeyBackspace}, runes("e"), enter); m.chosen == nil || m.chosen.kind != "force-remove" || m.chosen.task.ID != "t1" {
+		t.Fatalf("%+v", m.chosen)
+	}
+	if m := press(m, esc); m.mode != tasksList || m.chosen != nil {
+		t.Fatalf("%+v", m)
+	}
+}

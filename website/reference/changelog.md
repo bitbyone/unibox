@@ -44,6 +44,10 @@ Ready for sbx 0.55.
 
 ### Improvements
 
+- **Force a removal from the task list.** A task the list could not
+  remove, as it holds work the forge lacks, says why there, in red; `f`
+  removes it anyway once you type `force`.
+
 - **Tasks start quicker, and together.** A task's start takes about half
   the time it did, and tasks started at once - a plan's - are prepared
   side by side, the sandbox checked once for them all.

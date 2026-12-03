@@ -335,7 +335,9 @@ List keys: `enter` resume, `t` new task (`task new` in the sandbox of the
 one under the cursor), `a` attach another agent (`←` `→` or `h` `l`),
 `r` add repositories of the env's index (picked as in `task new`, seen at
 once by a running agent), `u` remove a repository, `s` shell, `n` rename,
-`d` remove.
+`d` remove. A removal refused, as the task holds work the forge lacks, says
+why in red: `enter` or `esc` goes back to the list, `f` removes it with
+its work once you type `force`.
 
 ## Sandboxes
 

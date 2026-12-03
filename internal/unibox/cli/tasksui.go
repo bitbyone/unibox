@@ -21,7 +21,7 @@ type taskRow struct {
 // taskAction is what a person chose to do with a task; the list ends for
 // it, as resuming a task takes the terminal.
 type taskAction struct {
-	kind  string // resume, shell, repos, new, rename, remove
+	kind  string // resume, shell, repos, new, rename, remove, force-remove
 	task  api.Task
 	agent string
 }
@@ -30,7 +30,14 @@ const (
 	tasksList = iota
 	tasksAgent
 	tasksRemove
+	// tasksRemoveFailed says why a removal failed, and offers to force it;
+	// tasksForce asks for the word that forces it.
+	tasksRemoveFailed
+	tasksForce
 )
+
+// forceWord is what the person types to remove a task with its work.
+const forceWord = "force"
 
 // tasksModel is unibox task and unibox resume at a terminal: the tasks,
 // one to a line, each acted on by a key.
@@ -46,6 +53,9 @@ type tasksModel struct {
 	width, height int
 	// context stands in the title's corner: where commands work.
 	context string
+	// removeErr is why the last removal of the task under the cursor
+	// failed, and typed what is typed to force it.
+	removeErr, typed string
 }
 
 func (m tasksModel) Init() tea.Cmd { return nil }
@@ -88,6 +98,29 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return choose("remove", "")
 		}
 		m.mode = tasksList
+	case tasksRemoveFailed:
+		switch key.String() {
+		case "f":
+			m.mode, m.typed = tasksForce, ""
+		case "enter", "esc", "q":
+			m.mode, m.removeErr = tasksList, ""
+		}
+	case tasksForce:
+		switch key.Type {
+		case tea.KeyEnter:
+			if m.typed == forceWord {
+				return choose("force-remove", "")
+			}
+			m.typed = ""
+		case tea.KeyEsc:
+			m.mode, m.removeErr = tasksList, ""
+		case tea.KeyBackspace:
+			if m.typed != "" {
+				m.typed = m.typed[:len(m.typed)-1]
+			}
+		case tea.KeyRunes, tea.KeySpace:
+			m.typed += string(key.Runes)
+		}
 	default:
 		switch key.String() {
 		case "q", "esc":
@@ -165,6 +198,13 @@ func (m tasksModel) View() string {
 		foot = append([]string{fmt.Sprintf("Resume %s with %s", cmp.Or(row.Alias, row.ID), strings.Join(agents, ""))}, helpLines(m.width, "←/→ h/l", "agent", "enter", "resume", "esc", "back")...)
 	case tasksRemove:
 		foot = []string{fmt.Sprintf("Remove task %s from sandbox %s? [y/N]", cmp.Or(row.Alias, row.ID), row.Sandbox)}
+	case tasksRemoveFailed:
+		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" was not removed: "+m.removeErr), m.width),
+			helpLines(m.width, "enter/esc", "ok", "f", "force: remove it with its work")...)
+	case tasksForce:
+		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" was not removed: "+m.removeErr), m.width),
+			fmt.Sprintf("Write '%s' to delete it, with its work: %s█", forceWord, m.typed))
+		foot = append(foot, helpLines(m.width, "enter", "delete", "esc", "back")...)
 	default:
 		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "d", "remove", "q", "quit")
 	}
@@ -341,4 +381,13 @@ func drawTable(cols [][]string, cursor int) string {
 		b.WriteString(line + "\n")
 	}
 	return b.String()
+}
+
+// wrapped is text cut into lines the terminal's width, or one line where
+// the width is not known.
+func wrapped(text string, width int) []string {
+	if width <= 0 {
+		return []string{text}
+	}
+	return strings.Split(ansi.Wrap(text, width-1, " "), "\n")
 }
