@@ -39,8 +39,16 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		if effort != "" && !slices.Contains(unibox.Efforts, effort) {
 			return fmt.Errorf("--effort is one of %s", strings.Join(unibox.Efforts, ", "))
 		}
+		if !chat && len(args) == 0 && o.canAsk() {
+			// Alone, it is the form, which says all a plan is asked with.
+			choice, err := o.doForm(cmd.Context())
+			if err != nil || choice == nil {
+				return err
+			}
+			return o.doHeadless(cmd, choice.request, choice.agent, choice.how, choice.sandbox)
+		}
 		if !chat {
-			return o.doHeadless(cmd, strings.Join(args, " "), agent, unibox.DoAgent{Model: model, Effort: effort})
+			return o.doHeadless(cmd, strings.Join(args, " "), agent, unibox.DoAgent{Model: model, Effort: effort}, "")
 		}
 		req := unibox.Request{Bare: true, Remove: true, New: true, Prompt: strings.Join(args, " ")}
 		o.defaultTarget(&req)
@@ -291,7 +299,7 @@ func branchSuffix(branch string) string {
 // doHeadless is unibox do without the chat: the sandbox's agent is asked
 // once for a plan, a spinner saying what it does, and the plan is put to
 // the person here, who starts it, has it changed in a word, or leaves it.
-func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked unibox.DoAgent) error {
+func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked unibox.DoAgent, sandbox string) error {
 	ctx := cmd.Context()
 	// Said before the agent is asked: a plan nothing can open is wasted.
 	if unibox.FindLauncher() == nil {
@@ -308,7 +316,9 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 	}
 	var target unibox.Request
 	o.defaultTarget(&target)
-	sandbox := target.Sandbox
+	if sandbox == "" {
+		sandbox = target.Sandbox
+	}
 	if sandbox == "" && target.Env != "" {
 		if env, err := o.manager.Config.LoadEnv(target.Env); err == nil {
 			sandbox = env.SandboxName()

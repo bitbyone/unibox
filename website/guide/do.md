@@ -9,6 +9,23 @@ unibox do "add refunds to payments and ledger, and a dashboard for them in admin
 unibox do --model haiku "..."     # a light model plans quickly
 ```
 
+## The form
+
+`unibox do` alone, at a terminal, is a form: the sandbox, its agent, the
+model and the reasoning effort - yours or the team's to begin with - and
+a box for what you need, which takes lines and pastes.
+
+It is modal. In normal mode `j` and `k` move between the fields, `h`,
+`l` and `enter` change one; `i` or `enter` on the box writes in it, and
+`esc` is normal mode again. `ctrl+s`, or `enter` on *Plan it*, plans; `q`
+leaves.
+
+The models offered are the agent's own: copilot's as `copilot help
+config` lists them, opencode's by `opencode models`, claude's aliases.
+unibox keeps the list five days, asks the agent again after, and `r` on
+the model asks it now; `e` takes an id typed in, for an agent unibox
+cannot ask, as codex.
+
 ## What happens
 
 ```term

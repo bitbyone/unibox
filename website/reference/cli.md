@@ -245,7 +245,8 @@ as it asks, laid out and named. `--agent` is the agent that plans
 (default: your `do_model` for the env, else for every env, else the
 team's), `--effort` its reasoning effort (default: the team's);
 `--chat` plans in a conversation instead, approved in a dialog over it.
-`-y` starts the plan unasked. [Planning Work: do](/guide/do)
+`-y` starts the plan unasked. Alone at a terminal, it is a form of all
+these and what you need. [Planning Work: do](/guide/do#the-form)
 
 ### `unibox plan`
 

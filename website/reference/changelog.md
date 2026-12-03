@@ -11,6 +11,11 @@ Ready for sbx 0.55.
 
 ### New
 
+- **unibox do alone is a form.** Choose the sandbox, its agent, the model
+  - from the models the agent itself offers, kept five days - and the
+  reasoning effort, and write what you need in a box that takes lines
+  and pastes. [The form](/guide/do#the-form)
+
 - **Say what you need, and get it planned as tasks.** `unibox do "..."`
   has your sandbox's agent plan the work at once, headless, as tasks with
   their env, repositories, branch and first message, and shows you the
