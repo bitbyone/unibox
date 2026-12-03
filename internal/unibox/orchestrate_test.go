@@ -95,7 +95,7 @@ type fakeLauncher struct {
 }
 
 func (f *fakeLauncher) Name() string { return "fake" }
-func (f *fakeLauncher) Open(_ context.Context, layout string, terminals []Terminal) []error {
+func (f *fakeLauncher) Open(_ context.Context, layout, _ string, terminals []Terminal) []error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.layouts = append(f.layouts, layout)
@@ -228,16 +228,28 @@ func TestASessionIsToldMoreAndStartsOnAPrompt(t *testing.T) {
 func TestRexSplitsAPlansTerminalsAlike(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
-	mustWriteExecutable(t, filepath.Join(dir, "rex"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+Quote(log)+"\n"))
+	mustWriteExecutable(t, filepath.Join(dir, "rex"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+Quote(log)+"\n[ \"$1\" = run ] && echo '{\"window_id\":\"window:w\",\"block_ids\":[\"block:b\"]}'\n"))
 	r := rexLauncher{rex: filepath.Join(dir, "rex")}
 	terminals := []Terminal{{"a", []string{"u", "run", "a"}}, {"b", []string{"u", "run", "b"}}, {"c", []string{"u", "run", "c"}}}
-	if errs := r.Open(context.Background(), "columns", terminals); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
+	if errs := r.Open(context.Background(), "columns", "refunds", terminals); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
 		t.Fatal(errs)
 	}
 	got, _ := os.ReadFile(log)
-	want := "run --focus=false --shell=none --label a -- u run a\n" +
-		"run --focus=false --shell=none --label b -b a --split=right --ratio 66 -- u run b\n" +
-		"run --focus=false --shell=none --label c -b b --split=right --ratio 50 -- u run c\n"
+	want := "run --focus=false --shell=none --json --label a -- u run a\n" +
+		"window rename window:w refunds\n" +
+		"run --focus=false --shell=none --json --label b -b a --split=right --ratio 66 -- u run b\n" +
+		"run --focus=false --shell=none --json --label c -b b --split=right --ratio 50 -- u run c\n"
+	if string(got) != want {
+		t.Fatalf("%s", got)
+	}
+	// A window of its own is named by its task.
+	_ = os.Remove(log)
+	r.Open(context.Background(), "", "refunds", terminals[:2])
+	got, _ = os.ReadFile(log)
+	want = "run --focus=false --shell=none --json --label a -- u run a\n" +
+		"window rename window:w a\n" +
+		"run --focus=false --shell=none --json --label b -- u run b\n" +
+		"window rename window:w b\n"
 	if string(got) != want {
 		t.Fatalf("%s", got)
 	}

@@ -60,6 +60,9 @@ type Plan struct {
 	// (windows, unsaid), or one new window of them side by side (columns)
 	// or one above another (rows).
 	Layout string `json:"layout,omitempty"`
+	// Title names the window of columns or rows; a window of its own is
+	// named by its task.
+	Title string `json:"title,omitempty"`
 	// Status is pending until the person decides, then approved or
 	// rejected; Results say of each task whether it was started.
 	Status  string   `json:"status"`
@@ -162,6 +165,9 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	if len(p.Tasks) > maxPlannedTasks {
 		return fmt.Errorf("the plan has %d tasks; at most %d are put to the person at once", len(p.Tasks), maxPlannedTasks)
 	}
+	if len(p.Title) > 40 || strings.ContainsAny(p.Title, "\n\t") {
+		return fmt.Errorf("the title %q names a window: a line of at most 40", p.Title)
+	}
 	switch p.Layout {
 	case "", "windows":
 	case "columns", "rows":
@@ -263,9 +269,10 @@ func (t PlannedTask) RunArgs() []string {
 // a plan says, and a dialog over the asking session to approve a plan in.
 type Launcher interface {
 	Name() string
-	// Open starts each command in a terminal named by its title, and says
-	// of each whether it could.
-	Open(ctx context.Context, layout string, terminals []Terminal) []error
+	// Open starts each command in a terminal named by its title, in
+	// windows laid out as layout says, one of several named window, and
+	// says of each whether it could.
+	Open(ctx context.Context, layout, window string, terminals []Terminal) []error
 	// Dialog starts a command over the asking session, to ask there.
 	Dialog(ctx context.Context, command []string) error
 }
@@ -443,7 +450,7 @@ func (br *Broker) controlMux() *http.ServeMux {
 		for _, t := range p.Tasks {
 			terminals = append(terminals, Terminal{t.Name, append([]string{br.Unibox}, t.RunArgs()...)})
 		}
-		errs := br.Launcher.Open(context.WithoutCancel(r.Context()), p.Layout, terminals)
+		errs := br.Launcher.Open(context.WithoutCancel(r.Context()), p.Layout, cmp.Or(p.Title, p.Tasks[0].Name), terminals)
 		results := []string{}
 		for i, t := range p.Tasks {
 			if i < len(errs) && errs[i] != nil {
@@ -538,6 +545,7 @@ A plan:
     {
       "summary": "what the person asked, in a line",
       "layout": "columns",
+      "title": "refunds",
       "tasks": [
         {
           "name": "refunds-api",
@@ -556,7 +564,9 @@ A plan:
   forge instead of mounting the person's checkout) and agent.
 - layout: how the tasks open - windows, a window each (left out), or
   one window of them side by side (columns) or one above another (rows),
-  at most six; as the person asks.
+  at most six; as the person asks. title: that window's name, a word or
+  two of the work; a window of its own is named by its task.
+- Name tasks and the title as the person says, else by the work, short.
 - Each task's agent knows nothing but its prompt and its repositories:
   write the prompt for it to work alone.
 - Choose from the catalog only; ask the person when what they need is

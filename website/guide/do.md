@@ -24,7 +24,9 @@ unibox do --model haiku "..."     # a light model plans quickly
    `unibox run --task <name> -e <env> --repo ... --branch ... --prompt "..."`
    would, behind the window you are in: a window each, or as you ask -
    "open them side by side" - one window of them in columns or rows, at
-   most six, sharing it alike. Each terminal is labelled with its task.
+   most six, sharing it alike. Each terminal is labelled with its task,
+   and a window named by its task, or the plan's title for columns or
+   rows - as you name them, or by the work.
 
 The orchestrator's task goes when its session ends; the tasks it planned
 stay, as any task does.

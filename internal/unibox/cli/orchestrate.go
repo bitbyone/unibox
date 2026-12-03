@@ -188,9 +188,9 @@ func planText(p unibox.Plan) string {
 	}
 	switch p.Layout {
 	case "columns":
-		fmt.Fprintln(&b, "\nopened side by side in one window")
+		fmt.Fprintf(&b, "\nopened side by side in window %s\n", cmp.Or(p.Title, p.Tasks[0].Name))
 	case "rows":
-		fmt.Fprintln(&b, "\nopened one above another in one window")
+		fmt.Fprintf(&b, "\nopened one above another in window %s\n", cmp.Or(p.Title, p.Tasks[0].Name))
 	default:
 		fmt.Fprintln(&b, "\nopened each in a window of its own")
 	}
