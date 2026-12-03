@@ -461,9 +461,10 @@ func (r *SBX) SecretRemoveSandbox(ctx context.Context, service, sandbox string) 
 
 // keychainOwner says what to do when macOS's keychain refuses sbx a change
 // of a token it stored (-25244, errSecInvalidOwnerEdit). Seen with sbx
-// 0.54: tokens an older sbx stored could be read but neither replaced nor
-// removed, and only the person can remove them, in Keychain Access. scope
-// is the sandbox, or "" for a global token.
+// 0.54.0: tokens an older sbx stored could be read but neither replaced
+// nor removed; sbx 0.54.1 removes them itself, and before it only the
+// person can, in Keychain Access. scope is the sandbox, or "" for a
+// global token.
 func keychainOwner(err error, scope, service string) error {
 	if err == nil || !strings.Contains(err.Error(), "-25244") {
 		return err
@@ -471,7 +472,7 @@ func keychainOwner(err error, scope, service string) error {
 	if scope == "" {
 		scope = "_"
 	}
-	return fmt.Errorf("%w\nthe keychain lets only the sbx that stored this token change it: remove %q in Keychain Access, then try again", err, "docker/sandbox/credentials/"+scope+"/"+service)
+	return fmt.Errorf("%w\nthe keychain lets only the sbx that stored this token change it: upgrade sbx to 0.54.1 or newer, or remove %q in Keychain Access, then try again", err, "docker/sandbox/credentials/"+scope+"/"+service)
 }
 
 // SecretRemove has sbx forget a service's global token, or with a
@@ -556,9 +557,20 @@ func (r *SBX) PublishedPorts(ctx context.Context, sandbox string) ([]api.Publish
 	if err != nil {
 		return nil, err
 	}
-	var ports []api.PublishedPort
-	if err = json.Unmarshal(b, &ports); err != nil {
+	var listed []struct {
+		api.PublishedPort
+		// Inactive is a mapping sbx keeps for a sandbox's next start,
+		// published on no host port now (sbx 0.55).
+		Inactive bool `json:"inactive"`
+	}
+	if err = json.Unmarshal(b, &listed); err != nil {
 		return nil, fmt.Errorf("sbx listed the ports in a form unibox does not know; upgrade unibox: %w", err)
+	}
+	var ports []api.PublishedPort
+	for _, p := range listed {
+		if !p.Inactive {
+			ports = append(ports, p.PublishedPort)
+		}
 	}
 	return ports, nil
 }
@@ -597,6 +609,11 @@ func (r *SBX) Mount(ctx context.Context, sandbox, host, target string) error {
 			return fmt.Errorf("sbx did not start sandbox %s to mount %s into it: %w", sandbox, host, err)
 		}
 		err = mount()
+	}
+	if err != nil && strings.Contains(err.Error(), "allowSensitiveState") {
+		// sbx 0.55 mounts nothing that holds its own settings, state or
+		// credentials, the home directory among them.
+		return fmt.Errorf("sbx will not mount %s, which holds sbx's own files or credentials; work in a repository of its own instead: %w", host, err)
 	}
 	if err != nil {
 		return fmt.Errorf("sbx did not mount %s at %s: %w", host, target, err)
@@ -653,6 +670,9 @@ func (r *SBX) Unmount(ctx context.Context, sandbox, host, target string) error {
 // RuntimeCheck is one of a runtime's own checks of itself: whether it is
 // signed in, whether its daemon answers.
 type RuntimeCheck struct {
+	// ID names the check for a program, Name for a person: sbx may reword
+	// a name (sbx 0.54), never an id.
+	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Status  string `json:"status"` // pass, warn, fail or skip
 	Message string `json:"message"`
@@ -672,7 +692,7 @@ func (r *SBX) SignedIn(ctx context.Context) (bool, error) {
 	}
 	// sbx knows who is signed in only through its daemon, which a fresh
 	// install or a restarted machine has not started yet.
-	if slices.ContainsFunc(checks, func(c RuntimeCheck) bool { return c.Name == "Daemon" && c.Status == "fail" }) {
+	if slices.ContainsFunc(checks, func(c RuntimeCheck) bool { return c.ID == "daemon" && c.Status == "fail" }) {
 		if err := runQuiet(hostCommand(ctx, "sbx", "daemon", "start", "--detach")); err != nil {
 			return false, fmt.Errorf("sbx's daemon did not start, so whether sbx is signed in is unknown; unibox doctor says what sbx lacks: %w", err)
 		}
@@ -681,7 +701,7 @@ func (r *SBX) SignedIn(ctx context.Context) (bool, error) {
 		}
 	}
 	for _, c := range checks {
-		if c.Name == "Authentication" {
+		if c.ID == "authentication" {
 			return c.Status == "pass", nil
 		}
 	}
@@ -702,7 +722,7 @@ func (r *SBX) NetworkPolicyChosen(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	for _, c := range checks {
-		if c.Name == "Global network policy" {
+		if c.ID == "global-network-policy" {
 			return c.Status != "fail" || !strings.Contains(c.Message, "not initialized"), nil
 		}
 	}
@@ -752,6 +772,10 @@ func (r *SBX) Diagnose(ctx context.Context) ([]RuntimeCheck, error) {
 	}
 	checks := []RuntimeCheck{}
 	for _, c := range report.Checks {
+		if c.ID == "" {
+			// sbx before 0.54 gave names alone, of which its ids are made.
+			c.ID = strings.ReplaceAll(strings.ToLower(c.Name), " ", "-")
+		}
 		if d := strings.TrimSpace(c.Detail); strings.HasPrefix(d, "https://") && !strings.ContainsAny(d, " \n") {
 			c.Link = d
 		}

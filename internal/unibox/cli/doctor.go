@@ -74,14 +74,14 @@ func (o *options) doctorCommand() *cobra.Command {
 				if c.Link != "" {
 					hint = strings.TrimSpace(strings.Replace(hint, " from the link above", "", 1)) + ": " + c.Link
 				}
-				if c.Name == "Global network policy" && c.Status == "fail" {
+				if c.ID == "global-network-policy" && c.Status == "fail" {
 					hint = "unibox network init chooses it"
 				}
-				if c.Name == "SSH client config" && c.Status != "pass" {
+				if c.ID == "ssh-client-config" && c.Status != "pass" {
 					hint = "unibox config set ssh_sandbox true sets it up"
 				}
 				add("sbx", c.Name, c.Status, c.Message, hint)
-				if c.Name == "Global network policy" && c.Status == "fail" {
+				if c.ID == "global-network-policy" && c.Status == "fail" {
 					fix("network", "init")
 				}
 			}

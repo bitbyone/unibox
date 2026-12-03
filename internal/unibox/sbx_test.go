@@ -155,6 +155,20 @@ esac
 	}
 }
 
+func TestAMountSbxKeepsFromItsOwnFilesSaysToWorkElsewhere(t *testing.T) {
+	bin := t.TempDir()
+	// What sbx 0.55 says of a directory holding its own state.
+	mustWriteExecutable(t, filepath.Join(bin, "sbx"), []byte(`#!/bin/sh
+echo 'Error: mount: mount policy denied: mount "/home/me" overlaps Sandboxes configuration, data, state or credentials; choose a narrower host source or explicitly enable mounts.allowSensitiveState' >&2
+exit 1
+`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	err := (&SBX{}).Mount(context.Background(), "dev", "/home/me", "/work/t/me")
+	if err == nil || !strings.Contains(err.Error(), "work in a repository of its own") {
+		t.Fatal(err)
+	}
+}
+
 func TestEditorSSHIsReadAsAFlagOrABool(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -368,6 +382,40 @@ case "$*" in *--json*) echo '[]' ;; esac
 		if got, _ := os.ReadFile(log); string(got) != want {
 			t.Errorf("sbx %q: %s, want %s", version, got, want)
 		}
+	}
+}
+
+func TestAPortSbxKeepsForTheNextStartIsNotPublished(t *testing.T) {
+	bin := t.TempDir()
+	// sbx 0.55 lists a stopped sandbox's mappings as inactive, with no host
+	// port, which unibox would otherwise take as published and leave be.
+	mustWriteExecutable(t, filepath.Join(bin, "sbx"), []byte(`#!/bin/sh
+case "$1" in
+--version|version) echo 'sbx version v0.55.0 abc'; exit 0 ;;
+esac
+echo '[{"host_ip":"127.0.0.1","host_port":49152,"sandbox_port":3000,"protocol":"tcp4"},{"host_ip":"127.0.0.1","sandbox_port":5173,"protocol":"tcp4","inactive":true}]'
+`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ports, err := (&SBX{}).PublishedPorts(context.Background(), "dev")
+	want := []api.PublishedPort{{HostIP: "127.0.0.1", HostPort: 49152, SandboxPort: 3000, Protocol: "tcp4"}}
+	if err != nil || !slices.Equal(ports, want) {
+		t.Fatalf("%+v %v", ports, err)
+	}
+}
+
+func TestDiagnoseChecksAreKnownByIdThoughSbxRewordsThem(t *testing.T) {
+	bin := t.TempDir()
+	mustWriteExecutable(t, filepath.Join(bin, "sbx"), []byte(`#!/bin/sh
+echo '{"checks":[{"id":"daemon","name":"Sandboxes daemon","status":"pass"},{"id":"authentication","name":"Docker sign-in","status":"fail"},{"id":"global-network-policy","name":"Network policy","status":"fail","message":"not initialized"}]}'
+exit 1
+`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r := &SBX{}
+	if signedIn, err := r.SignedIn(context.Background()); err != nil || signedIn {
+		t.Errorf("signed in: %v %v", signedIn, err)
+	}
+	if chosen, err := r.NetworkPolicyChosen(context.Background()); err != nil || chosen {
+		t.Errorf("policy chosen: %v %v", chosen, err)
 	}
 }
 

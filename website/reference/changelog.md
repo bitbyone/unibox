@@ -7,13 +7,26 @@ unibox` or `scoop update unibox` takes the latest.
 
 ## Unreleased
 
+Ready for sbx 0.55.
+
+### Improvements
+
+- Works with sbx 0.55; an older sbx still works as before. If your
+  team's kits pass a token in a header of their own, over plain HTTP, or
+  as a custom secret shorter than eight characters, sbx 0.55 no longer
+  hands it over: see [sbx's release notes](https://docs.docker.com/ai/sandboxes/release-notes/).
+- A directory sbx 0.55 refuses to mount, as it holds sbx's own files or
+  credentials (your home directory, say), is told as such: work in a
+  repository of its own.
+
 ### Fixes
 
 - **A token that could not be replaced says so.** On macOS, a token an
   older sbx stored for a sandbox could not be replaced by a newer one,
   and the sandbox went on using the old token while unibox said the new
-  one was set. unibox now stops with the keychain item to remove in
-  Keychain Access; remove it and start the sandbox again.
+  one was set. unibox now stops and says to upgrade sbx to 0.54.1 or
+  newer, which replaces it, or to remove the keychain item in Keychain
+  Access; then start the sandbox again.
 
 ## 0.11 <Badge type="tip" text="2026-11-16" />
 
