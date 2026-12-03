@@ -40,7 +40,7 @@ repos:
 | `ref` | the branch a task works on; unset, the forge's default branch |
 | `default` | `always`: every new task takes it, also `unibox run`; `on`: picked to begin with in `task new`, and by `run --defaults`; `off` (the default): only when named or picked |
 | `context` | `true`: the task reads it - it stays on its `ref`, gets no task branch and is never pushed to. Unset, true for `always` and false otherwise |
-| `description` | shown in the lists |
+| `description` | shown in the lists, and told to `unibox do`'s agent, which finds a repository by it: say what you call it, as "the ng frontend" |
 | `instructions` | what the agent is told of it; see [Agent instructions](./instructions) |
 
 sbx does not read these files, so a teammate without unibox is not
@@ -56,6 +56,7 @@ unibox repo add notes https://github.com/jdoe/notes.git --default on --every-env
 unibox repo add api ~/code/api                 # a directory of yours: mounted
 unibox repo default spec off                   # your default over the team's
 unibox repo default spec -                     # the team's again
+unibox repo describe fe-my2n "the ng frontend" # what you call it, for unibox do
 unibox repo rm notes
 ```
 

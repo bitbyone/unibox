@@ -343,6 +343,32 @@ func (m *Manager) SetRepoDefault(s Scope, name, def string) error {
 	})
 }
 
+// SetRepoDescription says what a repository of the env is, for the person,
+// in the scope s says - shown where it is picked, and told to the agent
+// that plans - over the team's; "" takes the person's back.
+func (m *Manager) SetRepoDescription(s Scope, name, description string) error {
+	if s.Env == "" {
+		return fmt.Errorf("say the env whose repository %s to describe", name)
+	}
+	env, err := m.Config.LoadEnv(s.Env)
+	if err != nil {
+		return err
+	}
+	if _, ok := env.Repos[name]; !ok {
+		return fmt.Errorf("env %s has no repository %s; unibox repo ls lists them", s.Env, name)
+	}
+	return m.updateRepos(s, func(_ Config, _ string, repos map[string]IndexedRepo) error {
+		mine := repos[name]
+		mine.Description = strings.TrimSpace(description)
+		if mine == (IndexedRepo{}) {
+			delete(repos, name)
+		} else {
+			repos[name] = mine
+		}
+		return nil
+	})
+}
+
 func without[V any](m map[string]V, name string) map[string]V {
 	m = maps.Clone(m)
 	delete(m, name)

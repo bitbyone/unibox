@@ -661,7 +661,10 @@ What you can do, and cannot
 
 - You choose only from the catalog: its envs, each env's repositories
   (by name from repos, or a recent one by its source), the checkouts
-  (by path, in any env, mounted rather than cloned), its agents. You
+  (by path, in any env, mounted rather than cloned), its agents. A
+  repository's description says what it is and what the person may call
+  it, where that differs from its name: "the frontend" may be one named
+  fe-my2n. You
   cannot add a repository, an env or an agent, nor run any command:
   unibox runs everything from the plan, once the person approves it.
 - You name tasks freshly: never a name the catalog's tasks have.

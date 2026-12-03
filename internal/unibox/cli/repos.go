@@ -171,7 +171,34 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		return o.success(fmt.Sprintf("repository %s of env %s is %s, %s", args[0], name, r.Default, cmp.Or(repoFrom(r.DefaultFrom), "as nothing says otherwise")))
 	}}
 	def.Flags().BoolVar(&defEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
-	c.AddCommand(ls, addCmd, rm, def, o.repoRecentCommand(&envFlag))
+	var describeEnvRepo bool
+	describe := &cobra.Command{Use: "describe name text|-", Args: cobra.ExactArgs(2), Short: "Say in short what a repository is, over the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
+that differs from its name - "the ng frontend" of fe-my2n. It is shown
+where the repository is picked, and unibox do's agent is told it, so it
+finds the repository by what you call it. A team's repository is
+described for you alone; - takes your description back.`, RunE: func(cmd *cobra.Command, args []string) error {
+		name, err := o.envName(envFlag)
+		if err != nil {
+			return err
+		}
+		text := args[1]
+		if text == "-" {
+			text = ""
+		}
+		if err := o.manager.SetRepoDescription(unibox.Scope{Env: name, EnvRepo: describeEnvRepo}, args[0], text); err != nil {
+			return err
+		}
+		env, err := o.manager.Config.LoadEnv(name)
+		if err != nil {
+			return err
+		}
+		if d := env.Repos[args[0]].Description; d != "" {
+			return o.success(fmt.Sprintf("repository %s of env %s is %s", args[0], name, d))
+		}
+		return o.success(fmt.Sprintf("repository %s of env %s has no description", args[0], name))
+	}}
+	describe.Flags().BoolVar(&describeEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
+	c.AddCommand(ls, addCmd, rm, def, describe, o.repoRecentCommand(&envFlag))
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		if o.json || !o.interactive {
 			return o.runStep(cmd, append([]string{"repo", "ls"}, envArgs(envFlag)...)...)
@@ -319,6 +346,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: " ", name: "default", help: "off/on/always"},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
+			{key: "e", name: "describe", help: "describe"},
 		}}
 		for _, name := range sorted(env.Repos) {
 			r := env.Repos[name]
@@ -363,6 +391,19 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 				args = append(args, "--env-repo")
 			}
 			return o.quietStep(cmd, args...)
+		case "describe":
+			env, err := o.manager.Config.LoadEnv(envName)
+			if err != nil {
+				return "", err
+			}
+			text, err := o.askText("What is "+name, "In short, with what you call it - unibox do's agent finds it by this; - takes yours back", env.Repos[name].Description, nil)
+			if err != nil {
+				return "", err
+			}
+			if text = strings.TrimSpace(text); text == "" {
+				return "", nil
+			}
+			return o.quietStep(cmd, "repo", "describe", name, text, "-e", envName)
 		case "add":
 			name, err := o.askText("Repository name", "How a task names it, and its directory there", "", unibox.ValidName)
 			if err != nil {

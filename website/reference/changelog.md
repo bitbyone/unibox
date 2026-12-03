@@ -50,6 +50,10 @@ Ready for sbx 0.55.
 
 ### Improvements
 
+- **Describe a repository in a word.** `unibox repo describe fe-my2n "the
+  ng frontend"`, or `e` in `unibox repo`, says what a repository is and
+  what you call it, over the team's description; `unibox do` finds it by
+  that. [Yours](/guide/repos#yours)
 - **Force a removal from the task list.** A task the list could not
   remove, as it holds work the forge lacks, says why there, in red; `f`
   removes it anyway once you type `force`.

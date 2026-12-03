@@ -252,6 +252,9 @@ about it. Keep command output short: pipe through `head`, `tail` or
   picked is a task of no repository (`Request.Bare`), named as typed or
   made up (`FreshTaskName`); a session starts in a task's one repository
   only when it is worked in (`sessionDir`).
+  A repository's `description` (the team's, or the person's by `repo
+  describe`, `e` in the list) is shown where it is picked and told to
+  `unibox do`'s agent in the catalog, which finds a repository by it.
   `instructions:` of the env and each repository become the task's
   `/work/<task>/AGENTS.md` (`CLAUDE.md` a link) before each session.
   `task add-repo` mounts or clones as the task's first repositories were,

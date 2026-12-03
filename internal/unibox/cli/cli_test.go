@@ -515,3 +515,27 @@ func TestAPlanShowsTheCommandsItRuns(t *testing.T) {
 		t.Fatal("shown is not what runs")
 	}
 }
+
+func TestRepoDescribeSaysWhatARepositoryIsForThePerson(t *testing.T) {
+	paths := cliFixture(t)
+	if _, _, err := run(t, paths, "", "repo", "add", "fe-my2n", "https://gitlab.example.com/ng/fe-my2n.git"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, paths, "", "repo", "describe", "fe-my2n", "the ng frontend"); err != nil || !strings.Contains(out, "the ng frontend") {
+		t.Fatalf("%v %s", err, out)
+	}
+	cfg, _ := paths.LoadConfig()
+	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.Description != "the ng frontend" || r.URL == "" {
+		t.Fatalf("%+v", r)
+	}
+	if _, _, err := run(t, paths, "", "repo", "describe", "fe-my2n", "-"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = paths.LoadConfig()
+	if r := cfg.Envs["dev"].Repos["fe-my2n"]; r.Description != "" || r.URL == "" {
+		t.Fatalf("%+v", r)
+	}
+	if _, _, err := run(t, paths, "", "repo", "describe", "nope", "x"); err == nil || !strings.Contains(err.Error(), "no repository nope") {
+		t.Fatalf("%v", err)
+	}
+}

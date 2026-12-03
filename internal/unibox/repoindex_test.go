@@ -162,3 +162,36 @@ func TestAPersonsReposAndPortsAreWrittenForEveryEnvOfAnEnvRepo(t *testing.T) {
 		t.Fatalf("%+v", c.EnvRepos)
 	}
 }
+
+func TestATeamsRepositoryDescribedByThePersonIsToldThePlanner(t *testing.T) {
+	m, _ := managerFixture(t)
+	sandboxes := filepath.Dir(m.Config.Envs["dev"].Files[0])
+	write(t, filepath.Join(sandboxes, "dev.unibox.yaml"), "repos:\n  fe-my2n: {url: https://gitlab.example.com/ng/fe-my2n.git, description: Web app}\n")
+	if err := m.SetRepoDescription(Scope{Env: "dev"}, "fe-my2n", "the ng frontend"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := m.Paths.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Config = c
+	cat, err := m.Catalog("dev", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cat.Envs[0].Repos["fe-my2n"]; got.Description != "the ng frontend" || got.URL == "" {
+		t.Fatalf("%+v", got)
+	}
+	// Taken back, the team's is told again, and nothing of the person's is left.
+	if err := m.SetRepoDescription(Scope{Env: "dev"}, "fe-my2n", ""); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = m.Paths.LoadConfig()
+	if _, ok := c.Envs["dev"].Repos["fe-my2n"]; ok {
+		t.Fatalf("%+v", c.Envs["dev"].Repos)
+	}
+	m.Config = c
+	if env, _ := m.Config.LoadEnv("dev"); env.Repos["fe-my2n"].Description != "Web app" {
+		t.Fatalf("%+v", env.Repos["fe-my2n"])
+	}
+}
