@@ -68,20 +68,32 @@ the same branch, which two tasks share well. The plan is checked as the
 agent proposes it, and again just before it starts, against what there
 is then.
 
-## A light model
+## A light model, a low effort
 
-The plan is quick work; a light model makes it quicker:
+A plan is quick work: a light model and a low reasoning effort make it a
+matter of seconds. The team says both in its `unibox.yaml`, for every env
+of the repository or one, so everyone plans alike - and with which agent,
+where the sandbox has several:
 
-```sh
-unibox config set do_model haiku                # every env
-unibox config set do_model gpt-5-mini -e work   # env work, whose agent is another
-unibox do --model sonnet "..."                  # this once
+```yaml
+do:
+  agent: claude
+  agents:
+    claude: {model: haiku, effort: low}
+    copilot: {model: gpt-5.1-mini, effort: low}
 ```
 
-The name is the agent's own: `haiku` or `sonnet` for claude, a model of
-the provider for codex, copilot or opencode. As each env's agent may be
-another, an env's own stands over every env's; `unibox config` shows and
-changes both, in the Global tab and each env's.
+A model is the agent's own name for it; the effort is `low`, `medium`,
+`high` and the like, as the agent's model takes them (opencode takes
+none). Your own model, for every env or one, stands over the team's:
+
+```sh
+unibox config set do_model sonnet -e work         # env work
+unibox do --agent codex --model gpt-5.1-codex-mini --effort minimal "..."   # this once
+```
+
+`unibox config` shows the model in the Global tab and each env's, the
+team's when you have none.
 
 ## What the agent can do
 

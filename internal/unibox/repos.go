@@ -101,9 +101,10 @@ type Request struct {
 	// Bare makes a task of the name asked for with no repository, where
 	// none is asked for: a directory of its own to work in.
 	Bare bool
-	// Prompt is the first message the agent starts on, and Model the model
-	// it runs on, rather than its own default.
-	Prompt, Model string
+	// Prompt is the first message the agent starts on, and Model and
+	// Effort the model and reasoning effort it runs on, rather than its
+	// own defaults.
+	Prompt, Model, Effort string
 	// BeforeSession is run once the task is ready and before its agent
 	// starts, which it gives more of; Done is run once the session is
 	// over, before the task is removed.

@@ -217,6 +217,7 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 | `--rm` | remove the task once the session ends, unless a clone holds uncommitted files, unpushed commits or stashes |
 | `--prompt <text>` | a first message the agent starts on, in its interactive session |
 | `--model <name>` | the model the agent runs on, as it names them, rather than its default |
+| `--effort <level>` | the reasoning effort it runs with, such as `low`, as its model takes |
 | `--agent <name>` | `claude`, `codex`, `copilot` or `opencode`, when the sandbox has it (default: the task's last, else the env's) |
 | `--task <name>` | the task's name, unique across sandboxes (default: first repository and a digest) |
 | `--mount` | mount the host's directories (default for directories) |
@@ -233,14 +234,16 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 ### `unibox do`
 
 ```
-unibox do ["what you need"] [--model <name>] [--chat]
+unibox do ["what you need"] [--agent <name>] [--model <name>] [--effort <level>] [--chat]
 ```
 
 Asks the agent of the sandbox you work in, once and headless, to plan
 what you need as tasks from what unibox has, and shows the plan: start
 it, change it in a sentence, or leave it. Started, each task opens in Rex
-as it asks, laid out and named. `--model` is the model it plans on
-(default: the env's `do_model`, else every env's, else the agent's);
+as it asks, laid out and named. `--agent` is the agent that plans
+(default: the team's `do.agent`, else the sandbox's), `--model` its model
+(default: your `do_model` for the env, else for every env, else the
+team's), `--effort` its reasoning effort (default: the team's);
 `--chat` plans in a conversation instead, approved in a dialog over it.
 `-y` starts the plan unasked. [Planning Work: do](/guide/do)
 

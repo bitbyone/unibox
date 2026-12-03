@@ -143,6 +143,8 @@ type teamDoc struct {
 	// Settings are the team's defaults for the person's settings of the
 	// whole machine, by TeamSettingKeys.
 	Settings map[string]bool `yaml:"settings"`
+	// Do is how unibox do plans in the env's sandbox.
+	Do TeamDo `yaml:"do"`
 	// VersionRequired is the oldest release of unibox that reads the file as
 	// the team means it, checked before the rest is read.
 	VersionRequired string `yaml:"version_required"`

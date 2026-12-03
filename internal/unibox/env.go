@@ -1,6 +1,7 @@
 package unibox
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -65,7 +66,27 @@ type Env struct {
 	// Settings are the team's defaults for the person's settings of the
 	// whole machine, a later file's over an earlier one's.
 	Settings map[string]bool
+	// Do is the team's way unibox do plans, a later file's over an
+	// earlier one's, model by model.
+	Do TeamDo
 }
+
+// TeamDo is the agent unibox do plans with in an env's sandbox, and how
+// each agent plans: its model, as it names them, and its reasoning effort.
+type TeamDo struct {
+	Agent  string             `yaml:"agent" json:"agent,omitempty"`
+	Agents map[string]DoAgent `yaml:"agents" json:"agents,omitempty"`
+}
+
+// DoAgent is how an agent plans for unibox do.
+type DoAgent struct {
+	Model  string `yaml:"model" json:"model,omitempty"`
+	Effort string `yaml:"effort" json:"effort,omitempty"`
+}
+
+// Efforts are the reasoning efforts an agent may be asked to plan with;
+// which an agent takes depends on it and its model.
+var Efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 
 // SandboxName is the name of the env's sandbox: the user's, else the
 // file's, else the env's own.
@@ -110,8 +131,28 @@ func (c Config) LoadEnv(name string) (Env, error) {
 	instructions := []string{}
 	authorRequired := false
 	settings := map[string]bool{}
+	do := TeamDo{Agents: map[string]DoAgent{}}
 	if err := readTeamFiles(ec.Files, func(file, _ string, doc teamDoc) error {
 		instructions = append(instructions, doc.Instructions)
+		if doc.Do.Agent != "" {
+			if err := ValidName(doc.Do.Agent); err != nil {
+				return fmt.Errorf("%s: do.agent: %w", file, err)
+			}
+			do.Agent = doc.Do.Agent
+		}
+		for agent, a := range doc.Do.Agents {
+			if err := ValidName(agent); err != nil {
+				return fmt.Errorf("%s: do.agents: %w", file, err)
+			}
+			if strings.ContainsAny(a.Model, " \t\n") {
+				return fmt.Errorf("%s: do.agents.%s.model: %q is no agent's model", file, agent, a.Model)
+			}
+			if a.Effort != "" && !slices.Contains(Efforts, a.Effort) {
+				return fmt.Errorf("%s: do.agents.%s.effort is one of %s, not %q", file, agent, strings.Join(Efforts, ", "), a.Effort)
+			}
+			was := do.Agents[agent]
+			do.Agents[agent] = DoAgent{Model: cmp.Or(a.Model, was.Model), Effort: cmp.Or(a.Effort, was.Effort)}
+		}
 		if err := checkTeamSettings(file, doc.Settings); err != nil {
 			return err
 		}
@@ -133,7 +174,7 @@ func (c Config) LoadEnv(name string) (Env, error) {
 		instructions = append(instructions, layer.Instructions)
 	}
 	instructions = slices.DeleteFunc(instructions, func(s string) bool { return strings.TrimSpace(s) == "" })
-	return Env{Name: name, Config: ec, SBX: sbx, Ports: ports, Resources: resources, Repos: repos, Instructions: instructions, AuthorRequired: authorRequired, Settings: settings}, nil
+	return Env{Name: name, Config: ec, SBX: sbx, Ports: ports, Resources: resources, Repos: repos, Instructions: instructions, AuthorRequired: authorRequired, Settings: settings, Do: do}, nil
 }
 
 // ValidEnvConfig checks what an env says before it is kept: a name, files

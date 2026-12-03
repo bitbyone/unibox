@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tobola/unibox/internal/unibox/api"
 )
 
 func TestAHeadlessAgentsAnswerIsReadFromItsEvents(t *testing.T) {
@@ -45,13 +47,13 @@ func TestAHeadlessAgentsAnswerIsReadFromItsEvents(t *testing.T) {
 func TestEachAgentIsAskedHeadlessAsItTakesIt(t *testing.T) {
 	t.Parallel()
 	for id, want := range map[string][]string{
-		"claude":   {"claude", "--dangerously-skip-permissions", "--model", "haiku", "-p", "P", "--output-format", "stream-json", "--verbose"},
-		"codex":    {"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--model", "haiku", "--json", "--skip-git-repo-check", "P"},
-		"copilot":  {"copilot", "--yolo", "--model", "haiku", "-p", "P", "--output-format", "json"},
-		"opencode": {"opencode", "run", "--model", "haiku", "P"},
+		"claude":   {"claude", "--dangerously-skip-permissions", "--model", "m", "--effort", "low", "-p", "P", "--output-format", "stream-json", "--verbose"},
+		"codex":    {"codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--model", "m", "-c", `model_reasoning_effort="low"`, "--json", "--skip-git-repo-check", "P"},
+		"copilot":  {"copilot", "--yolo", "--model", "m", "--reasoning-effort", "low", "-p", "P", "--output-format", "json"},
+		"opencode": {"opencode", "run", "--model", "m", "P"},
 	} {
 		a := FindAgent(id)
-		if got := a.headlessArgs(append([]string{a.Command}, a.Args...), "haiku", "P"); !slices.Equal(got, want) {
+		if got := a.headlessArgs(append([]string{a.Command}, a.Args...), DoAgent{Model: "m", Effort: "low"}, "P"); !slices.Equal(got, want) {
 			t.Errorf("%s: %q", id, got)
 		}
 	}
@@ -93,5 +95,45 @@ printf '%s\n' "$(printf '{"type":"result","is_error":false,"result":%s}' "$(prin
 	}
 	if !slices.Contains(seen, "starting") {
 		t.Fatalf("%q", seen)
+	}
+}
+
+func TestTheTeamSaysTheAgentAndModelsUniboxDoPlansWith(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	file := m.Config.Envs["dev"].Files[0]
+	write(t, TeamFile(file), "do:\n  agent: claude\n  agents:\n    claude: {model: haiku, effort: low}\n    copilot: {model: gpt-5.1-mini}\n")
+	env := mustEnv(t, m)
+	if env.Do.Agent != "claude" || env.Do.Agents["copilot"].Model != "gpt-5.1-mini" || env.Do.Agents["claude"].Effort != "low" {
+		t.Fatalf("%+v", env.Do)
+	}
+	withClaude := api.Sandbox{Agent: "copilot", Agents: map[string][]string{"claude": {"claude"}, "copilot": {"copilot"}}}
+	copilotOnly := api.Sandbox{Agent: "copilot"}
+	for name, c := range map[string]struct {
+		b                    api.Sandbox
+		agent, model, yours  string
+		wantAgent, wantModel string
+	}{
+		"the team's agent and its model":        {b: withClaude, wantAgent: "claude", wantModel: "haiku"},
+		"a sandbox without it plans on its own": {b: copilotOnly, wantAgent: "copilot", wantModel: "gpt-5.1-mini"},
+		"asked for, another agent":              {b: withClaude, agent: "copilot", wantAgent: "copilot", wantModel: "gpt-5.1-mini"},
+		"the person's model wins the team's":    {b: withClaude, yours: "sonnet", wantAgent: "claude", wantModel: "sonnet"},
+		"asked for, a model":                    {b: withClaude, model: "opus", yours: "sonnet", wantAgent: "claude", wantModel: "opus"},
+	} {
+		mm := &Manager{Config: m.Config}
+		mm.Config.DoModel = c.yours
+		agent, how := mm.DoAgent(c.b, env, c.agent, DoAgent{Model: c.model})
+		if agent != c.wantAgent || how.Model != c.wantModel || (agent == "claude") != (how.Effort == "low") {
+			t.Errorf("%s: %s %+v", name, agent, how)
+		}
+	}
+	for text, want := range map[string]string{
+		"do:\n  agents:\n    claude: {model: two words}\n": "do.agents.claude.model",
+		"do:\n  agents:\n    claude: {effort: fast}\n":     "do.agents.claude.effort",
+	} {
+		write(t, TeamFile(file), text)
+		if _, err := m.Config.LoadEnv("dev"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", text, err)
+		}
 	}
 }

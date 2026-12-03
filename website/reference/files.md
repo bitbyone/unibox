@@ -167,6 +167,11 @@ repos:                          # repositories a task is given by name
 instructions: |                 # told to every task's agents of the env
   Run make test before you commit.
 author: required                # each person gives a commit author (default: optional)
+do:                             # how unibox do plans in the env's sandbox
+  agent: claude                 # the agent that plans, when the sandbox has it (default: the sandbox's)
+  agents:                       # each agent's model and reasoning effort, as the agent names them
+    claude: {model: haiku, effort: low}
+    copilot: {model: gpt-5.1-mini, effort: low}
 settings:                       # the team's defaults for each person's machine
   ssh_agent: false
   ssh_sandbox: true

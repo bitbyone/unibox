@@ -87,10 +87,14 @@ type Catalog struct {
 // tasks can take: by name from its index, or by source from those its
 // tasks held lately.
 type CatalogEnv struct {
-	Name    string                 `json:"name"`
-	Sandbox string                 `json:"sandbox"`
-	Repos   map[string]CatalogRepo `json:"repos"`
-	Recent  []CatalogRecent        `json:"recent,omitempty"`
+	Name    string `json:"name"`
+	Sandbox string `json:"sandbox"`
+	// Agent is the agent a task runs unless it names another of Agents,
+	// those its sandbox has.
+	Agent  string                 `json:"agent,omitempty"`
+	Agents []string               `json:"agents,omitempty"`
+	Repos  map[string]CatalogRepo `json:"repos"`
+	Recent []CatalogRecent        `json:"recent,omitempty"`
 }
 
 type CatalogRepo struct {
@@ -133,6 +137,14 @@ func (m *Manager) Catalog(contextEnv, contextSandbox, task string) (Catalog, err
 			continue
 		}
 		e := CatalogEnv{Name: name, Sandbox: env.SandboxName(), Repos: map[string]CatalogRepo{}}
+		if s, err := m.Paths.ReadState(); err == nil {
+			b := s.Sandboxes[e.Sandbox]
+			e.Agent = b.Agent
+			e.Agents = slices.Sorted(maps.Keys(b.Agents))
+			if b.Agent != "" && !slices.Contains(e.Agents, b.Agent) {
+				e.Agents = append(e.Agents, b.Agent)
+			}
+		}
 		for repo, r := range env.Repos {
 			e.Repos[repo] = CatalogRepo{URL: r.URL, Description: r.Description, Always: r.Default == "always"}
 		}
@@ -245,6 +257,9 @@ func (c Catalog) CheckPlan(p *Plan) error {
 		c.Tasks = append(c.Tasks, planned)
 		if t.Agent != "" && !plannedName.MatchString(t.Agent) {
 			return fmt.Errorf("task %s: agent %q is no agent's name", t.Name, t.Agent)
+		}
+		if t.Agent != "" && len(env.Agents) > 0 && !slices.Contains(env.Agents, t.Agent) {
+			return fmt.Errorf("task %s: env %s's sandbox has no agent %s; its agents are %s", t.Name, env.Name, t.Agent, strings.Join(env.Agents, ", "))
 		}
 		for _, b := range append([]string{t.Branch}, branchesOf(t.Repos)...) {
 			if b != "" && (strings.HasPrefix(b, "-") || strings.ContainsAny(b, " \t\n~^:?*[\\")) {
@@ -551,7 +566,8 @@ const PlanFormat = `A plan:
   left out, the context's. repos: names or recent sources of that env;
   none for a task of no repository. branch: the work branch of every
   repository without one of its own. Also clone (true clones from the
-  forge instead of mounting the person's checkout) and agent.
+  forge instead of mounting the person's checkout) and agent: one of the
+  env's agents, for work another agent does better or the person names.
 - layout: how the tasks open - windows, a window each (left out), or
   one window of them side by side (columns) or one above another (rows),
   at most six; as the person asks. title: that window's name, a word or
@@ -593,4 +609,21 @@ func (m *Manager) EnvOfSandbox(sandbox string) string {
 		return s.Sandboxes[sandbox].Env
 	}
 	return ""
+}
+
+// DoAgent is the agent unibox do plans with in a sandbox of an env, and
+// how: the agent asked for, else the team's when the sandbox has it, else
+// the sandbox's; the model asked for, else the person's, else the team's
+// for that agent; the effort asked for, else the team's for that agent.
+// Unsaid, the agent's own default stands.
+func (m *Manager) DoAgent(b api.Sandbox, env Env, agent string, how DoAgent) (string, DoAgent) {
+	if agent == "" && env.Do.Agent != "" && (env.Do.Agent == b.Agent || b.Agents[env.Do.Agent] != nil) {
+		agent = env.Do.Agent
+	}
+	agent = cmpOr(agent, b.Agent)
+	if how.Model == "" {
+		how.Model, _ = m.Config.DoModelFor(env.Name)
+	}
+	team := env.Do.Agents[agent]
+	return agent, DoAgent{Model: cmpOr(how.Model, team.Model), Effort: cmpOr(how.Effort, team.Effort)}
 }

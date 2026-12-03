@@ -679,7 +679,7 @@ func RunChild(cmd *exec.Cmd) error {
 }
 
 func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errout io.Writer, extra []string) error {
-	if req.Shell && (len(extra) > 0 || req.Prompt != "" || req.Model != "") {
+	if req.Shell && (len(extra) > 0 || req.Prompt != "" || req.Model != "" || req.Effort != "") {
 		return fmt.Errorf("a shell takes no agent arguments; leave out what follows --, --prompt and --model")
 	}
 	// Whatever ends the run, nothing is said to be under way any longer.
@@ -756,9 +756,8 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		return RunChild(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", told + sessionScript(run.ID, withEnv(m.sshEnv(), []string{"bash", "-l"}))}, Directory: dir, Interactive: true, Input: in, Output: out, Error: errout}))
 	}
 	a := FindAgent(agent)
-	if req.Model != "" {
-		// claude, codex, copilot and opencode take it alike.
-		extra = append([]string{"--model", req.Model}, extra...)
+	if how := a.howArgs(DoAgent{Model: req.Model, Effort: req.Effort}); len(how) > 0 {
+		extra = append(how, extra...)
 	}
 	if req.Prompt != "" {
 		extra = append(slices.Clone(extra), a.PromptArgs(req.Prompt)...)

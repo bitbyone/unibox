@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -20,11 +21,8 @@ import (
 // headlessArgs start an agent, from the command it is started with, to
 // answer one prompt and exit, printing its events as JSON lines where it
 // can: what it does meanwhile, then its answer.
-func (a Agent) headlessArgs(command []string, model, prompt string) []string {
-	var opts []string
-	if model != "" {
-		opts = []string{"--model", model}
-	}
+func (a Agent) headlessArgs(command []string, how DoAgent, prompt string) []string {
+	opts := a.howArgs(how)
 	switch a.ID {
 	case "claude":
 		return append(append(slices.Clone(command), opts...), "-p", prompt, "--output-format", "stream-json", "--verbose")
@@ -172,7 +170,9 @@ func firstLine(s string) string {
 type PlanRequest struct {
 	Request, Change string
 	Before          *Plan
-	Model           string
+	// Agent plans, rather than the sandbox's own, as How says.
+	Agent string
+	How   DoAgent
 	// Task is the task it is asked from, whose repositories "these" are.
 	Task string
 }
@@ -211,15 +211,16 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 	if err != nil {
 		return Plan{}, err
 	}
-	command, err := m.agentCommand(ctx, b, b.Agent)
+	agent := cmpOr(req.Agent, b.Agent)
+	command, err := m.agentCommand(ctx, b, agent)
 	if err != nil {
 		return Plan{}, err
 	}
-	a := FindAgent(b.Agent)
+	a := FindAgent(agent)
 	var refused error
 	for range 2 {
 		progress("asking " + a.ID)
-		args := withEnv(a.Env, a.headlessArgs(command, req.Model, planPrompt(c, req, refused)))
+		args := withEnv(a.Env, a.headlessArgs(command, req.How, planPrompt(c, req, refused)))
 		out, w := io.Pipe()
 		var errout bytes.Buffer
 		cmd := m.SBX.Exec(ctx, b.Name, Command{Args: args, Directory: "/tmp", Output: w, Error: &errout})
@@ -270,4 +271,25 @@ func LaunchPlan(ctx context.Context, l Launcher, unibox string, p Plan) []string
 		results = append(results, fmt.Sprintf("%s: started in %s", t.Name, l.Name()))
 	}
 	return results
+}
+
+// howArgs ask an agent for a model and a reasoning effort, each as the
+// agent takes it; an agent unibox does not know is asked for the model
+// alone, as every agent it knows takes it, and opencode for no effort.
+func (a Agent) howArgs(how DoAgent) []string {
+	var out []string
+	if how.Model != "" {
+		out = append(out, "--model", how.Model)
+	}
+	if how.Effort != "" {
+		switch a.ID {
+		case "claude":
+			out = append(out, "--effort", how.Effort)
+		case "copilot":
+			out = append(out, "--reasoning-effort", how.Effort)
+		case "codex":
+			out = append(out, "-c", "model_reasoning_effort="+strconv.Quote(how.Effort))
+		}
+	}
+	return out
 }

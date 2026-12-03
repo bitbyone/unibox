@@ -16,8 +16,9 @@ Ready for sbx 0.55.
   their env, repositories, branch and first message, and shows you the
   plan to start, change in a sentence or leave; started, each opens in
   Rex. `--chat` plans in a conversation instead.
-  `--model`, or `do_model` in `unibox config` for every env or one, runs
-  it on a light model. Ask for the tasks side by side or one above
+  The team says in its unibox.yaml which agent plans and on which model
+  and reasoning effort (`do:`), so everyone plans alike and quickly;
+  `--agent`, `--model`, `--effort` and your `do_model` say otherwise. Ask for the tasks side by side or one above
   another, and they open so in one window.
   [Planning Work: do](/guide/do)
 - **Start tasks from a task.** Ask any agent for another task - its

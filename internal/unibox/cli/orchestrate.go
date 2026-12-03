@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -20,7 +21,7 @@ import (
 // no repository, told how to plan the person's work as tasks and put the
 // plan to them through a socket unibox answers while the session lasts.
 func (o *options) doCommand() *cobra.Command {
-	var model string
+	var model, agent, effort string
 	var chat bool
 	c := &cobra.Command{Use: `do ["what you need"]`, Short: "Have an agent plan your work as tasks, each opened in a terminal of its own once you approve", Long: `Asks the agent of the sandbox you work in, once and headless, to plan
 what you need as tasks - each with its env, repositories, branch and a
@@ -35,18 +36,28 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		if o.json {
 			return fmt.Errorf("do owns the terminal; run it without --json")
 		}
+		if effort != "" && !slices.Contains(unibox.Efforts, effort) {
+			return fmt.Errorf("--effort is one of %s", strings.Join(unibox.Efforts, ", "))
+		}
 		if !chat {
-			return o.doHeadless(cmd, strings.Join(args, " "), model)
+			return o.doHeadless(cmd, strings.Join(args, " "), agent, unibox.DoAgent{Model: model, Effort: effort})
 		}
 		req := unibox.Request{Bare: true, Remove: true, New: true, Prompt: strings.Join(args, " ")}
 		o.defaultTarget(&req)
-		// The model is the env's, as another env's agent may lack it.
-		env := req.Env
-		if state, err := o.paths.ReadState(); err == nil && env == "" {
-			env = state.Sandboxes[req.Sandbox].Env
+		// The agent and model are the env's, as another env's may lack them.
+		if state, err := o.paths.ReadState(); err == nil {
+			b, ok := state.Sandboxes[req.Sandbox]
+			if !ok && req.Env != "" {
+				if e, err := o.manager.Config.LoadEnv(req.Env); err == nil {
+					b = state.Sandboxes[e.SandboxName()]
+				}
+			}
+			if env, err := o.manager.Config.LoadEnv(cmp.Or(b.Env, req.Env)); err == nil {
+				var how unibox.DoAgent
+				req.Agent, how = o.manager.DoAgent(b, env, agent, unibox.DoAgent{Model: model, Effort: effort})
+				req.Model, req.Effort = how.Model, how.Effort
+			}
 		}
-		envModel, _ := o.manager.Config.DoModelFor(env)
-		req.Model = cmp.Or(model, envModel)
 		taken := o.taskNames()
 		req.Task = unibox.FreshTaskName(func(n string) bool { return taken[n+"-orchestrate"] }) + "-orchestrate"
 		// The orchestrator's session is any session's, told more: to plan.
@@ -56,6 +67,8 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 		}
 		return o.runTask(cmd.Context(), req, nil)
 	}}
+	c.Flags().StringVar(&effort, "effort", "", "The reasoning effort it plans with, such as low for a quick plan (default: the team's for the agent, else the agent's)")
+	c.Flags().StringVar(&agent, "agent", "", "The agent that plans, when the sandbox has it (default: the team's do.agent, else the sandbox's)")
 	c.Flags().BoolVar(&chat, "chat", false, "Plan with the agent in a conversation in this terminal, rather than at once")
 	c.Flags().StringVar(&model, "model", "", "The model the orchestrator runs on, such as a light one for a quick plan (default: do_model of the env, else of every env, else the agent's)")
 	// No subcommands: unibox do approve the merge request is a request.
@@ -253,7 +266,7 @@ func branchSuffix(branch string) string {
 // doHeadless is unibox do without the chat: the sandbox's agent is asked
 // once for a plan, a spinner saying what it does, and the plan is put to
 // the person here, who starts it, has it changed in a word, or leaves it.
-func (o *options) doHeadless(cmd *cobra.Command, request, model string) error {
+func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked unibox.DoAgent) error {
 	ctx := cmd.Context()
 	if strings.TrimSpace(request) == "" {
 		if !o.canAsk() {
@@ -280,8 +293,12 @@ func (o *options) doHeadless(cmd *cobra.Command, request, model string) error {
 	if !ok {
 		return unibox.Fail(4, "sandbox_not_found", "unibox do plans with a sandbox's agent, and there is none to work in; unibox sandbox create makes one")
 	}
-	envModel, _ := o.manager.Config.DoModelFor(box.Env)
-	req := unibox.PlanRequest{Request: request, Model: cmp.Or(model, envModel)}
+	env, err := o.manager.Config.LoadEnv(box.Env)
+	if err != nil {
+		return err
+	}
+	req := unibox.PlanRequest{Request: request}
+	req.Agent, req.How = o.manager.DoAgent(box, env, agent, asked)
 	catalog, err := o.manager.Catalog(box.Env, sandbox, "")
 	if err != nil {
 		return err
@@ -289,10 +306,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, model string) error {
 	for {
 		var plan unibox.Plan
 		err := o.spinning(func(progress func(string)) (err error) {
-			label := "planning"
-			if req.Model != "" {
-				label += " (" + req.Model + ")"
-			}
+			label := "planning (" + strings.Join(slices.DeleteFunc([]string{req.Agent, req.How.Model, req.How.Effort}, func(s string) bool { return s == "" }), ", ") + ")"
 			plan, err = o.manager.PlanTasks(ctx, sandbox, catalog, req, func(what string) { progress(label + " · " + what) })
 			return err
 		})

@@ -23,7 +23,7 @@ func catalogFixture() Catalog {
 	var c Catalog
 	c.Context.Env = "dev"
 	c.Envs = []CatalogEnv{
-		{Name: "dev", Sandbox: "dev", Repos: map[string]CatalogRepo{"payments": {URL: "https://forge/payments.git"}, "ledger": {URL: "https://forge/ledger.git"}}, Recent: []CatalogRecent{{Source: "/home/me/tools"}}},
+		{Name: "dev", Sandbox: "dev", Agent: "claude", Agents: []string{"claude", "copilot"}, Repos: map[string]CatalogRepo{"payments": {URL: "https://forge/payments.git"}, "ledger": {URL: "https://forge/ledger.git"}}, Recent: []CatalogRecent{{Source: "/home/me/tools"}}},
 		{Name: "ops", Sandbox: "ops-box", Repos: map[string]CatalogRepo{"infra": {URL: "https://forge/infra.git"}}},
 	}
 	c.Tasks = []CatalogTask{{Name: "refunds", Sandbox: "dev", Env: "dev"}}
@@ -45,14 +45,15 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 		t.Fatalf("%+v", good.Tasks)
 	}
 	for want, task := range map[string]PlannedTask{
-		"is taken":          {Name: "refunds", Prompt: "x"},
-		"lower case":        {Name: "Refunds API", Prompt: "x"},
-		"write the prompt":  {Name: "a", Prompt: " "},
-		"no env":            {Name: "a", Env: "prod", Prompt: "x"},
-		"no repository":     {Name: "a", Repos: []PlannedRepo{{Repo: "infra"}}, Prompt: "x"},
-		"is no branch name": {Name: "a", Branch: "--force", Prompt: "x"},
-		"not env dev's":     {Name: "a", Env: "dev", Sandbox: "ops-box", Prompt: "x"},
-		"no agent's name":   {Name: "a", Agent: "rm -rf", Prompt: "x"},
+		"is taken":           {Name: "refunds", Prompt: "x"},
+		"lower case":         {Name: "Refunds API", Prompt: "x"},
+		"write the prompt":   {Name: "a", Prompt: " "},
+		"no env":             {Name: "a", Env: "prod", Prompt: "x"},
+		"no repository":      {Name: "a", Repos: []PlannedRepo{{Repo: "infra"}}, Prompt: "x"},
+		"is no branch name":  {Name: "a", Branch: "--force", Prompt: "x"},
+		"not env dev's":      {Name: "a", Env: "dev", Sandbox: "ops-box", Prompt: "x"},
+		"no agent's name":    {Name: "a", Agent: "rm -rf", Prompt: "x"},
+		"has no agent codex": {Name: "a", Agent: "codex", Prompt: "x"},
 	} {
 		p := Plan{Tasks: []PlannedTask{task}}
 		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {

@@ -138,6 +138,15 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 				value, said = o.manager.Config.DoModelFor(env.Name)
 				from = layer(said, "env", "global")
 				values[key] = o.manager.Config.Envs[env.Name].DoModel
+				if value == "" {
+					// The team's, for the agent unibox do plans with there.
+					if state, err := o.paths.ReadState(); err == nil {
+						agent, how := o.manager.DoAgent(state.Sandboxes[env.SandboxName()], env, "", unibox.DoAgent{})
+						if how.Model != "" {
+							value, from = how.Model+" ("+agent+")", "team"
+						}
+					}
+				}
 			case "author":
 				var at string
 				value, at = v.AuthorFor(env, "")
