@@ -240,8 +240,8 @@ Starts the agent of the sandbox you work in, in a task of no repository
 named `<name>-orchestrate` and removed when it ends, on what you need. It
 plans the work as tasks from what unibox has and puts the plan to you in
 a pane below; approved, each task opens in a window of its own. Runs in
-Rex. `--model` (default: `do_model` in config.yaml) is the model it runs
-on. [Planning Work: do](/guide/do)
+Rex. `--model` is the model it runs on (default: the env's `do_model`,
+else every env's, else the agent's). [Planning Work: do](/guide/do)
 
 ### `unibox resume`
 
@@ -498,14 +498,15 @@ unibox config unset <key> [-e env]
 
 Alone at a terminal, `config` is a list of the settings in tabs: Global,
 for every env, then one per env with what it has of its own over Global
-(`stop_idle`, author, co-author, CPUs, memory) and the args it asks for.
+(`stop_idle`, `do_model`, author, co-author, CPUs, memory) and the args it asks for.
 ←/→ turns the tabs, enter changes the row's setting, `d` takes the wider
 one again, `a` adds a value. sbx's settings are for every sandbox, so
-they are Global's alone. `-e` says an env's own `stop_idle`.
+they are Global's alone. `-e` says an env's own `stop_idle` or `do_model`.
 
 | Key | Meaning |
 | --- | --- |
 | `stop_idle` | stop a sandbox when its last session ends (default `true`); `-e` for one env's own |
+| `do_model` | the model `unibox do` plans on, as the agent names it (default: the agent's); `-e` for one env's own |
 | `update_check` | tell of a newer unibox or sbx and of new commits in the env repositories, asked in the background (default `true`; `UNIBOX_NO_UPDATE_CHECK=1` stops it for a run) |
 | `ssh_agent` | may sandboxes use your SSH agent; sbx is set to match ([Security](./security#your-ssh-agent)) |
 | `ssh_sandbox` | may editors and apps reach a sandbox as `ssh <sandbox>.sbx`, every sandbox alike (`editor_ssh` before 0.7); sbx is set to match and its daemon restarted |

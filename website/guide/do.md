@@ -32,12 +32,15 @@ stay, as any task does.
 The plan is quick work; a light model makes it quicker:
 
 ```sh
-unibox config set do_model haiku   # every unibox do from now on
-unibox do --model sonnet "..."     # this once
+unibox config set do_model haiku                # every env
+unibox config set do_model gpt-5-mini -e work   # env work, whose agent is another
+unibox do --model sonnet "..."                  # this once
 ```
 
 The name is the agent's own: `haiku` or `sonnet` for claude, a model of
-the provider for codex, copilot or opencode.
+the provider for codex, copilot or opencode. As each env's agent may be
+another, an env's own stands over every env's; `unibox config` shows and
+changes both, in the Global tab and each env's.
 
 ## What the agent can do
 

@@ -62,6 +62,22 @@ func TestConfigKeepsAnEnvsOwnStopIdle(t *testing.T) {
 	if out, _, err := run(t, paths, "", "config", "get", "do_model"); err != nil || strings.TrimSpace(out) != "haiku" {
 		t.Fatalf("%q %v", out, err)
 	}
+	// An env's own stands over every env's, as its agent may lack it.
+	if _, _, err := run(t, paths, "", "config", "set", "do_model", "gpt-5-mini", "-e", "team"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, paths, "", "config", "get", "do_model", "-e", "team"); err != nil || strings.TrimSpace(out) != "gpt-5-mini" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if cfg, _ := paths.LoadConfig(); cfg.DoModel != "haiku" {
+		t.Fatalf("every env's changed: %q", cfg.DoModel)
+	}
+	if _, _, err := run(t, paths, "", "config", "unset", "do_model", "-e", "team"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, _ := run(t, paths, "", "config", "get", "do_model", "-e", "team"); strings.TrimSpace(out) != "haiku" {
+		t.Fatalf("the env took %q, not every env's", out)
+	}
 	if _, _, err := run(t, paths, "", "config", "unset", "do_model"); err != nil {
 		t.Fatal(err)
 	}

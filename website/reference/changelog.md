@@ -15,7 +15,8 @@ Ready for sbx 0.55.
   starts your sandbox's agent on it, which plans the work as tasks with
   their env, repositories, branch and first message, and puts the plan to
   you in a pane below; approved, each opens in a Rex window of its own.
-  `--model`, or `do_model` in config.yaml, runs it on a light model.
+  `--model`, or `do_model` in `unibox config` for every env or one, runs
+  it on a light model.
   [Planning Work: do](/guide/do)
 - `unibox run --prompt "..."` starts the agent on a first message, and
   `--model` on a model of your choosing.

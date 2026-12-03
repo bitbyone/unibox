@@ -24,6 +24,7 @@ type setting struct {
 var globalSettings = []setting{
 	{key: "stop_idle", about: "stop a sandbox when its last session ends"},
 	{key: "update_check", about: "tell of a newer unibox or sbx and of new env commits"},
+	{key: "do_model", about: "model unibox do plans on, as the agent names it; empty: its own"},
 	{key: "author", about: "who your commits in a sandbox are by"},
 	{key: "co_author", about: "agents name themselves co-author of commits"},
 	{key: "cpus", about: "CPUs a sandbox gets: a count, 0 for all, or a share"},
@@ -37,7 +38,7 @@ var globalSettings = []setting{
 }
 
 // envSettings are those an env has of its own, over the Global tab's.
-var envSettings = []string{"stop_idle", "author", "co_author", "cpus", "memory"}
+var envSettings = []string{"stop_idle", "do_model", "author", "co_author", "cpus", "memory"}
 
 func settingOf(key string) setting {
 	i := slices.IndexFunc(globalSettings, func(s setting) bool { return s.key == key })
@@ -86,6 +87,8 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 					value, from = onOff(cfg.StopIdle()), saidFrom(cfg.StopIdleSandbox != nil)
 				case "update_check":
 					value, from = onOff(cfg.UpdateChecks()), saidFrom(cfg.UpdateCheck != nil)
+				case "do_model":
+					value, from = cfg.DoModel, saidFrom(cfg.DoModel != "")
 				case "author":
 					value, from = v.Author, saidFrom(v.Author != "")
 				case "co_author":
@@ -130,6 +133,11 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 			case "stop_idle":
 				on, said := o.manager.Config.StopIdleFor(env.Name)
 				value, from = onOff(on), layer(said, "env", "global")
+			case "do_model":
+				var said string
+				value, said = o.manager.Config.DoModelFor(env.Name)
+				from = layer(said, "env", "global")
+				values[key] = o.manager.Config.Envs[env.Name].DoModel
 			case "author":
 				var at string
 				value, at = v.AuthorFor(env, "")
@@ -245,6 +253,15 @@ func (o *options) changeSetting(cmd *cobra.Command, key, env, now string) (strin
 		return "", err
 	}
 	switch key {
+	case "do_model":
+		model, err := o.askText("Model of unibox do", "As the agent names it, such as haiku for claude; empty takes the wider one", now, nil)
+		if err != nil {
+			return "", err
+		}
+		if model == "" {
+			return o.unsetSetting(cmd, key, env)
+		}
+		return o.quietStep(cmd, append([]string{"config", "set", "do_model", model}, scope...)...)
 	case "author":
 		author, err := o.askText("Author", "Name <email>; enter keeps what is there", now, nil)
 		if err != nil {

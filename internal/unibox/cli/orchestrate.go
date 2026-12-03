@@ -41,8 +41,15 @@ you need, so no word of it is taken for a flag.`, RunE: func(cmd *cobra.Command,
 		if err != nil {
 			return err
 		}
-		req := unibox.Request{Bare: true, Remove: true, New: true, Prompt: strings.Join(args, " "), Model: cmp.Or(model, o.manager.Config.DoModel)}
+		req := unibox.Request{Bare: true, Remove: true, New: true, Prompt: strings.Join(args, " ")}
 		o.defaultTarget(&req)
+		// The model is the env's, as another env's agent may lack it.
+		env := req.Env
+		if state, err := o.paths.ReadState(); err == nil && env == "" {
+			env = state.Sandboxes[req.Sandbox].Env
+		}
+		envModel, _ := o.manager.Config.DoModelFor(env)
+		req.Model = cmp.Or(model, envModel)
 		taken := o.taskNames()
 		req.Task = unibox.FreshTaskName(func(n string) bool { return taken[n+"-orchestrate"] }) + "-orchestrate"
 		broker := &unibox.Broker{Launcher: launcher, Unibox: exe, Catalog: func() (unibox.Catalog, error) {
@@ -73,7 +80,7 @@ you need, so no word of it is taken for a flag.`, RunE: func(cmd *cobra.Command,
 		}
 		return o.runTask(cmd.Context(), req, nil)
 	}}
-	c.Flags().StringVar(&model, "model", "", "The model the orchestrator runs on, such as a light one for a quick plan (default: do_model in config.yaml, else the agent's)")
+	c.Flags().StringVar(&model, "model", "", "The model the orchestrator runs on, such as a light one for a quick plan (default: do_model of the env, else of every env, else the agent's)")
 	// No subcommands: unibox do approve the merge request is a request.
 	return c
 }

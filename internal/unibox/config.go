@@ -422,6 +422,19 @@ type Failure struct {
 }
 
 func (e *Failure) Error() string { return e.Message }
+
+// DoModelFor is the model unibox do's orchestrator runs on in an env's
+// sandbox, and where that is said: the env's own (env), every env's
+// (global), or "" for the agent's own default.
+func (c Config) DoModelFor(env string) (model, from string) {
+	if own := c.Envs[env].DoModel; own != "" {
+		return own, "env"
+	}
+	if c.DoModel != "" {
+		return c.DoModel, "global"
+	}
+	return "", ""
+}
 func Fail(status int, code, format string, args ...any) error {
 	return &Failure{status, code, fmt.Sprintf(format, args...)}
 }
