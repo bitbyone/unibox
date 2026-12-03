@@ -345,10 +345,17 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 	for {
 		var plan unibox.Plan
 		err := o.spinning(func(progress func(string)) (err error) {
-			label := "planning (" + strings.Join(slices.DeleteFunc([]string{req.Agent, req.How.Model, req.How.Effort}, func(s string) bool { return s == "" }), ", ") + ")"
-			plan, err = o.manager.PlanTasks(ctx, sandbox, catalog, req, func(what string) { progress(label + " · " + what) })
+			label := func() string {
+				return "planning (" + strings.Join(slices.DeleteFunc([]string{req.Agent, req.How.Model, req.How.Effort}, func(s string) bool { return s == "" }), ", ") + ")"
+			}
+			plan, err = o.manager.PlanTasks(ctx, sandbox, catalog, &req, func(what string) { progress(label() + " · " + what) })
 			return err
 		})
+		if req.Asked != "" {
+			fmt.Fprintf(o.log, "%s takes no reasoning effort %s; planned with %s. --effort or unibox config set do_effort says another\n",
+				cmp.Or(req.How.Model, req.Agent+"'s model"), req.Asked, cmp.Or(req.How.Effort, "its default"))
+			req.Asked = ""
+		}
 		if err != nil {
 			return err
 		}

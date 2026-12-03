@@ -120,8 +120,10 @@ do_orchestrator:
 A model is the agent's own id of it, such as `claude-haiku-4.5` for
 copilot or `haiku` for claude, never its display name; the effort is
 `low`, `medium`, `high` and the like, as the agent's model takes them
-(opencode takes none). Your own agent, model and effort, for every env or
-one, stand over the team's:
+(opencode takes none). An effort the model refuses - copilot's
+`claude-opus-5.5` takes no `minimal` - is stepped up to the next it
+takes, and unibox says which it planned with. Your own agent, model and
+effort, for every env or one, stand over the team's:
 
 ```sh
 unibox config set do_agent claude -e work         # where work's sandbox has claude

@@ -86,7 +86,7 @@ printf '%s\n' "$(printf '{"type":"result","is_error":false,"result":%s}' "$(prin
 		t.Fatal(err)
 	}
 	seen := []string{}
-	p, err := m.PlanTasks(ctx, "dev", c, PlanRequest{Request: "refunds"}, func(s string) { seen = append(seen, s) })
+	p, err := m.PlanTasks(ctx, "dev", c, &PlanRequest{Request: "refunds"}, func(s string) { seen = append(seen, s) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,5 +217,42 @@ func TestTasksStartedTogetherArePreparedBesideEachOther(t *testing.T) {
 	// The sandbox made moments ago is not checked again for each.
 	if checked != 0 {
 		t.Fatalf("checked the sandbox %d times", checked)
+	}
+}
+
+func TestAnEffortTheModelRefusesIsSteppedUp(t *testing.T) {
+	m, _ := managerFixture(t)
+	bin := t.TempDir()
+	// claude's model refuses none and minimal, as copilot's opus does.
+	mustWriteExecutable(t, filepath.Join(bin, "claude"), []byte(`#!/bin/sh
+case "$*" in
+*"--effort none"*|*"--effort minimal"*) echo 'Error: Reasoning effort "minimal" is not supported for model "opus".' >&2; exit 1 ;;
+esac
+cat <<'JSON'
+{"type":"result","is_error":false,"result":"{\"tasks\":[{\"name\":\"refunds-api\",\"prompt\":\"do it\"}]}"}
+JSON
+`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	c, err := m.Catalog("dev", "dev", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &PlanRequest{Request: "refunds", How: DoAgent{Model: "opus", Effort: "none"}}
+	seen := []string{}
+	if _, err := m.PlanTasks(ctx, "dev", c, req, func(s string) { seen = append(seen, s) }); err != nil {
+		t.Fatal(err)
+	}
+	if req.How.Effort != "low" || req.Asked != "none" {
+		t.Fatalf("%+v", req)
+	}
+	if !slices.Contains(seen, "claude refused effort minimal, trying low") {
+		t.Fatalf("%q", seen)
+	}
+	if nextEffort("max") != "" || nextEffort("low") != "medium" {
+		t.Fatal(nextEffort("max"))
 	}
 }

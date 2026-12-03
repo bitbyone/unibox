@@ -179,6 +179,8 @@ type PlanRequest struct {
 	How   DoAgent
 	// Task is the task it is asked from, whose repositories "these" are.
 	Task string
+	// Asked is the effort asked for first, where the model refused it.
+	Asked string
 }
 
 // planPrompt is the whole of what the agent is told.
@@ -209,8 +211,10 @@ nothing else: no question, no commentary. Choose from the catalog only.
 
 // PlanTasks asks the agent of a running sandbox for a plan, headless, telling
 // progress what it does; a plan unibox refuses is asked again once, with
-// why.
-func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req PlanRequest, progress func(string)) (Plan, error) {
+// why. An effort the agent's model refuses is stepped up to the next one
+// it takes, or left to the model at last, and req says the effort planned
+// with after.
+func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req *PlanRequest, progress func(string)) (Plan, error) {
 	b, err := m.sandbox(sandbox)
 	if err != nil {
 		return Plan{}, err
@@ -222,30 +226,19 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 	}
 	a := FindAgent(agent)
 	var refused error
-	for range 2 {
+	for tries := 0; tries < 2; {
 		progress("asking " + a.ID)
-		args := withEnv(a.Env, a.headlessArgs(command, req.How, planPrompt(c, req, refused)))
-		out, w := io.Pipe()
-		var errout bytes.Buffer
-		cmd := m.SBX.Exec(ctx, b.Name, Command{Args: args, Directory: "/tmp", Output: w, Error: &errout})
-		var answer string
-		var readErr error
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			answer, readErr = agentAnswer(out, progress)
-			_, _ = io.Copy(io.Discard, out)
-		}()
-		runErr := cmd.Run()
-		_ = w.Close()
-		wg.Wait()
-		switch {
-		case readErr != nil:
-			return Plan{}, fmt.Errorf("%s could not plan: %w", a.ID, readErr)
-		case runErr != nil && answer == "":
-			return Plan{}, fmt.Errorf("%s could not plan: %s: %w", a.ID, firstLine(errout.String()), runErr)
+		answer, err := m.askAgent(ctx, b.Name, a, command, req.How, planPrompt(c, *req, refused), progress)
+		if err != nil && req.How.Effort != "" && effortRefused(err) {
+			was := req.How.Effort
+			req.Effort(nextEffort(was))
+			progress(fmt.Sprintf("%s refused effort %s, trying %s", a.ID, was, cmpOr(req.How.Effort, "its default")))
+			continue
 		}
+		if err != nil {
+			return Plan{}, err
+		}
+		tries++
 		p, err := readPlan(answer)
 		if err == nil {
 			err = c.CheckPlan(&p)
@@ -256,6 +249,61 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 		refused = err
 	}
 	return Plan{}, fmt.Errorf("%s planned nothing unibox can start: %w", a.ID, refused)
+}
+
+// Effort changes the effort planned with, keeping the effort asked for
+// the first time in Asked, as the person is told what became of it.
+func (r *PlanRequest) Effort(effort string) {
+	if r.Asked == "" {
+		r.Asked = r.How.Effort
+	}
+	r.How.Effort = effort
+}
+
+// askAgent runs the agent headless once, and says its answer.
+func (m *Manager) askAgent(ctx context.Context, sandbox string, a Agent, command []string, how DoAgent, prompt string, progress func(string)) (string, error) {
+	args := withEnv(a.Env, a.headlessArgs(command, how, prompt))
+	out, w := io.Pipe()
+	var errout bytes.Buffer
+	cmd := m.SBX.Exec(ctx, sandbox, Command{Args: args, Directory: "/tmp", Output: w, Error: &errout})
+	var answer string
+	var readErr error
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		answer, readErr = agentAnswer(out, progress)
+		_, _ = io.Copy(io.Discard, out)
+	}()
+	runErr := cmd.Run()
+	_ = w.Close()
+	wg.Wait()
+	switch {
+	case readErr != nil:
+		return "", fmt.Errorf("%s could not plan: %w", a.ID, readErr)
+	case runErr != nil && answer == "":
+		return "", fmt.Errorf("%s could not plan: %s: %w", a.ID, firstLine(cmpOr(errout.String(), answer)), runErr)
+	}
+	return answer, nil
+}
+
+// effortRefused says whether an agent failed for the reasoning effort it
+// was asked, which a model may not take, as copilot's claude-opus-5.5
+// takes no minimal.
+func effortRefused(err error) bool {
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "effort") && (strings.Contains(s, "not supported") || strings.Contains(s, "unsupported") ||
+		strings.Contains(s, "invalid") || strings.Contains(s, "not available") || strings.Contains(s, "not allowed"))
+}
+
+// nextEffort is the effort after one refused, or none - the model's own -
+// after the last.
+func nextEffort(effort string) string {
+	i := slices.Index(Efforts, effort)
+	if i < 0 || i+1 >= len(Efforts) {
+		return ""
+	}
+	return Efforts[i+1]
 }
 
 // LaunchPlan opens an approved plan's tasks as it lays them out, from

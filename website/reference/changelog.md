@@ -68,6 +68,9 @@ Ready for sbx 0.55.
 
 ### Fixes
 
+- **unibox do no longer fails on an effort the model does not take.** The
+  next effort the model takes plans instead, and unibox says which.
+  [A light model, a low effort](/guide/do#a-light-model-a-low-effort)
 - **Tasks started together no longer fail but the first.** A task
   prepared while another is prepared in the same sandbox waits for it,
   saying so, rather than stopping with "resource is busy".
