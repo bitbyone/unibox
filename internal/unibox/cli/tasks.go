@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"cmp"
 	"fmt"
 	"strings"
@@ -186,7 +187,7 @@ func oneSource(req *unibox.Request, args []string) error {
 
 func (o *options) taskCommand(name string) *cobra.Command {
 	var req unibox.Request
-	var defaults, only bool
+	var defaults, only, hold bool
 	c := &cobra.Command{Use: name + " [directory|url] [-- agent-args...]", Short: map[string]string{"check": "Explain what a task needs before it can start", "prepare": "Prepare a task in a sandbox: its directories mounted, or cloned from the forge", "run": "Prepare a task and run its agent, or a shell, in this terminal (unibox resume runs it again)"}[name]}
 	taskFlags(c, &req)
 	c.Flags().BoolVar(&defaults, "defaults", false, "Take also the env's indexed repositories that say default: on, as task new picks them to begin with")
@@ -199,9 +200,21 @@ func (o *options) taskCommand(name string) *cobra.Command {
 		rmFlag(c, &req.Remove)
 		c.Flags().StringVar(&req.Prompt, "prompt", "", "A first message the agent starts on, in its interactive session")
 		c.Flags().StringVar(&req.Model, "model", "", "The model the agent runs on, as it names them, rather than its default")
+		// Said by a terminal unibox opened for the task, which would close
+		// with what went wrong before the person could read it.
+		c.Flags().BoolVar(&hold, "hold", false, "Wait for enter before a failed start ends")
+		_ = c.Flags().MarkHidden("hold")
 		c.Flags().StringVar(&req.Effort, "effort", "", "The reasoning effort the agent runs with - low, medium, high and more, as its model takes - rather than its default")
 	}
-	c.RunE = func(cmd *cobra.Command, args []string) error {
+	c.RunE = func(cmd *cobra.Command, args []string) (err error) {
+		if hold {
+			defer func() {
+				if err != nil && o.canAsk() {
+					fmt.Fprintf(o.log, "unibox: %v\n\nenter closes this", err)
+					_, _ = bufio.NewReader(o.input).ReadString('\n')
+				}
+			}()
+		}
 		extra := []string{}
 		if n := cmd.ArgsLenAtDash(); n >= 0 {
 			extra = args[n:]

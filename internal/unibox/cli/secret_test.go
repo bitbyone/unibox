@@ -1058,6 +1058,18 @@ func TestTheEnvsReposAreNamedAndEveryNewTaskTakesThoseThatSayAlways(t *testing.T
 	if json.Unmarshal([]byte(out), &check) != nil || len(check.Repositories) != 2 || check.Repositories[0].URL != "https://gitlab.example.com/x/api.git" || check.Repositories[0].Branch != "develop" || check.Repositories[1].Name != "adrs" || check.Repositories[1].Mounted {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	// A file of the name where unibox runs - a binary built there - is no
+	// checkout, and the name stays the index's.
+	here := t.TempDir()
+	if err := os.WriteFile(filepath.Join(here, "api"), []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(here)
+	out, _, err = run(t, paths, "", "task", "check", "api", "--json")
+	check = api.Check{}
+	if json.Unmarshal([]byte(out), &check) != nil || len(check.Repositories) == 0 || check.Repositories[0].URL != "https://gitlab.example.com/x/api.git" {
+		t.Fatalf("%v\n%s", err, out)
+	}
 	// A branch given wins over the index's.
 	out, _, _ = run(t, paths, "", "task", "check", "api", "--branch", "fix-1", "--json")
 	if json.Unmarshal([]byte(out), &check) != nil || check.Repositories[0].Branch != "fix-1" || check.Repositories[1].Branch != "main" {

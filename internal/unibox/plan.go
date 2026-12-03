@@ -264,7 +264,8 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 func LaunchPlan(ctx context.Context, l Launcher, unibox string, at Opening, p Plan) []string {
 	terminals := []Terminal{}
 	for _, t := range p.Tasks {
-		terminals = append(terminals, Terminal{t.Name, append([]string{unibox}, t.RunArgs()...)})
+		// What goes wrong stays on its terminal until the person reads it.
+		terminals = append(terminals, Terminal{t.Name, append(append([]string{unibox}, t.RunArgs()...), "--hold")})
 	}
 	at.Layout, at.Session, at.Window, at.Here = p.Layout, p.Session, cmpOr(p.Title, p.Tasks[0].Name), p.Where == "here"
 	errs := l.Open(ctx, at, terminals)
