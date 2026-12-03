@@ -59,7 +59,7 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 			t.Errorf("%+v: %v, want %q", task, err, want)
 		}
 	}
-	if err := (&Plan{Layout: "grid", Tasks: []PlannedTask{{Name: "a", Prompt: "x"}}}).check(c); err == nil || !strings.Contains(err.Error(), "layout") {
+	if err := (&Plan{Layout: "spiral", Tasks: []PlannedTask{{Name: "a", Prompt: "x"}}}).check(c); err == nil || !strings.Contains(err.Error(), "layout") {
 		t.Errorf("an unknown layout: %v", err)
 	}
 	seven := Plan{Layout: "columns"}
@@ -361,5 +361,28 @@ func TestWhatAnAgentIsToldNamesNoTerminal(t *testing.T) {
 				t.Errorf("%s names %q", name, word)
 			}
 		}
+	}
+}
+
+func TestAGridOpensRowsOfEqualColumns(t *testing.T) {
+	t.Parallel()
+	for n, want := range map[int][]Placement{
+		// 2x2: the second row below the first, then each row split right.
+		4: {{0, -1, "", 0}, {2, 0, "below", 50}, {1, 0, "right", 50}, {3, 2, "right", 50}},
+		// 3 by 2, the last row shorter.
+		5: {{0, -1, "", 0}, {3, 0, "below", 50}, {1, 0, "right", 66}, {2, 1, "right", 50}, {4, 3, "right", 50}},
+		1: {{0, -1, "", 0}},
+	} {
+		if got := Placements("grid", n); !slices.Equal(got, want) {
+			t.Errorf("%d: %v", n, got)
+		}
+	}
+	for n, want := range map[int][2]int{1: {1, 1}, 2: {2, 1}, 3: {2, 2}, 4: {2, 2}, 6: {3, 2}, 9: {3, 3}} {
+		if cols, rows := GridSize(n); cols != want[0] || rows != want[1] {
+			t.Errorf("%d: %d by %d", n, cols, rows)
+		}
+	}
+	if err := (&Plan{Layout: "grid", Tasks: []PlannedTask{{Name: "a"}, {Name: "b"}}}).check(catalogFixture()); err != nil {
+		t.Fatal(err)
 	}
 }

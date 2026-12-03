@@ -35,7 +35,9 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    rows - as you name them, or by the work.
 
 Ask in your words: "in a new session", "side by side" or "vsplits", "one
-above another", "each in its own tab", "removed when done", "empty" for a
+above another" or "hsplits", "a grid" or "2x2" - rows of equal columns,
+as square as they go, at most nine - "each in its own tab", "removed
+when done", "empty" for a
 task whose agent waits for you rather than starting on work. The plan
 says each as a field - session, layout, rm, a task with no first
 message - never in what the task's agent is told.

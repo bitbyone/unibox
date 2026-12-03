@@ -260,6 +260,9 @@ func planText(p unibox.Plan) string {
 		fmt.Fprintf(&b, "\nopened side by side in window %s\n", cmp.Or(p.Title, p.Tasks[0].Name))
 	case "rows":
 		fmt.Fprintf(&b, "\nopened one above another in window %s\n", cmp.Or(p.Title, p.Tasks[0].Name))
+	case "grid":
+		cols, rows := unibox.GridSize(len(p.Tasks))
+		fmt.Fprintf(&b, "\nopened in a grid of %d by %d in window %s\n", cols, rows, cmp.Or(p.Title, p.Tasks[0].Name))
 	default:
 		fmt.Fprintln(&b, "\nopened each in a window of its own")
 	}

@@ -32,19 +32,19 @@ func (r rexLauncher) Name() string { return "Rex" }
 
 // Open starts the commands behind the window in use, where the person
 // goes when they are ready, or in a new session: a window each, or one new
-// window of them in columns or rows, each split from the one before so
-// they share it alike. A terminal is labelled with its title; a window of
-// its own is named by it, one of several by window.
+// window of them as layout lays them out. A terminal is labelled with its
+// title; a window of its own is named by it, one of several by window.
 func (r rexLauncher) Open(ctx context.Context, layout, session, window string, terminals []Terminal) []error {
 	errs := make([]error, len(terminals))
-	split := map[string]string{"columns": "right", "rows": "below"}[layout]
-	sessionID, anchor := "", ""
-	for i, t := range terminals {
+	blocks := make([]string, len(terminals))
+	sessionID := ""
+	for n, step := range Placements(layout, len(terminals)) {
+		t := terminals[step.Index]
 		name := t.Title
-		if split != "" {
+		if layout != "" && layout != "windows" {
 			name = window
 		}
-		if i == 0 && session != "" {
+		if n == 0 && session != "" {
 			// A new session's first window holds the first terminal.
 			out, err := r.output(ctx, append([]string{"new", session, "--window", name, "--json", "--shell=none", "--"}, t.Command...))
 			var made struct {
@@ -53,15 +53,15 @@ func (r rexLauncher) Open(ctx context.Context, layout, session, window string, t
 					Blocks []string `json:"block_ids"`
 				} `json:"initial_windows"`
 			}
-			if errs[i] = err; err != nil {
+			if errs[step.Index] = err; err != nil {
 				continue
 			}
 			if err := json.Unmarshal([]byte(out), &made); err != nil || len(made.Windows) == 0 || len(made.Windows[0].Blocks) == 0 {
-				errs[i] = fmt.Errorf("rex said nothing of the session it made: %s", strings.TrimSpace(out))
+				errs[step.Index] = fmt.Errorf("rex said nothing of the session it made: %s", strings.TrimSpace(out))
 				continue
 			}
-			sessionID, anchor = made.Session, made.Windows[0].Blocks[0]
-			label := fmt.Sprintf(`{"block_id":%q,"label":%q}`, anchor, t.Title)
+			sessionID, blocks[step.Index] = made.Session, made.Windows[0].Blocks[0]
+			label := fmt.Sprintf(`{"block_id":%q,"label":%q}`, blocks[step.Index], t.Title)
 			_ = r.run(ctx, []string{"api", "call", "-s", sessionID, "session.set_block_label", label})
 			continue
 		}
@@ -69,14 +69,15 @@ func (r rexLauncher) Open(ctx context.Context, layout, session, window string, t
 		if sessionID != "" {
 			args = append(args, "-s", sessionID)
 		}
-		if split != "" && anchor != "" {
-			// The rest's share of what the one before holds: two thirds,
-			// then a half, of three.
-			left := len(terminals) - i
-			args = append(args, "-b", anchor, "--split="+split, "--ratio", strconv.Itoa(100*left/(left+1)))
+		if step.Anchor >= 0 {
+			if blocks[step.Anchor] == "" {
+				errs[step.Index] = fmt.Errorf("the terminal it splits from did not start")
+				continue
+			}
+			args = append(args, "-b", blocks[step.Anchor], "--split="+step.Split, "--ratio", strconv.Itoa(step.Ratio))
 		}
 		out, err := r.output(ctx, append(append(args, "--"), t.Command...))
-		if errs[i] = err; err != nil {
+		if errs[step.Index] = err; err != nil {
 			continue
 		}
 		var made struct {
@@ -84,11 +85,11 @@ func (r rexLauncher) Open(ctx context.Context, layout, session, window string, t
 			Blocks []string `json:"block_ids"`
 		}
 		_ = json.Unmarshal([]byte(out), &made)
-		if (anchor == "" || split == "") && made.Window != "" && name != "" {
+		if step.Anchor < 0 && made.Window != "" && name != "" {
 			_ = r.run(ctx, []string{"window", "rename", made.Window, name})
 		}
 		if len(made.Blocks) > 0 {
-			anchor = made.Blocks[0]
+			blocks[step.Index] = made.Blocks[0]
 		}
 	}
 	return errs

@@ -186,6 +186,7 @@ var plannedName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 const (
 	maxPlannedTasks = 12
 	maxSplit        = 6
+	maxGrid         = 9
 )
 
 // CheckPlan refuses a plan that names what the catalog does not have, or
@@ -208,10 +209,14 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	case "", "windows":
 	case "columns", "rows":
 		if len(p.Tasks) > maxSplit {
-			return fmt.Errorf("%d tasks are too many for one window's %s; at most %d, or windows", len(p.Tasks), p.Layout, maxSplit)
+			return fmt.Errorf("%d tasks are too many for one window's %s; at most %d, else grid or windows", len(p.Tasks), p.Layout, maxSplit)
+		}
+	case "grid":
+		if len(p.Tasks) > maxGrid {
+			return fmt.Errorf("%d tasks are too many for one window's grid; at most %d, else windows", len(p.Tasks), maxGrid)
 		}
 	default:
-		return fmt.Errorf("layout %q is none unibox knows: windows, columns or rows", p.Layout)
+		return fmt.Errorf("layout %q is none unibox knows: windows, columns, rows or grid", p.Layout)
 	}
 	taken := map[string]bool{}
 	for _, t := range c.Tasks {
@@ -586,12 +591,17 @@ const PlanFormat = `What the words mean
     windows (or left out) - a window each, named by its task.
   - "splits", "side by side", "vsplit", "vertical splits", "columns":
     layout columns - one window of the tasks left to right.
-  - "one above another", "hsplit", "horizontal splits", "rows": layout
-    rows - one window of them top to bottom.
+  - "one above another", "hsplit", "horizontal splits", "stacked",
+    "rows": layout rows - one window of them top to bottom.
+  - "a grid", "2x2", "tiles", "quadrants", "both vertical and
+    horizontal splits": layout grid - one window of them in rows of
+    equal columns, as square as it goes: 4 as 2x2, 6 as 3 by 2, 9 as
+    3x3, the last row shorter when they do not fill it.
   - "remove it when done", "temporary", "--rm", "throwaway": rm true.
   - "empty", "blank", "idle", "just open", "nothing to do yet": no
     prompt - the agent starts and waits for the person.
-  A layout holds at most six tasks; more go to windows.
+  Columns or rows hold at most six tasks, a grid nine; more go to
+  windows.
 
 What you can do, and cannot
 
@@ -629,8 +639,9 @@ The plan
 - summary: the person's ask in a line, as they read it before approving.
 - session: a name opens the tasks in a new terminal session of that
   name; left out, they open in the session in use.
-- layout: windows (or left out), columns or rows, as above. title: the
-  window's name for columns or rows, a word or two of the work.
+- layout: windows (or left out), columns, rows or grid, as above. title:
+  the window's name for columns, rows or a grid, a word or two of the
+  work.
 - tasks, each:
   - name: lower case letters, digits and dashes, at most 48, not taken.
   - env: the catalog's; left out, the context's env.
@@ -658,6 +669,8 @@ Examples
 - "two empty tasks side by side in a new session, removed when done":
   session "scratch", layout columns, title "scratch", two tasks of no
   repository, rm true, no prompt.
+- "a new session idk with 4 agent panes in a grid": session "idk",
+  layout grid, title "idk", four tasks of no repository, no prompt.
 - "review payments for security with codex, write it up in /sec":
   one task holding payments, agent codex, prompt "Review the payments
   repository for security issues ... Write the findings to /sec/...".
@@ -714,4 +727,64 @@ func (m *Manager) DoAgent(b api.Sandbox, env Env, agent string, how DoAgent) (st
 	model, _ := m.Config.DoSetting(env.Name, "do_model")
 	effort, _ := m.Config.DoSetting(env.Name, "do_effort")
 	return agent, DoAgent{Model: cmpOr(how.Model, model, team.Model), Effort: cmpOr(how.Effort, effort, team.Effort)}
+}
+
+// Placement is where one of a plan's terminals opens: a window of its own
+// (Anchor -1), or split from the terminal of index Anchor towards Split,
+// right or below, taking Ratio percent of it.
+type Placement struct {
+	Index, Anchor int
+	Split         string
+	Ratio         int
+}
+
+// GridSize is the columns and rows of a grid of n: as square as it goes,
+// wider than tall.
+func GridSize(n int) (cols, rows int) {
+	for cols = 1; cols*cols < n; cols++ {
+	}
+	return cols, (n + cols - 1) / cols
+}
+
+// Placements are where a layout opens n terminals, in the order they are
+// made, each after the one it splits from. Each split takes the share
+// that leaves those of a row, or the rows, alike: of three, two thirds,
+// then a half.
+func Placements(layout string, n int) []Placement {
+	share := func(left int) int { return 100 * left / (left + 1) }
+	out := []Placement{}
+	switch layout {
+	case "columns", "rows":
+		split := map[string]string{"columns": "right", "rows": "below"}[layout]
+		for i := range n {
+			if i == 0 {
+				out = append(out, Placement{0, -1, "", 0})
+				continue
+			}
+			out = append(out, Placement{i, i - 1, split, share(n - i)})
+		}
+	case "grid":
+		cols, rows := GridSize(n)
+		// The first of each row below the one before, then each row's
+		// others right of the one before them.
+		for r := range rows {
+			if r == 0 {
+				out = append(out, Placement{0, -1, "", 0})
+				continue
+			}
+			out = append(out, Placement{r * cols, (r - 1) * cols, "below", share(rows - r)})
+		}
+		for r := range rows {
+			width := min(cols, n-r*cols)
+			for c := 1; c < width; c++ {
+				i := r*cols + c
+				out = append(out, Placement{i, i - 1, "right", share(width - c)})
+			}
+		}
+	default:
+		for i := range n {
+			out = append(out, Placement{i, -1, "", 0})
+		}
+	}
+	return out
 }
