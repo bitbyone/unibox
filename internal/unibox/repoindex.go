@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -29,6 +30,16 @@ type IndexedRepo struct {
 	// DefaultFrom the one that says its Default.
 	From        string `yaml:"-" json:"from,omitempty"`
 	DefaultFrom string `yaml:"-" json:"default_from,omitempty"`
+	// TeamDescription and YourDescription are what the team's files and
+	// the person say of it, each the last of its layers; Description is
+	// both, the person's after the team's, as neither replaces the other.
+	TeamDescription string `yaml:"-" json:"team_description,omitempty"`
+	YourDescription string `yaml:"-" json:"your_description,omitempty"`
+}
+
+// yours says whether a layer is the person's rather than the team's.
+func yours(from string) bool {
+	return from == FromYours || from == FromYoursAll || from == FromYoursEnvRepo
 }
 
 // isPath says whether an address is a directory of the host rather than a
@@ -183,7 +194,12 @@ func layerRepos(out map[string]IndexedRepo, layer map[string]IndexedRepo, from s
 			was.Ref = r.Ref
 		}
 		if r.Description != "" {
-			was.Description = r.Description
+			if yours(from) {
+				was.YourDescription = r.Description
+			} else {
+				was.TeamDescription = r.Description
+			}
+			was.Description = strings.Join(slices.DeleteFunc([]string{was.TeamDescription, was.YourDescription}, func(s string) bool { return s == "" }), "\n\n")
 		}
 		if r.Context != nil {
 			was.Context = r.Context
@@ -345,7 +361,8 @@ func (m *Manager) SetRepoDefault(s Scope, name, def string) error {
 
 // SetRepoDescription says what a repository of the env is, for the person,
 // in the scope s says - shown where it is picked, and told to the agent
-// that plans - over the team's; "" takes the person's back.
+// that plans - after the team's, which it leaves be; "" takes the
+// person's back.
 func (m *Manager) SetRepoDescription(s Scope, name, description string) error {
 	if s.Env == "" {
 		return fmt.Errorf("say the env whose repository %s to describe", name)

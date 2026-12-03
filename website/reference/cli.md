@@ -461,15 +461,18 @@ address, and a directory is kept as its checkout's top under `~`, the
 same from wherever a task starts.
 `default` writes your say for the env, or with `--env-repo` its
 repository's envs, into `config.yaml`, over the team's; `-` takes it back.
-`describe` says in short what a repository is and what you call it, over
-the team's description alike; it is shown in the lists, and `unibox do`'s
+`describe` says in short what a repository is and what you call it,
+after the team's description, which stays - yours replaces yours alone;
+both are shown in the lists, and `unibox do`'s
 agent is told it, so "the ng frontend" finds `fe-my2n`. `--ai` has
 `unibox do`'s agent (its agent, model and effort) write it: the
 repository is read in the env's sandbox, in a task of its own removed
 after - a checkout of yours cloned from its forge, mounted only where it
 has none - from its README and agent instructions to its code where those
-leave it unclear. It is written at once, asking nothing, and printed;
-`--json` gives `{env, repo, description}`, for a tool calling it in the
+leave it unclear: the project, its purpose, responsibilities and names,
+not its technology, and what the team's description leaves out. It is
+written at once, asking nothing, and printed;
+`--json` gives `{env, repo, description}`, yours alone,, for a tool calling it in the
 background. `rm` forgets one
 of yours; the team's stay.
 List keys: `/` filter, `n` new task with it, `space` off/on/always, `a`

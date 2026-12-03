@@ -252,8 +252,9 @@ about it. Keep command output short: pipe through `head`, `tail` or
   picked is a task of no repository (`Request.Bare`), named as typed or
   made up (`FreshTaskName`); a session starts in a task's one repository
   only when it is worked in (`sessionDir`).
-  A repository's `description` (the team's, or the person's by `repo
-  describe`, `e` in the list) is shown where it is picked and told to
+  A repository's `description` is the team's, then the person's after it
+  (`repo describe`, `e` in the list; `TeamDescription`,
+  `YourDescription`), neither replacing the other, and is shown where it is picked and told to
   `unibox do`'s agent in the catalog, which finds a repository by it.
   `repo describe --ai` (`DescribeRepo`, `describe.go`) has the do agent
   write one headless in a task of its own, a context repository cloned

@@ -91,7 +91,7 @@ func (m *Manager) DescribeRepo(ctx context.Context, s Scope, name string, progre
 	dir := path.Join(prepared.Directory, name)
 	for {
 		progress("asking " + a.ID)
-		answer, err := m.askAgent(ctx, sandbox, dir, a, command, how, describePrompt(name, dir), progress)
+		answer, err := m.askAgent(ctx, sandbox, dir, a, command, how, describePrompt(name, dir, r.TeamDescription), progress)
 		if err != nil && how.Effort != "" && effortRefused(err) {
 			how.Effort = nextEffort(how.Effort)
 			continue
@@ -110,27 +110,42 @@ func (m *Manager) DescribeRepo(ctx context.Context, s Scope, name string, progre
 	}
 }
 
-// describePrompt is all the describing agent is told.
-func describePrompt(name, dir string) string {
-	return fmt.Sprintf(`Describe the repository %s, at %s, for an index that people and tools
-pick repositories from by what they are and what they are called.
+// describePrompt is all the describing agent is told: the project, not
+// its technology, as it is picked by what it is about; what the team says
+// of it already is not said again.
+func describePrompt(name, dir, team string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `Describe the project in the repository %s, at %s, for an index that
+people and tools pick repositories from by what they are about and what
+they are called.
 
 Explore it quickly: its README first, then AGENTS.md, CLAUDE.md or the
-like and its docs, and its code only where those leave it unclear - its
-top directories, its build files, a main package. Change nothing, build
-nothing, run no tests, fetch nothing.
+like and its docs, and its code only where those leave it unclear. Change
+nothing, build nothing, run no tests, fetch nothing.
 
 Answer with the description alone: plain text, two or three short
 paragraphs, no heading, no list, no markdown, at most about 150 words.
-Say only what matters:
-- what the project is and what it is mainly about;
-- what it mainly contains and what it is responsible for, and what it is
-  not, where that tells it from its neighbours;
-- the names it goes by and its own terms - product, service and domain
-  names, abbreviations, what its team may call it - by which someone may
-  ask for it without saying %s.
-Say nothing of how well it is documented, nor of how you explored it.
+Say what matters of the project:
+- what it is and what it is for: the product or business area it serves,
+  who uses it, the problem it solves;
+- what it is responsible for, and what it is not, where that tells it
+  from the projects beside it;
+- the names it goes by and its own terms - product, service, feature and
+  domain names, abbreviations, what its team calls it - by which someone
+  may ask for it without saying %s.
+Leave out its technologies - languages, frameworks, libraries, build
+tools, module layout - unless one is what the project is about. Say
+nothing of how well it is documented, nor of how you explored it.
 `, name, dir, name)
+	if team != "" {
+		fmt.Fprintf(&b, `
+The team describes it already, and your description is added after
+theirs: say what theirs leaves out, never what it says.
+
+%s
+`, team)
+	}
+	return b.String()
 }
 
 var fence = regexp.MustCompile("(?s)^```[a-z]*\n(.*)\n```$")

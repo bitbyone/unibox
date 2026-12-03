@@ -66,3 +66,14 @@ func TestADescriptionIsCleanedAndKeptShort(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestTheDescribingAgentIsToldTheTeamsToAddToIt(t *testing.T) {
+	t.Parallel()
+	with := describePrompt("fe", "/work/x/fe", "The customer portal.")
+	if !strings.Contains(with, "The customer portal.") || !strings.Contains(with, "never what it says") {
+		t.Fatal(with)
+	}
+	if without := describePrompt("fe", "/work/x/fe", ""); strings.Contains(without, "The team describes it") || !strings.Contains(without, "Leave out its technologies") {
+		t.Fatal(without)
+	}
+}

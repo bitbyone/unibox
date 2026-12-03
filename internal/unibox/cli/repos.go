@@ -177,16 +177,19 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 			return cobra.ExactArgs(1)(cmd, args)
 		}
 		return cobra.ExactArgs(2)(cmd, args)
-	}, Short: "Say in short what a repository is, over the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
+	}, Short: "Say in short what a repository is, after the team's, for you", Long: `Say in short what a repository of the env is, and what you call it where
 that differs from its name - "the ng frontend" of fe-my2n. It is shown
 where the repository is picked, and unibox do's agent is told it, so it
-finds the repository by what you call it. A team's repository is
-described for you alone; - takes your description back.
+finds the repository by what you call it. Yours comes after the team's
+description, which stays as it is, and replaces yours alone; - takes
+yours back.
 
 --ai has unibox do's agent write it: the repository is read in the env's
 sandbox, in a task of its own removed after, from its README and agent
-instructions to its code where those leave it unclear. The description
-is written at once, asking nothing, and printed (--json for tools).`, RunE: func(cmd *cobra.Command, args []string) error {
+instructions to its code where those leave it unclear - the project, not
+its technology, adding to the team's description rather than repeating
+it. It is written at once, asking nothing, and printed (--json for
+tools).`, RunE: func(cmd *cobra.Command, args []string) error {
 		name, err := o.envName(envFlag)
 		if err != nil {
 			return err
@@ -429,7 +432,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			if err != nil {
 				return "", err
 			}
-			text, err := o.askText("What is "+name, "In short, with what you call it - unibox do's agent finds it by this; - takes yours back", env.Repos[name].Description, nil)
+			text, err := o.askText("What is "+name, "In short, with what you call it, after the team's - unibox do's agent finds it by this; - takes yours back", env.Repos[name].YourDescription, nil)
 			if err != nil {
 				return "", err
 			}

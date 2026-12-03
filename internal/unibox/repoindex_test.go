@@ -29,7 +29,7 @@ func TestReposAreLayeredFromTheTeamToThePersonsEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]IndexedRepo{
-		"adrs": {URL: "https://gitlab.example.com/arch/adrs.git", Ref: "main", Default: RepoOff, Description: "Decisions", From: FromRepo, DefaultFrom: FromYours},
+		"adrs": {URL: "https://gitlab.example.com/arch/adrs.git", Ref: "main", Default: RepoOff, Description: "Decisions", TeamDescription: "Decisions", From: FromRepo, DefaultFrom: FromYours},
 		"spec": {URL: "https://gitlab.example.com/biz/spec.git", Ref: "develop", Default: RepoOn, From: FromRepo, DefaultFrom: FromEnv},
 		"mine": {URL: "git@github.com:me/notes.git", Default: RepoOff, From: FromYoursAll},
 	}
@@ -163,7 +163,7 @@ func TestAPersonsReposAndPortsAreWrittenForEveryEnvOfAnEnvRepo(t *testing.T) {
 	}
 }
 
-func TestATeamsRepositoryDescribedByThePersonIsToldThePlanner(t *testing.T) {
+func TestThePersonsDescriptionOfATeamsRepositoryIsAddedToTheTeamsAndToldThePlanner(t *testing.T) {
 	m, _ := managerFixture(t)
 	sandboxes := filepath.Dir(m.Config.Envs["dev"].Files[0])
 	write(t, filepath.Join(sandboxes, "dev.unibox.yaml"), "repos:\n  fe-my2n: {url: https://gitlab.example.com/ng/fe-my2n.git, description: Web app}\n")
@@ -179,7 +179,8 @@ func TestATeamsRepositoryDescribedByThePersonIsToldThePlanner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cat.Envs[0].Repos["fe-my2n"]; got.Description != "the ng frontend" || got.URL == "" {
+	// The person's comes after the team's, which stays.
+	if got := cat.Envs[0].Repos["fe-my2n"]; got.Description != "Web app\n\nthe ng frontend" || got.URL == "" {
 		t.Fatalf("%+v", got)
 	}
 	// Taken back, the team's is told again, and nothing of the person's is left.
