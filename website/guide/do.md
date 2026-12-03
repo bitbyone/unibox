@@ -32,7 +32,9 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    "open them side by side" - one window of them in columns or rows, at
    most six, sharing it alike. Each terminal is labelled with its task,
    and a window named by its task, or the plan's title for columns or
-   rows - as you name them, or by the work.
+   rows - as you name them, or by the work. The terminal nearest you is
+   focused when they open: the split beside you, the first new tab, or
+   the new session, shown.
 
 Ask in your words: "in a new session", "side by side" or "vsplits", "one
 above another" or "hsplits", "a grid" or "2x2" - rows of equal columns,

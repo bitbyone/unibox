@@ -302,7 +302,10 @@ about it. Keep command output short: pipe through `head`, `tail` or
   holds to the catalog - and to the checkouts tasks mount, which stay on
   their branch (`sharedCheckout`, also in `resolveForTask`) - checked
   again as it starts (`RecheckPlan`); unibox makes each `unibox run`
-  itself (`RunArgs`) and opens them with `Launcher.Open`. Rex is the one
+  itself (`RunArgs`, with a hidden `--hold` that keeps a failed start on
+  its terminal) and opens them with `Launcher.Open` in an empty directory
+  of unibox's (`PlanDir`), as a name of the index is never a path; the
+  launcher focuses the terminal nearest the person, the first it made. Rex is the one
   launcher, by `REX_SERVER`.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it

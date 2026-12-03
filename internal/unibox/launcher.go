@@ -137,7 +137,27 @@ func (r rexLauncher) Open(ctx context.Context, o Opening, terminals []Terminal) 
 			blocks[step.Index] = made.Blocks[0]
 		}
 	}
+	r.focus(ctx, sessionID, blocks, steps)
 	return errs
+}
+
+// focus goes to the terminal of a plan nearest the person: the first one
+// made, which a split here is beside them, a tab is in their session, and
+// a session's first is its first window; a new session is shown first.
+func (r rexLauncher) focus(ctx context.Context, sessionID string, blocks []string, steps []Placement) {
+	for _, step := range steps {
+		block := blocks[step.Index]
+		if block == "" {
+			continue
+		}
+		if sessionID != "" {
+			_ = r.run(ctx, []string{"do", "session.select", "session_id=" + sessionID})
+			_ = r.run(ctx, []string{"focus", "-s", sessionID, block})
+			return
+		}
+		_ = r.run(ctx, []string{"focus", block})
+		return
+	}
 }
 
 // Dialog starts a command floating over the asking session's window, and

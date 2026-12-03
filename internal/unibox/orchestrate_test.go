@@ -321,14 +321,16 @@ esac
 	if got := open("columns", "", terminals); got != "run --focus=false --shell=none --json --label a -- u run a\n"+
 		"window rename window:1 refunds\n"+
 		"run --focus=false --shell=none --json --label b -b block:1 --split=right --ratio 66 -- u run b\n"+
-		"run --focus=false --shell=none --json --label c -b block:2 --split=right --ratio 50 -- u run c\n" {
+		"run --focus=false --shell=none --json --label c -b block:2 --split=right --ratio 50 -- u run c\n"+
+		"focus block:1\n" {
 		t.Fatalf("columns: %s", got)
 	}
 	// A window of its own is named by its task.
 	if got := open("", "", terminals[:2]); got != "run --focus=false --shell=none --json --label a -- u run a\n"+
 		"window rename window:1 a\n"+
 		"run --focus=false --shell=none --json --label b -- u run b\n"+
-		"window rename window:2 b\n" {
+		"window rename window:2 b\n"+
+		"focus block:1\n" {
 		t.Fatalf("windows: %s", got)
 	}
 	// Here, split from the person's terminal, which shares the window
@@ -337,7 +339,8 @@ esac
 	mine := rexLauncher{rex: r.rex, block: "block:me"}
 	mine.Open(context.Background(), Opening{Here: true, Window: "refunds", Dir: "/start"}, terminals[:2])
 	if got, _ := os.ReadFile(log); string(got) != "run --focus=false --shell=none --json --label a --cwd /start -b block:me --split=right --ratio 66 -- u run a\n"+
-		"run --focus=false --shell=none --json --label b --cwd /start -b block:1 --split=right --ratio 50 -- u run b\n" {
+		"run --focus=false --shell=none --json --label b --cwd /start -b block:1 --split=right --ratio 50 -- u run b\n"+
+		"focus block:1\n" {
 		t.Fatalf("here: %s", got)
 	}
 	// Asked from another terminal, here is that one.
@@ -349,7 +352,9 @@ esac
 	// In a new session, its first window holds the first.
 	if got := open("columns", "work", terminals[:2]); got != "new work --window refunds --json --shell=none -- u run a\n"+
 		"api call -s session:s session.set_block_label {\"block_id\":\"block:1\",\"label\":\"a\"}\n"+
-		"run --focus=false --shell=none --json --label b -s session:s -b block:1 --split=right --ratio 50 -- u run b\n" {
+		"run --focus=false --shell=none --json --label b -s session:s -b block:1 --split=right --ratio 50 -- u run b\n"+
+		"do session.select session_id=session:s\n"+
+		"focus -s session:s block:1\n" {
 		t.Fatalf("a new session: %s", got)
 	}
 }
