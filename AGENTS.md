@@ -337,7 +337,7 @@ about it. Keep command output short: pipe through `head`, `tail` or
   `checkResume`, and `choose` puts several to the person to pick one
   (`askPlan`). `unibox resume` alone does the same matching itself
   (`TasksAt`), with no agent: one task resumes at once, several are
-  listed.
+  asked about in a line, none is an error - never the list of every task.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it
   stays and says so. Unibox's own AGENTS.md and its CLAUDE.md link are no

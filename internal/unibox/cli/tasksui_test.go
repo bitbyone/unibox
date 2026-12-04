@@ -239,3 +239,22 @@ func TestALockedTaskIsRedAndNotRemoved(t *testing.T) {
 		t.Fatalf("a locked task was removed: %+v", m.chosen)
 	}
 }
+
+// TestResumeAloneStartsNothingWhereNoTaskIs: unibox resume alone, in a
+// checkout no task holds, says so and lists nothing to choose from.
+func TestResumeAloneStartsNothingWhereNoTaskIs(t *testing.T) {
+	t.Parallel()
+	paths := cliFixture(t)
+	addSandboxes(t, paths, "dev")
+	var out, log bytes.Buffer
+	o := &options{paths: paths, input: strings.NewReader("q"), output: &out, log: &log, interactive: true}
+	root := o.root()
+	root.SetArgs([]string{"resume"})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "no task holds") {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	if strings.Contains(log.String(), "dev-task") || strings.Contains(out.String(), "dev-task") {
+		t.Fatalf("the tasks were listed:\n%s%s", out.String(), log.String())
+	}
+}

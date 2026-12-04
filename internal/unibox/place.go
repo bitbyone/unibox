@@ -39,12 +39,23 @@ func (p Place) Holds(t api.Task) bool {
 		return false
 	}
 	for _, r := range t.Repositories {
-		same := r.HostPath != "" && filepath.Clean(r.HostPath) == p.Dir || p.Remote != "" && sameAddress(r.URL, p.Remote)
+		same := r.HostPath != "" && samePath(r.HostPath, p.Dir) || p.Remote != "" && sameAddress(r.URL, p.Remote)
 		if same && (p.Branch == "" || r.Branch == "" || r.Branch == p.Branch) {
 			return true
 		}
 	}
 	return false
+}
+
+// samePath says whether two paths are one directory, a symbolic link on
+// the way or not - /tmp and /private/tmp on a Mac.
+func samePath(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
 }
 
 // TasksAt are the tasks of every sandbox that hold a place, by name.

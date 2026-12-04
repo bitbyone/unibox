@@ -111,7 +111,8 @@ unibox resume                    # the task of the checkout you are in, on its b
 
 `unibox resume` alone resumes, here, the task that holds the checkout you
 are in on its branch - mounted, or cloned from it or from its origin. With
-several such tasks it lists them to pick one; with none, every task.
+several such tasks it asks which, in a line; with none it says so and
+starts nothing.
 `--prompt` gives the agent a message to go on with.
 
 A task keeps its repositories, branches and agent; `run` with the same

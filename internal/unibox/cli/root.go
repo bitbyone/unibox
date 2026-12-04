@@ -516,20 +516,12 @@ func (o *options) allTasks(cmd *cobra.Command, sandbox string) ([]api.Task, []ap
 // shell in it, name or remove it. Naming and removing come back to the
 // list; resuming takes the terminal and ends it.
 func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
-	return o.tasksUIOf(cmd, sandbox, nil)
-}
-
-// tasksUIOf is tasksUI of these tasks alone, by ID; nil is every task.
-func (o *options) tasksUIOf(cmd *cobra.Command, sandbox string, only []string) error {
 	ctx := cmd.Context()
 	last, removeErr := "", ""
 	for {
 		_, _, rows, err := o.allTasks(cmd, sandbox)
 		if err != nil {
 			return err
-		}
-		if only != nil {
-			rows = slices.DeleteFunc(rows, func(r taskRow) bool { return !slices.Contains(only, r.ID) })
 		}
 		if len(rows) == 0 {
 			fmt.Fprintln(o.log, "no tasks yet; unibox run <directory> prepares one")
@@ -621,8 +613,8 @@ func (o *options) resumeCommand() *cobra.Command {
 	c := &cobra.Command{Use: "resume [task] [-- agent-args...]", Args: cobra.ArbitraryArgs, Short: "Run a prepared task's agent again, or a shell in it, in the sandbox that holds it", Long: `Run a prepared task's agent again, or a shell in it, in the sandbox that
 holds it. Without a task at a terminal, it resumes the task of the
 checkout you are in, on its branch - mounted, or cloned from it or its
-origin - here; with several such tasks it lists them to pick one, and
-with none every task.
+origin - here; with several such tasks it asks which, and with none it
+says so and starts nothing.
 
 claude, codex and copilot continue the last conversation they had in the
 task, when they had one there; --new starts them afresh. Other agents
@@ -676,31 +668,47 @@ func (o *options) resumeHere(cmd *cobra.Command, req unibox.Request, args []stri
 	}
 	place := unibox.PlaceOf(cmd.Context(), wd)
 	found := unibox.TasksAt(state, place)
+	where := tildePath(place.Dir)
+	if place.Branch != "" {
+		where += " on " + place.Branch
+	}
+	var task api.Task
 	switch len(found) {
 	case 0:
-		where := tildePath(place.Dir)
-		if place.Branch != "" {
-			where += " on " + place.Branch
-		}
-		fmt.Fprintf(o.log, "no task holds %s; every task:\n", where)
-		return o.tasksUI(cmd, "")
+		// Nothing is guessed: the person asked for the task of here.
+		return fmt.Errorf("no task holds %s; unibox resume <task> resumes another, unibox task lists them", where)
 	case 1:
-		fmt.Fprintf(o.log, "resuming task %s, which holds %s\n", found[0].Name(), tildePath(place.Dir))
-		req.Task = found[0].ID
-		if err := o.preflight(cmd, &req); err != nil {
+		task = found[0]
+	default:
+		// The tasks of here alone, asked in a line: a resume, not the
+		// list of every task to manage.
+		picks := []pick{}
+		for _, t := range found {
+			label := t.Name()
+			if t.Agent != "" {
+				label += " · " + t.Agent
+			}
+			if !t.Created.IsZero() {
+				label += " · made " + ago(t.Created)
+			}
+			picks = append(picks, pick{t.ID, label})
+		}
+		id, err := o.askPick(fmt.Sprintf("%d tasks hold %s - which?", len(found), where), "", picks, picks[0].value)
+		if err != nil {
 			return err
 		}
-		extra := args
-		if n := cmd.ArgsLenAtDash(); n >= 0 {
-			extra = args[n:]
-		}
-		return o.runTask(cmd.Context(), req, extra)
+		task = found[slices.IndexFunc(found, func(t api.Task) bool { return t.ID == id })]
 	}
-	ids := []string{}
-	for _, t := range found {
-		ids = append(ids, t.ID)
+	fmt.Fprintf(o.log, "resuming task %s, which holds %s\n", task.Name(), where)
+	req.Task = task.ID
+	if err := o.preflight(cmd, &req); err != nil {
+		return err
 	}
-	return o.tasksUIOf(cmd, "", ids)
+	extra := args
+	if n := cmd.ArgsLenAtDash(); n >= 0 {
+		extra = args[n:]
+	}
+	return o.runTask(cmd.Context(), req, extra)
 }
 
 func (o *options) shellCommand() *cobra.Command {
