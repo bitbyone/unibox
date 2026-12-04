@@ -51,6 +51,9 @@ type PlannedTask struct {
 	Agent  string `json:"agent,omitempty"`
 	// Rm removes the task when its session ends, as unibox run --rm.
 	Rm bool `json:"rm,omitempty"`
+	// Resume goes on with a task there is, named Name, as unibox resume:
+	// it holds what it held, so it takes no repositories, branch or clone.
+	Resume bool `json:"resume,omitempty"`
 	// Prompt is the agent's first message, the work it is to do; without
 	// one, the agent starts and waits for the person.
 	Prompt string `json:"prompt,omitempty"`
@@ -74,6 +77,10 @@ type Plan struct {
 	// Where is "here" to split the tasks from the person's own terminal,
 	// in the window they are in; unsaid, a new window of the session.
 	Where string `json:"where,omitempty"`
+	// Choose puts the tasks to the person to pick one of, rather than to
+	// start them all: several tasks there are that each fit what was
+	// asked.
+	Choose bool `json:"choose,omitempty"`
 	// Status is pending until the person decides, then approved or
 	// rejected; Results say of each task whether it was started.
 	Status  string   `json:"status"`
@@ -88,6 +95,10 @@ type Catalog struct {
 		Sandbox string `json:"sandbox,omitempty"`
 		// Task is the task asked from, whose repositories "these" are.
 		Task string `json:"task,omitempty"`
+		// Here is where the person asks from: the checkout of their
+		// directory, its branch and origin - "this project", "this
+		// branch", "here".
+		Here *Place `json:"here,omitempty"`
 	} `json:"context"`
 	Envs  []CatalogEnv  `json:"envs"`
 	Tasks []CatalogTask `json:"tasks"`
@@ -128,6 +139,14 @@ type CatalogTask struct {
 	Sandbox string            `json:"sandbox"`
 	Env     string            `json:"env"`
 	Repos   []CatalogTaskRepo `json:"repos,omitempty"`
+	// Here says the task holds the context's here: its checkout, on its
+	// branch - a task to resume for "this project".
+	Here bool `json:"here,omitempty"`
+	// Agent is the agent it last ran, Created when it was made, Active
+	// that a session of it runs now.
+	Agent   string    `json:"agent,omitempty"`
+	Created time.Time `json:"created,omitzero"`
+	Active  bool      `json:"active,omitempty"`
 }
 
 type CatalogTaskRepo struct {
@@ -142,8 +161,17 @@ type CatalogTaskRepo struct {
 // Catalog gathers what the person's envs, sandboxes and tasks are, asked
 // in an env and sandbox, and from a task or "".
 func (m *Manager) Catalog(contextEnv, contextSandbox, task string) (Catalog, error) {
+	return m.CatalogAt(contextEnv, contextSandbox, task, Place{})
+}
+
+// CatalogAt is Catalog asked from a place of the host, whose tasks are
+// marked.
+func (m *Manager) CatalogAt(contextEnv, contextSandbox, task string, here Place) (Catalog, error) {
 	var c Catalog
 	c.Context.Env, c.Context.Sandbox, c.Context.Task = contextEnv, contextSandbox, task
+	if here.Dir != "" {
+		c.Context.Here = &here
+	}
 	for _, name := range slices.Sorted(maps.Keys(m.Config.Envs)) {
 		env, err := m.Config.LoadEnv(name)
 		if err != nil {
@@ -177,7 +205,12 @@ func (m *Manager) Catalog(contextEnv, contextSandbox, task string) (Catalog, err
 	c.Tasks = []CatalogTask{}
 	for _, b := range state.Sandboxes {
 		for _, t := range b.Tasks {
-			ct := CatalogTask{Name: t.Name(), Sandbox: b.Name, Env: b.Env}
+			ct := CatalogTask{Name: t.Name(), Sandbox: b.Name, Env: b.Env, Agent: t.Agent, Created: t.Created, Here: here.Holds(t)}
+			for _, r := range b.Runs {
+				if r.Task == t.ID && m.runActive(r) {
+					ct.Active = true
+				}
+			}
 			for _, r := range t.Repositories {
 				ct.Repos = append(ct.Repos, CatalogTaskRepo{Name: r.Name, Source: cmpOr(r.HostPath, r.URL), Branch: r.Branch, Mounted: r.Mounted})
 			}
@@ -234,13 +267,25 @@ func (c Catalog) CheckPlan(p *Plan) error {
 		return fmt.Errorf("layout %q is none unibox knows: windows, columns, rows or grid", p.Layout)
 	}
 	taken := map[string]bool{}
+	there := map[string]CatalogTask{}
 	for _, t := range c.Tasks {
 		taken[t.Name] = true
+		there[t.Name] = t
+	}
+	resumed := map[string]bool{}
+	if p.Choose && slices.ContainsFunc(p.Tasks, func(t PlannedTask) bool { return !t.Resume }) {
+		return fmt.Errorf("choose puts tasks there are to the person to pick one; every task of it is resume true")
 	}
 	// The plan's own tasks share a checkout as tasks there are do.
 	c.Tasks = slices.Clone(c.Tasks)
 	for i := range p.Tasks {
 		t := &p.Tasks[i]
+		if t.Resume {
+			if err := c.checkResume(t, there, resumed); err != nil {
+				return err
+			}
+			continue
+		}
 		if !plannedName.MatchString(t.Name) {
 			return fmt.Errorf("task %q: a name is lower case letters, digits and dashes, at most 48", t.Name)
 		}
@@ -300,6 +345,29 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	return nil
 }
 
+// checkResume refuses a resumed task that is not there, or is said with
+// what only a new task takes, and gives it its env and sandbox.
+func (c Catalog) checkResume(t *PlannedTask, there map[string]CatalogTask, resumed map[string]bool) error {
+	have, ok := there[t.Name]
+	switch {
+	case !ok:
+		return fmt.Errorf("task %s: there is no such task to resume; the catalog's tasks are the ones there are", t.Name)
+	case resumed[t.Name]:
+		return fmt.Errorf("task %s: resumed twice in one plan", t.Name)
+	case len(t.Repos) > 0 || t.Branch != "" || t.Clone:
+		return fmt.Errorf("task %s: a task resumed holds what it held; leave out repos, branch and clone, or plan a new task", t.Name)
+	}
+	resumed[t.Name] = true
+	t.Env, t.Sandbox = have.Env, have.Sandbox
+	if t.Agent != "" {
+		i := slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Name == have.Env })
+		if i >= 0 && len(c.Envs[i].Agents) > 0 && !slices.Contains(c.Envs[i].Agents, t.Agent) {
+			return fmt.Errorf("task %s: its sandbox has no agent %s; its agents are %s", t.Name, t.Agent, strings.Join(c.Envs[i].Agents, ", "))
+		}
+	}
+	return nil
+}
+
 // sharedCheckout refuses a planned task that would switch the person's
 // checkout another task mounts to another branch, changing its files
 // under it; on the same branch, two tasks share it well.
@@ -329,6 +397,19 @@ func branchesOf(repos []PlannedRepo) []string {
 // RunArgs are unibox's arguments that start a planned task in a terminal
 // of its own, as unibox run.
 func (t PlannedTask) RunArgs() []string {
+	if t.Resume {
+		args := []string{"resume", t.Name}
+		if t.Agent != "" {
+			args = append(args, "--agent", t.Agent)
+		}
+		if t.Rm {
+			args = append(args, "--rm")
+		}
+		if strings.TrimSpace(t.Prompt) != "" {
+			args = append(args, "--prompt", t.Prompt)
+		}
+		return args
+	}
 	args := []string{"run", "--task", t.Name, "-e", t.Env}
 	if t.Sandbox != "" {
 		args = append(args, "-s", t.Sandbox)
@@ -627,6 +708,14 @@ const PlanFormat = `What the words mean
   summary instead.
 - The person's checkouts (the catalog's checkouts) are directories on
   their machine; mounted as they are, a task of any env holds one.
+- Here (the context's here, when there is one) is where the person asks
+  from: the checkout of their directory, its branch and origin. "This
+  project", "this repository", "this branch" and "here" in what is to be
+  worked on mean it; "here" in how a terminal opens means a split, as
+  below.
+- The catalog's tasks are the tasks there are. One can be resumed: its
+  agent run again on what it holds, going on with its last conversation.
+  A task with here true holds here's checkout on its branch.
 - How the tasks' terminals open is said in general terms, whatever
   terminal the person uses, which unibox opens them in: a session holds
   windows, also called tabs; a window holds one terminal, or several
@@ -667,7 +756,18 @@ What you can do, and cannot
   fe-my2n. You
   cannot add a repository, an env or an agent, nor run any command:
   unibox runs everything from the plan, once the person approves it.
-- You name tasks freshly: never a name the catalog's tasks have.
+- You name new tasks freshly: never a name the catalog's tasks have. A
+  task resumed is one of them, by its name.
+- When the person asks to go on with work there is - "resume", "continue",
+  "run the existing task", "my task for this project" - plan the task
+  there is with resume true, never a new one:
+  - by its name, when they name it;
+  - else the tasks with here true for "this project" or "this branch";
+    else those whose repositories and branch are what they name.
+  One fits: plan it alone. Several fit and nothing tells them apart:
+  plan each with resume true, and choose true - the person picks one.
+  None fits: plan a new task as usual, and say in the summary that no
+  task there was fitted.
 - Everything about how the tasks start and open is a field of the plan.
   The prompt is the work alone, written for an agent that sees nothing
   else: never put unibox, its options, the session, the layout or the
@@ -695,6 +795,8 @@ The plan
     }
 
 - summary: the person's ask in a line, as they read it before approving.
+- choose: true when the tasks, all resumed, are for the person to pick
+  one of, rather than to start them all.
 - session: a name opens the tasks in a new terminal session of that
   name; left out, they open in the session in use.
 - where: here splits them from the person's own terminal, in the tab
@@ -717,6 +819,9 @@ The plan
   - agent: one of the env's agents, when the person names one or the
     work suits another; left out, the env's.
   - rm: true removes the task when its session ends.
+  - resume: true goes on with the task there is of that name; it takes
+    no repos, branch or clone - it holds what it held - its env is its
+    own, and agent, rm and prompt are as for a new task.
   - prompt: the agent's first message, as above; left out for an empty
     task.
 - Name tasks, the title and the session as the person says, else by the
@@ -739,6 +844,11 @@ Examples
 - "review payments for security with codex, write it up in /sec":
   one task holding payments, agent codex, prompt "Review the payments
   repository for security issues ... Write the findings to /sec/...".
+- "run the existing task for this project and branch here": where here,
+  the one task with here true, resume true, no prompt; with two such
+  tasks, both, resume true, choose true.
+- "continue the login task with codex": the task login, resume true,
+  agent codex.
 - "feature x on payments and ledger, cloned, each in its own tab": two
   tasks, branch feature/x, clone true, layout windows, prompts that say
   what of feature x each does.

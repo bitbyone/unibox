@@ -516,12 +516,20 @@ func (o *options) allTasks(cmd *cobra.Command, sandbox string) ([]api.Task, []ap
 // shell in it, name or remove it. Naming and removing come back to the
 // list; resuming takes the terminal and ends it.
 func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
+	return o.tasksUIOf(cmd, sandbox, nil)
+}
+
+// tasksUIOf is tasksUI of these tasks alone, by ID; nil is every task.
+func (o *options) tasksUIOf(cmd *cobra.Command, sandbox string, only []string) error {
 	ctx := cmd.Context()
 	last, removeErr := "", ""
 	for {
 		_, _, rows, err := o.allTasks(cmd, sandbox)
 		if err != nil {
 			return err
+		}
+		if only != nil {
+			rows = slices.DeleteFunc(rows, func(r taskRow) bool { return !slices.Contains(only, r.ID) })
 		}
 		if len(rows) == 0 {
 			fmt.Fprintln(o.log, "no tasks yet; unibox run <directory> prepares one")
@@ -609,17 +617,29 @@ func startRow(rows []taskRow, task, sandbox string) int {
 
 func (o *options) resumeCommand() *cobra.Command {
 	var req unibox.Request
+	var hold bool
 	c := &cobra.Command{Use: "resume [task] [-- agent-args...]", Args: cobra.ArbitraryArgs, Short: "Run a prepared task's agent again, or a shell in it, in the sandbox that holds it", Long: `Run a prepared task's agent again, or a shell in it, in the sandbox that
-holds it. Without a task at a terminal, it lists the tasks to pick one.
+holds it. Without a task at a terminal, it resumes the task of the
+checkout you are in, on its branch - mounted, or cloned from it or its
+origin - here; with several such tasks it lists them to pick one, and
+with none every task.
 
 claude, codex and copilot continue the last conversation they had in the
 task, when they had one there; --new starts them afresh. Other agents
-start afresh.`, RunE: func(cmd *cobra.Command, args []string) error {
+start afresh.`, RunE: func(cmd *cobra.Command, args []string) (err error) {
+		if hold {
+			defer func() {
+				if err != nil && o.canAsk() {
+					fmt.Fprintf(o.log, "unibox: %v\n\nenter closes this", err)
+					_, _ = bufio.NewReader(o.input).ReadString('\n')
+				}
+			}()
+		}
 		if len(args) == 0 || cmd.ArgsLenAtDash() == 0 {
 			if o.json || !o.interactive {
 				return fmt.Errorf("name the task to resume; unibox task ls lists them")
 			}
-			return o.tasksUI(cmd, "")
+			return o.resumeHere(cmd, req, args)
 		}
 		if n := cmd.ArgsLenAtDash(); n > 1 || (n < 0 && len(args) > 1) {
 			return fmt.Errorf("resume takes one task; agent arguments go after --")
@@ -635,7 +655,52 @@ start afresh.`, RunE: func(cmd *cobra.Command, args []string) error {
 	}}
 	shellFlag(c, &req)
 	rmFlag(c, &req.Remove)
+	c.Flags().StringVar(&req.Prompt, "prompt", "", "A message the agent goes on with, in its interactive session")
+	// Said by a terminal unibox opened for the task, as run's.
+	c.Flags().BoolVar(&hold, "hold", false, "Wait for enter before a failed start ends")
+	_ = c.Flags().MarkHidden("hold")
 	return c
+}
+
+// resumeHere resumes the task of the checkout the person is in, on its
+// branch: the one there is at once, here; several to pick from; none,
+// every task to pick from as before.
+func (o *options) resumeHere(cmd *cobra.Command, req unibox.Request, args []string) error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return o.tasksUI(cmd, "")
+	}
+	state, err := o.paths.ReadState()
+	if err != nil {
+		return err
+	}
+	place := unibox.PlaceOf(cmd.Context(), wd)
+	found := unibox.TasksAt(state, place)
+	switch len(found) {
+	case 0:
+		where := tildePath(place.Dir)
+		if place.Branch != "" {
+			where += " on " + place.Branch
+		}
+		fmt.Fprintf(o.log, "no task holds %s; every task:\n", where)
+		return o.tasksUI(cmd, "")
+	case 1:
+		fmt.Fprintf(o.log, "resuming task %s, which holds %s\n", found[0].Name(), tildePath(place.Dir))
+		req.Task = found[0].ID
+		if err := o.preflight(cmd, &req); err != nil {
+			return err
+		}
+		extra := args
+		if n := cmd.ArgsLenAtDash(); n >= 0 {
+			extra = args[n:]
+		}
+		return o.runTask(cmd.Context(), req, extra)
+	}
+	ids := []string{}
+	for _, t := range found {
+		ids = append(ids, t.ID)
+	}
+	return o.tasksUIOf(cmd, "", ids)
 }
 
 func (o *options) shellCommand() *cobra.Command {

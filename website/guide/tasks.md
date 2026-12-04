@@ -106,7 +106,13 @@ unibox task ls                   # every task in every sandbox
 unibox resume login              # its agent again
 unibox resume login --shell      # a shell beside it, also while the agent runs
 unibox resume login --new        # its agent afresh, not on its last conversation
+unibox resume                    # the task of the checkout you are in, on its branch
 ```
+
+`unibox resume` alone resumes, here, the task that holds the checkout you
+are in on its branch - mounted, or cloned from it or from its origin. With
+several such tasks it lists them to pick one; with none, every task.
+`--prompt` gives the agent a message to go on with.
 
 A task keeps its repositories, branches and agent; `run` with the same
 repositories on the same branches resumes the task it made before.

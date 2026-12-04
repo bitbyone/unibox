@@ -11,6 +11,14 @@ Ready for sbx 0.55.
 
 ### New
 
+- **unibox do goes on with tasks there are.** Asked to resume or continue
+  - "the existing task for this project and branch" - it plans the task
+  there is to be resumed rather than a new one, knowing your checkout,
+  branch and the tasks that hold them; with several that fit, you pick
+  one. [Going on with a task there is](/guide/do#going-on-with-a-task-there-is)
+- **unibox resume alone resumes the task of your checkout**, on its
+  branch, here; several are listed to pick from. `resume --prompt` gives
+  the agent a message to go on with.
 - **Lock a task against removal.** `unibox task lock` keeps a task from
   `task rm` - forced too - from `--rm`, and from removing its sandbox or
   `destroy`, until `unibox task unlock`; `l` in the list of tasks does it,

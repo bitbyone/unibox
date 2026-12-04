@@ -478,3 +478,49 @@ func TestTheCatalogHoldsThePersonsCheckouts(t *testing.T) {
 		t.Fatalf("%v %q", err, c.Checkouts)
 	}
 }
+
+// TestTheCatalogMarksTheTasksOfHere: asked from a checkout, the catalog
+// says where that is and marks the tasks that hold it on its branch, with
+// their agent and when they were made.
+func TestTheCatalogMarksTheTasksOfHere(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "feature/skeleton"}, {"remote", "add", "origin", "git@forge.example.com:team/audit-log.git"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	// A mounted checkout is kept as git names its top, as here is read.
+	here := PlaceOf(context.Background(), dir)
+	created := time.Now().UTC()
+	if err := m.Paths.State(func(s *State) error {
+		s.Sandboxes["dev"] = api.Sandbox{Name: "dev", Env: "dev", Tasks: []api.Task{
+			{ID: "audit-log", Agent: "copilot", Created: created, Repositories: []api.Repository{{HostPath: here.Dir, Mounted: true, Branch: "feature/skeleton"}}},
+			{ID: "ledger", Repositories: []api.Repository{{URL: "https://forge.example.com/team/ledger.git", Branch: "feature/skeleton"}}},
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if here.Branch != "feature/skeleton" || !strings.Contains(here.Remote, "audit-log") {
+		t.Fatalf("the place: %+v", here)
+	}
+	c, err := m.CatalogAt("dev", "dev", "", here)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Context.Here == nil || c.Context.Here.Dir != here.Dir {
+		t.Fatalf("the context says no here: %+v", c.Context)
+	}
+	for _, task := range c.Tasks {
+		if want := task.Name == "audit-log"; task.Here != want {
+			t.Errorf("%s here %v", task.Name, task.Here)
+		}
+	}
+	if c.Tasks[0].Agent != "copilot" || !c.Tasks[0].Created.Equal(created) {
+		t.Fatalf("%+v", c.Tasks[0])
+	}
+}

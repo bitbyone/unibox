@@ -93,6 +93,24 @@ waits, every list says so under its title, and `unibox plan` puts it to
 you from any terminal. The agent never starts a task itself, and starts
 none you did not ask for.
 
+## Going on with a task there is
+
+The agent knows the tasks there are, and where you ask from: the checkout
+of your directory, its branch and its origin, and which tasks hold it.
+Asked to go on with work - "resume", "continue", "run the existing task
+for this project and branch here" - it plans that task to be resumed
+(`unibox resume`) rather than a new one: the one you name, or the one that
+holds your checkout on its branch. With several that fit, you pick one of
+them before it starts; with none, it plans a new task and says so.
+
+```sh
+unibox do "run the existing task for this project and branch here"
+unibox do "continue the login task with codex"
+```
+
+For the first, `unibox resume` alone does the same without asking an
+agent: see [Come back to a task](/guide/tasks#come-back-to-a-task).
+
 ## Your checkouts stay where their tasks are
 
 A task that mounts your checkout keeps it on its branch. A plan, or

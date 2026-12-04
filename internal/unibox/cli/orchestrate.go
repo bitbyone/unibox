@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -183,7 +184,7 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 	if !o.canAsk() {
 		return fmt.Errorf("plan %s is decided at a terminal: unibox plan %s", id, id)
 	}
-	choice, err := o.askPick("Start it?", "", []pick{{"start", "Start"}, {"reject", "Reject"}}, "start")
+	choice, err := o.askPlan(&sp.Plan, []pick{{"reject", "Reject"}})
 	if err != nil {
 		return err
 	}
@@ -215,6 +216,33 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 	return nil
 }
 
+// askPlan asks whether to start a plan, or - one whose tasks are for the
+// person to choose from - which of them to start, which the plan then
+// holds alone. "start" is either; extra are the other answers.
+func (o *options) askPlan(p *unibox.Plan, extra []pick) (string, error) {
+	if !p.Choose || len(p.Tasks) < 2 {
+		return o.askPick("Start it?", "", append([]pick{{"start", "Start"}}, extra...), "start")
+	}
+	picks := []pick{}
+	for i, t := range p.Tasks {
+		label := "Resume " + t.Name
+		if t.Agent != "" {
+			label += " with " + t.Agent
+		}
+		picks = append(picks, pick{fmt.Sprintf("task:%d", i), label})
+	}
+	choice, err := o.askPick("Which task?", "", append(picks, extra...), picks[0].value)
+	if err != nil {
+		return "", err
+	}
+	if i, ok := strings.CutPrefix(choice, "task:"); ok {
+		n, _ := strconv.Atoi(i)
+		p.Tasks, p.Choose = []unibox.PlannedTask{p.Tasks[n]}, false
+		return "start", nil
+	}
+	return choice, nil
+}
+
 // planText is a plan as the person reads it before approving: each task,
 // where it goes, what it holds and what its agent is told.
 func planText(p unibox.Plan) string {
@@ -224,6 +252,9 @@ func planText(p unibox.Plan) string {
 		title += ": " + p.Summary
 	}
 	fmt.Fprintln(&b, listTitle.Render(title))
+	if p.Choose && len(p.Tasks) > 1 {
+		fmt.Fprintln(&b, portHelp.Render("one of these, as you pick"))
+	}
 	for _, t := range p.Tasks {
 		fmt.Fprintf(&b, "\n%s  env %s", portOn.Render(t.Name), t.Env)
 		if t.Sandbox != "" {
@@ -233,26 +264,38 @@ func planText(p unibox.Plan) string {
 			fmt.Fprintf(&b, ", %s", t.Agent)
 		}
 		fmt.Fprintln(&b)
-		repos := []string{}
-		for _, r := range t.Repos {
-			repos = append(repos, r.Repo+branchSuffix(r.Branch))
+		if t.Resume {
+			fmt.Fprint(&b, "  resumed: the task there is, as it holds")
+			if t.Rm {
+				fmt.Fprint(&b, "  removed when it ends")
+			}
+			fmt.Fprintln(&b)
+			if strings.TrimSpace(t.Prompt) == "" {
+				fmt.Fprintln(&b, portHelp.Render("  no first message: it goes on where it was"))
+			}
 		}
-		if len(repos) == 0 {
-			repos = append(repos, "no repository")
-		}
-		fmt.Fprintf(&b, "  repos: %s", strings.Join(repos, ", "))
-		if t.Branch != "" {
-			fmt.Fprintf(&b, "  branch %s", t.Branch)
-		}
-		if t.Clone {
-			fmt.Fprint(&b, "  cloned")
-		}
-		if t.Rm {
-			fmt.Fprint(&b, "  removed when it ends")
-		}
-		fmt.Fprintln(&b)
-		if strings.TrimSpace(t.Prompt) == "" {
-			fmt.Fprintln(&b, portHelp.Render("  no first message: the agent waits for you"))
+		if !t.Resume {
+			repos := []string{}
+			for _, r := range t.Repos {
+				repos = append(repos, r.Repo+branchSuffix(r.Branch))
+			}
+			if len(repos) == 0 {
+				repos = append(repos, "no repository")
+			}
+			fmt.Fprintf(&b, "  repos: %s", strings.Join(repos, ", "))
+			if t.Branch != "" {
+				fmt.Fprintf(&b, "  branch %s", t.Branch)
+			}
+			if t.Clone {
+				fmt.Fprint(&b, "  cloned")
+			}
+			if t.Rm {
+				fmt.Fprint(&b, "  removed when it ends")
+			}
+			fmt.Fprintln(&b)
+			if strings.TrimSpace(t.Prompt) == "" {
+				fmt.Fprintln(&b, portHelp.Render("  no first message: the agent waits for you"))
+			}
 		}
 		for _, line := range strings.Split(strings.TrimSpace(t.Prompt), "\n") {
 			if line != "" {
@@ -338,7 +381,13 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 	}
 	req := unibox.PlanRequest{Request: request}
 	req.Agent, req.How = o.manager.DoAgent(box, env, agent, asked)
-	catalog, err := o.manager.Catalog(box.Env, sandbox, "")
+	// Where the person asks from, for "this project", "this branch" and
+	// the tasks there are on it.
+	here := unibox.Place{}
+	if wd, err := os.Getwd(); err == nil {
+		here = unibox.PlaceOf(ctx, wd)
+	}
+	catalog, err := o.manager.CatalogAt(box.Env, sandbox, "", here)
 	if err != nil {
 		return err
 	}
@@ -366,7 +415,8 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			if !o.canAsk() {
 				return o.printPlanCommands(plan)
 			}
-			if choice, err = o.askPick("Start it?", "", []pick{{"start", "Start"}, {"change", "Change something"}, {"cancel", "Leave it"}}, "start"); err != nil {
+			extra := []pick{{"change", "Change something"}, {"cancel", "Leave it"}}
+			if choice, err = o.askPlan(&plan, extra); err != nil {
 				return err
 			}
 		}

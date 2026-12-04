@@ -329,6 +329,15 @@ about it. Keep command output short: pipe through `head`, `tail` or
   `Destroy` refuses before removing anything, and `putTask` keeps the lock
   (and `Created`) of the state's copy, as a run may have read the task
   before it was locked. Unlocking is the only way past it.
+- **A plan resumes a task there is, never makes it again.** The catalog
+  carries where `do` is asked from (`Context.Here`, `PlaceOf`: the
+  checkout's top, branch and origin) and marks the tasks holding it
+  (`CatalogTask.Here`, `Place.Holds`); a planned task with `resume`
+  names one of them and becomes `unibox resume`, checked by
+  `checkResume`, and `choose` puts several to the person to pick one
+  (`askPlan`). `unibox resume` alone does the same matching itself
+  (`TasksAt`), with no agent: one task resumes at once, several are
+  listed.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it
   stays and says so. Unibox's own AGENTS.md and its CLAUDE.md link are no
