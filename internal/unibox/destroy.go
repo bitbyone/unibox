@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/tobola/unibox/internal/unibox/api"
 )
@@ -27,6 +28,13 @@ func (m *Manager) Destroy(ctx context.Context, o DestroyOptions) error {
 		return err
 	}
 	names := sortedKeys(s.Sandboxes)
+	// A locked task is kept even from a forced destroy: nothing is
+	// removed while one is.
+	for _, name := range names {
+		if locked := LockedTasks(s.Sandboxes[name]); len(locked) > 0 {
+			return fmt.Errorf("sandbox %s holds locked task %s; nothing was removed: unibox task unlock %s first", name, strings.Join(locked, ", "), locked[0])
+		}
+	}
 	if !o.Force {
 		for _, name := range names {
 			if err := m.checkRemovable(ctx, s.Sandboxes[name]); err != nil {

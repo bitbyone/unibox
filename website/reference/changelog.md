@@ -11,6 +11,12 @@ Ready for sbx 0.55.
 
 ### New
 
+- **Lock a task against removal.** `unibox task lock` keeps a task from
+  `task rm` - forced too - from `--rm`, and from removing its sandbox or
+  `destroy`, until `unibox task unlock`; `l` in the list of tasks does it,
+  and a locked task is red there. [Rename, lock and remove](/guide/tasks#rename-lock-and-remove)
+- **When a task was made** is in the list of tasks and `task ls`
+  (**CREATED**), and in `--json` as `created`.
 - **unibox do alone is a form.** Choose the sandbox, its agent, the model
   - from a dropdown of the models the agent itself offers, filtered
   fuzzily after `/` and kept five days - and the

@@ -441,7 +441,7 @@ func (o *options) tasksCommand() *cobra.Command {
 		} else {
 			fmt.Fprint(w, "TASK\t")
 		}
-		fmt.Fprintln(w, "SANDBOX\tAGENT\tSTATE\tSESSIONS\tREPOSITORIES")
+		fmt.Fprintln(w, "SANDBOX\tAGENT\tSTATE\tCREATED\tSESSIONS\tREPOSITORIES")
 		for _, t := range tasks {
 			sessions := 0
 			for _, r := range runs {
@@ -458,7 +458,7 @@ func (o *options) tasksCommand() *cobra.Command {
 			if aliased {
 				fmt.Fprintf(w, "%s\t", cmp.Or(t.Alias, "-"))
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", t.Sandbox, t.Agent, t.State, sessions, strings.Join(repos, ", "))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\n", t.Sandbox, t.Agent, taskState(t), ago(t.Created), sessions, strings.Join(repos, ", "))
 		}
 		if err = w.Flush(); err != nil {
 			return err
@@ -574,6 +574,10 @@ func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 				continue
 			}
 			return err
+		case "lock":
+			if _, err := o.manager.LockTask(t.ID, !t.Locked); err != nil {
+				fmt.Fprintln(o.log, err)
+			}
 		case "rename":
 			alias, err := o.askText("Name of task "+t.ID, "Its ID takes the alias away", cmp.Or(t.Alias, t.ID), nil)
 			if err != nil {
@@ -774,6 +778,36 @@ func (o *options) renameCommand() *cobra.Command {
 	}}
 	c.Flags().BoolVar(&reset, "reset", false, "Take the alias away; the task is its ID alone")
 	return c
+}
+
+// lockCommand locks a task against removal, or unlocks it: kept from task
+// rm, forced or not, from --rm, and from removing its sandbox.
+func (o *options) lockCommand(on bool) *cobra.Command {
+	use, short := "lock task", "Keep a task from being removed, forced or not, until it is unlocked"
+	if !on {
+		use, short = "unlock task", "Let a locked task be removed again"
+	}
+	return &cobra.Command{Use: use, Args: cobra.ExactArgs(1), Short: short, RunE: func(cmd *cobra.Command, args []string) error {
+		t, err := o.manager.LockTask(args[0], on)
+		if err != nil {
+			return err
+		}
+		if o.json {
+			return o.write(map[string]any{"api_version": api.Version, "ok": true, "task": t})
+		}
+		if on {
+			return o.success("task " + t.Name() + " is locked: nothing removes it until unibox task unlock " + t.Name())
+		}
+		return o.success("task " + t.Name() + " is unlocked")
+	}}
+}
+
+// taskState is a task's state as the lists say it, its lock with it.
+func taskState(t api.Task) string {
+	if t.Locked {
+		return t.State + ", locked"
+	}
+	return t.State
 }
 
 // pruneCommand tidies what was left behind outside unibox: sandboxes

@@ -21,7 +21,7 @@ type taskRow struct {
 // taskAction is what a person chose to do with a task; the list ends for
 // it, as resuming a task takes the terminal.
 type taskAction struct {
-	kind  string // resume, shell, repos, new, rename, remove, force-remove
+	kind  string // resume, shell, repos, new, rename, lock, remove, force-remove
 	task  api.Task
 	agent string
 }
@@ -34,6 +34,8 @@ const (
 	// tasksForce asks for the word that forces it.
 	tasksRemoveFailed
 	tasksForce
+	// tasksLocked says a locked task is not removed.
+	tasksLocked
 )
 
 // forceWord is what the person types to remove a task with its work.
@@ -93,6 +95,8 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "esc", "q":
 			m.mode = tasksList
 		}
+	case tasksLocked:
+		m.mode = tasksList
 	case tasksRemove:
 		if key.String() == "y" {
 			return choose("remove", "")
@@ -142,7 +146,13 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return choose("shell", "")
 		case "n":
 			return choose("rename", "")
+		case "l":
+			return choose("lock", "")
 		case "d", "x":
+			if row.Locked {
+				m.mode, m.removeErr = tasksLocked, ""
+				break
+			}
 			m.mode = tasksRemove
 		case "a":
 			if len(row.agents) > 0 {
@@ -169,18 +179,23 @@ func (m tasksModel) View() string {
 	}
 	var b strings.Builder
 	b.WriteString(titleLine(listTitle.Render("Tasks"), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
-	cols := [][]string{{"TASK", "SANDBOX", "AGENT", "STATE", "SESSIONS", "REPOSITORIES"}}
+	cols := [][]string{{"TASK", "SANDBOX", "AGENT", "STATE", "CREATED", "SESSIONS", "REPOSITORIES"}}
 	for _, r := range m.rows {
 		name := r.ID
 		if r.Alias != "" {
 			name = r.Alias + " (" + r.ID + ")"
+		}
+		style := taskName
+		if r.Locked {
+			// Red: kept from removal until it is unlocked.
+			style = taskLocked
 		}
 		repos := []string{}
 		for _, repo := range r.Repositories {
 			kind, where := repoWhere(repo)
 			repos = append(repos, repo.Name+"@"+cmp.Or(repo.Branch, "default")+"\t"+kind+": "+where)
 		}
-		cols = append(cols, []string{taskName.Render(name), r.Sandbox, cmp.Or(r.Agent, "-"), r.State, fmt.Sprint(r.sessions), strings.Join(repos, "\n")})
+		cols = append(cols, []string{style.Render(name), r.Sandbox, cmp.Or(r.Agent, "-"), taskState(r.Task), ago(r.Created), fmt.Sprint(r.sessions), strings.Join(repos, "\n")})
 	}
 	row := m.rows[m.cursor]
 	var foot []string
@@ -198,6 +213,9 @@ func (m tasksModel) View() string {
 		foot = append([]string{fmt.Sprintf("Resume %s with %s", cmp.Or(row.Alias, row.ID), strings.Join(agents, ""))}, helpLines(m.width, "←/→ h/l", "agent", "enter", "resume", "esc", "back")...)
 	case tasksRemove:
 		foot = []string{fmt.Sprintf("Remove task %s from sandbox %s? [y/N]", cmp.Or(row.Alias, row.ID), row.Sandbox)}
+	case tasksLocked:
+		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" is locked, kept from removal; l unlocks it"), m.width),
+			helpLines(m.width, "any key", "back")...)
 	case tasksRemoveFailed:
 		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" was not removed: "+m.removeErr), m.width),
 			helpLines(m.width, "enter/esc", "ok", "f", "force: remove it with its work")...)
@@ -206,7 +224,7 @@ func (m tasksModel) View() string {
 			fmt.Sprintf("Write '%s' to delete it, with its work: %s█", forceWord, m.typed))
 		foot = append(foot, helpLines(m.width, "enter", "delete", "esc", "back")...)
 	default:
-		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "d", "remove", "q", "quit")
+		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "l", lockWord(row.Locked), "d", "remove", "q", "quit")
 	}
 	header, blocks := tallTable(cols, m.cursor, m.width)
 	heights := []int{}
@@ -390,4 +408,12 @@ func wrapped(text string, width int) []string {
 		return []string{text}
 	}
 	return strings.Split(ansi.Wrap(text, width-1, " "), "\n")
+}
+
+// lockWord is what l does to the task under the cursor.
+func lockWord(locked bool) string {
+	if locked {
+		return "unlock"
+	}
+	return "lock"
 }

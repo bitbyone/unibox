@@ -324,6 +324,11 @@ about it. Keep command output short: pipe through `head`, `tail` or
   of unibox's (`PlanDir`), as a name of the index is never a path; the
   launcher focuses the terminal nearest the person, the first it made. Rex is the one
   launcher, by `REX_SERVER`.
+- **A locked task is removed by nothing** (`api.Task.Locked`, `task
+  lock`): `removeTask` and removing its sandbox refuse it even forced,
+  `Destroy` refuses before removing anything, and `putTask` keeps the lock
+  (and `Created`) of the state's copy, as a run may have read the task
+  before it was locked. Unlocking is the only way past it.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it
   stays and says so. Unibox's own AGENTS.md and its CLAUDE.md link are no

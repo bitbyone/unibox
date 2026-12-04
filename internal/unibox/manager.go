@@ -193,6 +193,44 @@ func (m *Manager) AliasTask(task, alias string) (api.Task, error) {
 	return b.Tasks[i], nil
 }
 
+// LockTask locks a task against removal, or unlocks it.
+func (m *Manager) LockTask(task string, on bool) (api.Task, error) {
+	id := m.taskID(task)
+	name, err := m.taskSandbox(id, false)
+	if err != nil {
+		return api.Task{}, err
+	}
+	guard, err := m.guard(name)
+	if err != nil {
+		return api.Task{}, err
+	}
+	defer guard.Close()
+	b, err := m.sandbox(name)
+	if err != nil {
+		return api.Task{}, err
+	}
+	i := slices.IndexFunc(b.Tasks, func(t api.Task) bool { return t.ID == id })
+	if i < 0 {
+		return api.Task{}, fmt.Errorf("task %s not found", task)
+	}
+	b.Tasks[i].Locked = on
+	if err = m.saveBox(b); err != nil {
+		return api.Task{}, err
+	}
+	return b.Tasks[i], nil
+}
+
+// LockedTasks are the names of a sandbox's locked tasks.
+func LockedTasks(b api.Sandbox) []string {
+	var out []string
+	for _, t := range b.Tasks {
+		if t.Locked {
+			out = append(out, t.Name())
+		}
+	}
+	return out
+}
+
 func (m *Manager) taskSandbox(task string, preparing bool) (string, error) {
 	s, err := m.Paths.ReadState()
 	if err != nil {

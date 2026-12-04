@@ -193,7 +193,7 @@ unibox task rm-repo login web             # unmounts a directory, deletes a clon
 A mounted directory stays on the host. A clone with work the forge lacks
 stays until it is pushed, or `--force` discards it.
 
-## Rename and remove
+## Rename, lock and remove
 
 ```sh
 unibox task rename api-3f2a9c1e login     # a name taken wherever its ID is
@@ -222,6 +222,20 @@ uncommitted files, unpushed commits or stashes; `--force` discards them.
 Sessions of other tasks in the sandbox do not stand in the way. A mounted
 directory is unmounted and checked to be gone from the sandbox, never
 deleted.
+
+A task worth keeping whatever happens is locked:
+
+```sh
+unibox task lock login       # kept from removal
+unibox task unlock login     # removable again
+```
+
+A locked task is removed by nothing - not `task rm`, not even with
+`--force`, not `--rm` when its session ends, not removing its sandbox, not
+`unibox destroy` - until it is unlocked. In the list of tasks it is red and
+its state says **locked**; `l` locks or unlocks the one under the cursor.
+The list and `task ls` also say when each task was made (**CREATED**); a
+task made before unibox kept that says `-`.
 
 ## Commits
 

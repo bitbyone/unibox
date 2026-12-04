@@ -109,7 +109,7 @@ func (m *Manager) task(ctx context.Context, req Request, b *api.Sandbox, resume 
 	if other := taskOwner(state, id); other != "" && other != b.Name {
 		return api.Task{}, fmt.Errorf("task %s already exists in sandbox %s; choose another --task name", id, other)
 	}
-	t := api.Task{ID: id, Sandbox: b.Name, Directory: "/work/" + id, Repositories: repos, State: "pending"}
+	t := api.Task{ID: id, Sandbox: b.Name, Directory: "/work/" + id, Repositories: repos, State: "pending", Created: time.Now().UTC()}
 	for _, old := range b.Tasks {
 		if old.ID == id {
 			// A task grown by add-repo is still the task its first
@@ -145,7 +145,7 @@ func (m *Manager) bareTask(req Request, b *api.Sandbox, resume bool) (api.Task, 
 	if other := taskOwner(state, req.Task); other != "" && other != b.Name {
 		return api.Task{}, fmt.Errorf("task %s already exists in sandbox %s; choose another --task name", req.Task, other)
 	}
-	t := api.Task{ID: req.Task, Sandbox: b.Name, Directory: "/work/" + req.Task, Repositories: []api.Repository{}, State: "pending"}
+	t := api.Task{ID: req.Task, Sandbox: b.Name, Directory: "/work/" + req.Task, Repositories: []api.Repository{}, State: "pending", Created: time.Now().UTC()}
 	for _, old := range b.Tasks {
 		if old.ID == req.Task {
 			t.Repositories = old.Repositories
@@ -200,7 +200,13 @@ func putTask(s *State, b api.Sandbox, t api.Task) api.Sandbox {
 	if !ok {
 		now = b
 	}
-	if slices.ContainsFunc(now.Tasks, func(o api.Task) bool { return o.ID == t.ID }) {
+	if i := slices.IndexFunc(now.Tasks, func(o api.Task) bool { return o.ID == t.ID }); i >= 0 {
+		// The lock is the person's say, given whenever; a run that read
+		// the task before it does not take it back.
+		t.Locked = now.Tasks[i].Locked
+		if t.Created.IsZero() {
+			t.Created = now.Tasks[i].Created
+		}
 		replaceTask(&now, t)
 	} else {
 		now.Tasks = append(now.Tasks, t)
@@ -1023,6 +1029,9 @@ func (m *Manager) remove(ctx context.Context, name, task string, force bool) err
 	if err != nil {
 		return err
 	}
+	if locked := LockedTasks(b); len(locked) > 0 {
+		return fmt.Errorf("sandbox %s holds locked task %s; unibox task unlock %s first", name, strings.Join(locked, ", "), locked[0])
+	}
 	if task == "" && b.Adopted && !force {
 		return fmt.Errorf("sandbox %s was adopted, made outside unibox; unibox sandbox rm --force %s removes it", name, name)
 	}
@@ -1131,6 +1140,9 @@ func (m *Manager) removeTask(ctx context.Context, name, task string, force bool)
 	index := slices.IndexFunc(b.Tasks, func(t api.Task) bool { return t.ID == task })
 	if index < 0 {
 		return fmt.Errorf("task %s not found", task)
+	}
+	if b.Tasks[index].Locked {
+		return fmt.Errorf("task %s is locked, kept from removal; unibox task unlock %s first", b.Tasks[index].Name(), b.Tasks[index].Name())
 	}
 	removed := b.Tasks[index]
 	// Its clones are checked for unpushed work before anything goes.

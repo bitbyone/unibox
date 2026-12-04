@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -200,5 +201,41 @@ func TestAFailedRemovalSaysWhyAndIsForcedByTypingForce(t *testing.T) {
 	}
 	if m := press(m, esc); m.mode != tasksList || m.chosen != nil {
 		t.Fatalf("%+v", m)
+	}
+}
+
+// TestALockedTaskIsRedAndNotRemoved: the list says when each task was
+// made; l locks or unlocks the task under the cursor; a locked one is
+// drawn red, says so in its state, and d says it is locked rather than
+// asking to remove it.
+func TestALockedTaskIsRedAndNotRemoved(t *testing.T) {
+	t.Parallel()
+	rows := []taskRow{
+		{Task: api.Task{ID: "t1", Sandbox: "dev", State: "ready", Locked: true, Created: time.Now().Add(-3 * time.Hour)}},
+		{Task: api.Task{ID: "t2", Sandbox: "dev", State: "ready"}},
+	}
+	press := func(m tasksModel, k string) tasksModel {
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		return next.(tasksModel)
+	}
+	m := tasksModel{rows: rows, width: 160, height: 40}
+	view := ansi.Strip(m.View())
+	for _, want := range []string{"CREATED", "3h ago", "ready, locked", "l unlock"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is not in the list:\n%s", want, view)
+		}
+	}
+	if !strings.Contains(m.View(), taskLocked.Render("t1")) {
+		t.Errorf("the locked task is not red:\n%s", m.View())
+	}
+	if m := press(m, "l"); m.chosen == nil || m.chosen.kind != "lock" || m.chosen.task.ID != "t1" {
+		t.Fatalf("l chose %+v", m.chosen)
+	}
+	m = press(m, "d")
+	if m.mode != tasksLocked || !strings.Contains(ansi.Strip(m.View()), "is locked, kept from removal") {
+		t.Fatalf("d on a locked task:\n%s", ansi.Strip(m.View()))
+	}
+	if m = press(m, "y"); m.chosen != nil || m.mode != tasksList {
+		t.Fatalf("a locked task was removed: %+v", m.chosen)
 	}
 }

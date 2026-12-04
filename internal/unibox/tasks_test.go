@@ -1473,3 +1473,57 @@ func TestAFreshTaskNameIsTwoWordsNoTaskHas(t *testing.T) {
 		taken[name] = true
 	}
 }
+
+// TestALockedTaskIsKeptFromEveryRemoval: a task keeps when it was made; a
+// locked one is removed neither by task rm, forced or not, nor with its
+// sandbox, nor by destroy, and a run that read it before keeps the lock;
+// unlocked, it goes.
+func TestALockedTaskIsKeptFromEveryRemoval(t *testing.T) {
+	t.Parallel()
+	remote, _ := remoteFixture(t)
+	m, f := managerFixture(t)
+	url := "https://forge.invalid/team/payments.git"
+	f.remotes[url] = "file://" + remote
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Add(-time.Second)
+	req := Request{Sandbox: "dev", Task: "refunds", Author: "Person <person@example.com>", Repositories: []RepoInput{{Source: url, Branch: "feat/refunds"}}}
+	if _, err := m.Prepare(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := m.sandbox("dev")
+	if len(b.Tasks) != 1 || b.Tasks[0].Created.Before(before) || b.Tasks[0].Locked {
+		t.Fatalf("a new task: %+v", b.Tasks)
+	}
+	created := b.Tasks[0].Created
+	task, err := m.LockTask("refunds", true)
+	if err != nil || !task.Locked {
+		t.Fatalf("%+v %v", task, err)
+	}
+	for _, force := range []bool{false, true} {
+		if err := m.Remove(ctx, "dev", "refunds", force); err == nil || !strings.Contains(err.Error(), "is locked") {
+			t.Fatalf("forced %v: %v", force, err)
+		}
+	}
+	if err := m.Remove(ctx, "dev", "", true); err == nil || !strings.Contains(err.Error(), "holds locked task refunds") {
+		t.Fatalf("the sandbox: %v", err)
+	}
+	if err := m.Destroy(ctx, DestroyOptions{Force: true}); err == nil || !strings.Contains(err.Error(), "locked task refunds") {
+		t.Fatalf("destroy: %v", err)
+	}
+	// Prepared again, the task keeps its lock and when it was made.
+	if _, err := m.Prepare(ctx, Request{Task: "refunds"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := m.sandbox("dev"); len(b.Tasks) != 1 || !b.Tasks[0].Locked || !b.Tasks[0].Created.Equal(created) {
+		t.Fatalf("prepared again: %+v", b.Tasks)
+	}
+	if _, err := m.LockTask("refunds", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Remove(ctx, "dev", "refunds", false); err != nil {
+		t.Fatal(err)
+	}
+}

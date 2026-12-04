@@ -33,6 +33,12 @@ type Task struct {
 	Repositories []Repository `json:"repositories"`
 	Agent        string       `json:"agent,omitempty"`
 	State        string       `json:"state"`
+	// Created is when the task was made; a task made before unibox kept
+	// it has none.
+	Created time.Time `json:"created,omitzero"`
+	// Locked keeps the task from being removed - by task rm, forced or
+	// not, by --rm, or with its sandbox - until it is unlocked.
+	Locked bool `json:"locked,omitempty"`
 }
 
 type Run struct {
