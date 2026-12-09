@@ -92,10 +92,13 @@ Ready for sbx 0.55.
 
 ### Fixes
 
-- **task new keeps each repository to one line.** A description of
-  several paragraphs broke the picker's table across lines; ABOUT is now
-  one line, cut to what the terminal's width leaves it, and `e` shows the
-  whole of it in that column, or folds it again.
+- **task new and unibox repo keep each repository to one line.** A
+  description of several paragraphs broke the tables across lines; ABOUT
+  is now one line, cut to what the terminal's width leaves it, and `e`
+  shows the whole of it in that column, or folds it again. In unibox repo
+  describing by hand moved from `e` to `w`, and leaving it says how many
+  repositories the env has rather than printing every one again -
+  `unibox repo ls` prints them.
 - **unibox do no longer fails on an effort the model does not take.** The
   next effort the model takes plans instead, and unibox says which.
   [A light model, a low effort](/guide/do#a-light-model-a-low-effort)

@@ -237,3 +237,45 @@ func TestAListReadAgainKeepsTheCursorOnItsRow(t *testing.T) {
 		t.Fatal("a reading ran after the list ended")
 	}
 }
+
+// TestAListsAboutIsOneLineUntilExpanded: a list with what each row is in
+// full shows it cut to the room the other columns leave; e shows the row
+// under the cursor whole in that column, and e again folds it.
+func TestAListsAboutIsOneLineUntilExpanded(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("A service of the platform that does many things. ", 5) + "\n\nIt is called the thing."
+	m := listModel{title: "repositories", header: []string{"REPO", "ABOUT"},
+		rows: [][]string{{"api", oneLine(long)}, {"web", "The web."}}, ids: []string{"api", "web"},
+		long: []string{long, "The web."}, actions: []listAction{{key: "w", name: "describe", help: "describe"}}}
+	var tm tea.Model = m
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	m = tm.(listModel)
+	count := func(v string) int {
+		n := 0
+		for _, l := range strings.Split(v, "\n") {
+			if strings.Contains(l, "platform") || strings.Contains(l, "called") || strings.Contains(l, "The web.") || strings.Contains(l, "A service") {
+				n++
+			}
+		}
+		return n
+	}
+	v := m.View()
+	for _, l := range strings.Split(v, "\n") {
+		if lipgloss.Width(l) >= 80 {
+			t.Fatalf("a line wraps: %q", l)
+		}
+	}
+	if count(v) != 2 || !strings.Contains(v, "…") || !strings.Contains(v, "e expand") {
+		t.Fatalf("one line a row: %s", v)
+	}
+	open := listKeys(m, "e")
+	if v := open.View(); count(v) < 4 || !strings.Contains(v, "It is called the thing.") {
+		t.Fatalf("expanded: %s", v)
+	}
+	if v := listKeys(open, "e").View(); count(v) != 2 {
+		t.Fatalf("folded again: %s", v)
+	}
+	if got := listKeys(m, "w"); got.chosen == nil || got.chosen.name != "describe" {
+		t.Fatal("the list's own keys still act")
+	}
+}

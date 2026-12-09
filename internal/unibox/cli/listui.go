@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -32,16 +33,21 @@ type listAction struct {
 // the command carries out as its own subcommand would, and draws the list
 // again.
 type listModel struct {
-	title   string
-	header  []string
-	rows    [][]string
-	ids     []string
-	actions []listAction
-	note    string
-	cursor  int
-	pending *listAction
-	chosen  *listAction
-	done    bool
+	title  string
+	header []string
+	rows   [][]string
+	ids    []string
+	// long, when set, is what each row is in full: the last column shows
+	// it cut to one line (aboutcol.go), and e shows the whole of the row
+	// under the cursor, as expanded keeps by its ID.
+	long     []string
+	expanded map[string]bool
+	actions  []listAction
+	note     string
+	cursor   int
+	pending  *listAction
+	chosen   *listAction
+	done     bool
 	// ownLeave has leave print what stays, rather than the rows.
 	ownLeave bool
 	// width and height are the terminal's, once it says them.
@@ -111,7 +117,7 @@ func (m listModel) readAgain() tea.Cmd {
 // was on, and the filter, the question asked and the note as they are.
 func (m listModel) takeRows(fresh listModel) listModel {
 	at := m.id()
-	m.title, m.header, m.rows, m.ids = fresh.title, fresh.header, fresh.rows, fresh.ids
+	m.title, m.header, m.rows, m.ids, m.long = fresh.title, fresh.header, fresh.rows, fresh.ids, fresh.long
 	if i := slices.Index(m.ids, at); i >= 0 {
 		m.cursor = max(slices.Index(m.visible(), i), 0)
 	}
@@ -216,6 +222,18 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
 		return m, nil
+	case "e":
+		if m.long == nil {
+			break
+		}
+		if id := m.id(); id != "" {
+			m.expanded = maps.Clone(m.expanded)
+			if m.expanded == nil {
+				m.expanded = map[string]bool{}
+			}
+			m.expanded[id] = !m.expanded[id]
+		}
+		return m, nil
 	case "left", "h", "shift+tab", "right", "l", "tab":
 		if len(m.tabs) < 2 {
 			break
@@ -270,6 +288,9 @@ func (m listModel) View() string {
 		if len(m.tabs) > 1 {
 			help = append(help, "←/→ h/l", "tab")
 		}
+		if m.long != nil {
+			help = append(help, "e", "expand")
+		}
 		for _, a := range m.actions {
 			help = append(help, displayKey(a.key), a.help)
 		}
@@ -296,14 +317,24 @@ func (m listModel) View() string {
 	default:
 		shown := [][]string{m.header}
 		for _, i := range visible {
-			shown = append(shown, m.rows[i])
+			shown = append(shown, slices.Clone(m.rows[i]))
 		}
-		table := strings.Split(strings.TrimSuffix(drawTable(shown, m.cursor), "\n"), "\n")
+		var starts []int
+		at := m.cursor
+		if m.long != nil {
+			long := make([]string, len(visible))
+			for k, i := range visible {
+				long[k] = m.long[i]
+			}
+			shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[visible[k]]] }, m.width)
+			at = starts[min(m.cursor, len(starts)-1)]
+		}
+		table := strings.Split(strings.TrimSuffix(drawTable(shown, at), "\n"), "\n")
 		rows := table[1:]
 		// The title, the filter, the header, the lines of how many more,
 		// the blank one, the keys and the line the cursor is left on take
 		// the rest.
-		first, end := rowWindow(len(rows), m.cursor, listRoom(m.height, len(lines)+len(foot)+5))
+		first, end := aboutWindow(starts, m.cursor, len(rows), listRoom(m.height, len(lines)+len(foot)+5))
 		lines = append(append(lines, table[0]), scrolled(rows[first:end], first, end, len(rows))...)
 	}
 	lines = append(append(lines, ""), foot...)
@@ -349,6 +380,7 @@ func (o *options) runList(cmd *cobra.Command, m listModel) (*listAction, listMod
 // things stand.
 func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), act func(action, id string) (string, error), leave func() error) error {
 	note, at, query := "", "", ""
+	var expanded map[string]bool
 	for {
 		var m listModel
 		err := o.waiting("reading", func() (err error) {
@@ -358,7 +390,7 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		if err != nil {
 			return err
 		}
-		m.note, m.query = note, query
+		m.note, m.query, m.expanded = note, query, expanded
 		if i := slices.Index(m.ids, at); i >= 0 {
 			m.cursor = max(slices.Index(m.visible(), i), 0)
 		}
@@ -372,7 +404,7 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 			}
 			return o.printRows(m)
 		}
-		at, query = done.id(), done.query
+		at, query, expanded = done.id(), done.query, done.expanded
 		id := at
 		note, err = act(a.name, id)
 		if errors.Is(err, errCancelled) {

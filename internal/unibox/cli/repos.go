@@ -411,9 +411,9 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: " ", name: "default", help: "off/on/always"},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
-			{key: "e", name: "describe", help: "describe"},
+			{key: "w", name: "describe", help: "describe"},
 			{key: "i", name: "describe-ai", help: "describe by AI"},
-		}}
+		}, ownLeave: true}
 		for _, name := range sorted(env.Repos) {
 			r := env.Repos[name]
 			def := repoDefaultText(r)
@@ -427,7 +427,9 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			if r.IsContext() {
 				role = portOff.Render(role)
 			}
-			m.rows = append(m.rows, []string{name, role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), cmp.Or(oneLine(r.Description), r.URL)})
+			about := cmp.Or(strings.TrimSpace(r.Description), r.URL)
+			m.rows = append(m.rows, []string{name, role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), oneLine(about)})
+			m.long = append(m.long, about)
 			m.ids = append(m.ids, name)
 		}
 		return m, nil
@@ -518,7 +520,53 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 		}
 		return "", nil
 	}
-	return o.actList(cmd, build, act, func() error { return o.runStep(cmd, "repo", "ls", "-e", envName) })
+	// Left, the list says how many there are rather than all of them
+	// again - unibox repo ls prints them.
+	return o.actList(cmd, build, act, func() error {
+		env, err := o.manager.Config.LoadEnv(envName)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(o.output, repoSummary(envName, env.Repos))
+		return nil
+	})
+}
+
+// repoSummary says how many repositories an env names, how many of them
+// each task takes, is offered picked or picks by hand, and how many are
+// yours.
+func repoSummary(env string, repos map[string]unibox.IndexedRepo) string {
+	if len(repos) == 0 {
+		return "env " + env + " names no repositories; unibox repo add names one"
+	}
+	counts := map[string]int{}
+	yours, context := 0, 0
+	for _, r := range repos {
+		counts[r.Default]++
+		if unibox.IsYours(r.From) {
+			yours++
+		}
+		if r.IsContext() {
+			context++
+		}
+	}
+	noun := "repositories"
+	if len(repos) == 1 {
+		noun = "repository"
+	}
+	parts := []string{fmt.Sprintf("%d %s in env %s", len(repos), noun, env)}
+	for _, d := range []string{unibox.RepoAlways, unibox.RepoOn, unibox.RepoOff} {
+		if counts[d] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[d], d))
+		}
+	}
+	if context > 0 {
+		parts = append(parts, fmt.Sprintf("%d context", context))
+	}
+	if yours > 0 {
+		parts = append(parts, fmt.Sprintf("%d yours", yours))
+	}
+	return strings.Join(parts, " · ") + " - unibox repo ls lists them"
 }
 
 // withIndexedRepos gives a request the addresses of the repositories it
