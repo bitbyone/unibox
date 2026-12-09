@@ -37,6 +37,7 @@ var (
 	mountPath  = lipgloss.NewStyle().Foreground(themePath)
 	clonePath  = lipgloss.NewStyle().Foreground(themeFrom)
 	taskName   = lipgloss.NewStyle().Foreground(themeBlue)
+	branchName = lipgloss.NewStyle().Foreground(themeBlue)
 	taskLocked = lipgloss.NewStyle().Foreground(themeRed)
 )
 

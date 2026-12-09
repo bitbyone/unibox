@@ -193,7 +193,7 @@ func (m tasksModel) View() string {
 		repos := []string{}
 		for _, repo := range r.Repositories {
 			kind, where := repoWhere(repo)
-			repos = append(repos, repo.Name+"@"+cmp.Or(repo.Branch, "default")+"\t"+kind+": "+where)
+			repos = append(repos, repo.Name+"@"+branchName.Render(cmp.Or(repo.Branch, "default"))+"\t"+kind+": "+where)
 		}
 		cols = append(cols, []string{style.Render(name), r.Sandbox, cmp.Or(r.Agent, "-"), taskState(r.Task), ago(r.Created), fmt.Sprint(r.sessions), strings.Join(repos, "\n")})
 	}
