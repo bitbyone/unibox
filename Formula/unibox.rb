@@ -5,28 +5,28 @@
 class Unibox < Formula
   desc "Wrapper over Docker Sandboxes for running coding agents locally"
   homepage "https://bitbyone.github.io/unibox/"
-  version "0.11"
+  version "0.12"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.11/unibox_0.11_darwin_arm64.tar.gz"
-      sha256 "88484da022570273011b44d275977eab8f4d544b49544f485181cb29fe800432"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12/unibox_0.12_darwin_arm64.tar.gz"
+      sha256 "bb2bd1f10df0b5901900a3159ad82a86cafb6c32e450f94a66d9ced71a839845"
     end
     on_intel do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.11/unibox_0.11_darwin_amd64.tar.gz"
-      sha256 "ee7d1248ffaeec95b934f3dbfc965afb149df361047584e52ac22b85b0cff014"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12/unibox_0.12_darwin_amd64.tar.gz"
+      sha256 "e234a7db0ba71d28a139a385cea7011e24fc71e63b4a2f6f156a6978f365411f"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.11/unibox_0.11_linux_arm64.tar.gz"
-      sha256 "5aedf0c5a860b0144900d739eed88acca3164d171e6db490e8b016f6c814e276"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12/unibox_0.12_linux_arm64.tar.gz"
+      sha256 "de6315b3cbe2b154c00f0d19fc04d27b4150e35b76df4afd37034274a8ff8bb3"
     end
     on_intel do
-      url "https://github.com/bitbyone/unibox/releases/download/v0.11/unibox_0.11_linux_amd64.tar.gz"
-      sha256 "a2be39474670a534dffab5b7a5a682895e8e46503eb7d555ed936312fdcd4e76"
+      url "https://github.com/bitbyone/unibox/releases/download/v0.12/unibox_0.12_linux_amd64.tar.gz"
+      sha256 "47b5bf18ebf5b5ccf79d40912c8b9081b16b668a62be71a99d33eeb1be08bf92"
     end
   end
 
