@@ -140,9 +140,10 @@ $ unibox task new
   cursor's, picking it, and `B` one for every picked repository worked
   in. As you type, the branches the repository has are offered below,
   filtered by what is typed - a checkout's own and its forge's as it last
-  fetched them, a clone's asked of its forge - and `+ new <branch> from
-  <branch>` when none has the name; `↑/↓` choose, `tab` completes, `ctrl+u`
-  clears and enter with nothing typed leaves the repository its own.
+  fetched them, a clone's asked of its forge - and
+  `+ new <branch> from <branch>` when none has the name; `↑/↓` choose,
+  `tab` completes, `ctrl+u` clears and enter with nothing typed leaves
+  the repository its own.
 - BRANCH shows a branch to be made as `from → new`: a checkout's from the
   branch it is on, as `git switch -c` makes it; a `create` clone's from the
   forge's default, where it is made; a `local` one from its `ref`, in
