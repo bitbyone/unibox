@@ -435,14 +435,15 @@ func (o *options) walk(cmd *cobra.Command, root string, named, vars []string) er
 		lacking = append(lacking, env.Name)
 	}
 	if len(lacking) > 0 {
-		// The tokens are global, for every env's sandboxes. Typed in, they
-		// go to the system's keychain, which unibox gives sbx again whenever
-		// sbx lacks them; without one, sbx keeps them, as it would anyway.
-		// unibox secret gives an env its own later.
+		// Each env's tokens are its own, so a token for one env reaches no
+		// other's sandboxes; setting one offers to keep the same token as
+		// another env's, and unibox secret makes one every env's later.
+		// Typed in, they go to the system's keychain; without one, sbx keeps
+		// them for every sandbox, as it would anyway.
 		keychain := o.paths.KeychainWorks(ctx)
 		own := keychain == nil
 		if own {
-			fmt.Fprintf(o.log, "  each is kept for every env, typed into %s or read from gh; unibox secret gives an env its own\n", unibox.KeychainName())
+			fmt.Fprintf(o.log, "  each is kept for its env alone, typed into %s or read from gh; s in unibox secret makes one every env's\n", unibox.KeychainName())
 		} else {
 			fmt.Fprintf(o.log, "  %v\n", keychain)
 			fmt.Fprintln(o.log, "  so sbx asks for each on this terminal, and keeps it for every sandbox")
@@ -459,9 +460,6 @@ func (o *options) walk(cmd *cobra.Command, root string, named, vars []string) er
 				return err
 			}
 		}
-		// A token stored for one env is every env's, so the next does not
-		// ask for it again.
-		done := map[string]bool{}
 		for _, name := range lacking {
 			later := func(service string) {
 				fmt.Fprintf(o.log, "  later: unibox secret set -e %s %s\n", name, service)
@@ -469,7 +467,6 @@ func (o *options) walk(cmd *cobra.Command, root string, named, vars []string) er
 			kept := []unibox.NeededSecret{}
 			for _, l := range missingOf[name] {
 				switch {
-				case done[l.Service]:
 				case !store && l.Offered:
 					later(l.Service)
 				case !store:
@@ -498,12 +495,11 @@ func (o *options) walk(cmd *cobra.Command, root string, named, vars []string) er
 			steps := [][]string{step}
 			for _, l := range kept {
 				steps[0] = append(steps[0], l.Service)
-				done[l.Service] = true
 			}
 			if own {
 				steps = nil
 				for _, l := range kept {
-					steps = append(steps, []string{"secret", "set", l.Service, "-e", name})
+					steps = append(steps, []string{"secret", "set", l.Service, "--scope", "env", "-e", name})
 				}
 			}
 			for _, step := range steps {

@@ -122,11 +122,15 @@ kit manages api.anthropic.com and keeps the sign-in through sbx's proxy.
 
 ## A token of an env's or a sandbox's own
 
-`unibox init` and `unibox secret set` without `--scope` keep a global
-token, which every sandbox takes. A token can be one env's sandboxes' own - a second Copilot account
-for work - or one sandbox's own, over its env's: a personal sandbox with
-your own GitHub token beside the team's. The narrowest wins: the
-sandbox's, then the env's, then the global one.
+`unibox init` and `unibox secret set` without `--scope` keep a token for
+the env alone, its sandboxes' own - set for another env, it offers to
+keep the same token as this one's. `--scope global` keeps one every env
+takes; `--scope sandbox`, one sandbox's own over its env's: a personal
+sandbox with your own GitHub token beside the team's. The narrowest
+wins: the sandbox's, then the env's, then the global one. Without a
+keychain, or piped in, a token is kept globally. `unibox secret rm`
+without `--scope` forgets the env's own where it keeps one, else the
+global one.
 
 ```sh
 unibox secret set github -s personal --scope sandbox     # typed into the keychain

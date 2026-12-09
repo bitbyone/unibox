@@ -11,6 +11,12 @@ Ready for sbx 0.55.
 
 ### New
 
+- **A token is the env's own by default.** `unibox init` and `unibox
+  secret set` keep a token for the env alone, in the keychain, and offer
+  to take another env's same token; `--scope global` keeps one for every
+  env, in the keychain too. `unibox secret rm` forgets the env's own
+  where it keeps one, else the global one.
+
 - **Specs: a task, or a plan of tasks, as JSON.** `unibox run --spec`
   starts a task a `unibox.run/v1` spec says - every field said, each
   repository cloned or mounted on its own branch, made on the forge from

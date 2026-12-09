@@ -139,7 +139,8 @@ func (o *options) storeUse(cmd *cobra.Command, u unibox.SecretUse) error {
 			picks = append(picks, pick{"sandbox " + n, "sandbox " + n + ": its own, over its env's"})
 		}
 		var err error
-		if scope, err = o.askPick("Where the "+u.Service+" token is kept", "Taken by "+strings.Join(names, ", "), picks, "global"); err != nil {
+		// An env's own unless the person picks otherwise.
+		if scope, err = o.askPick("Where the "+u.Service+" token is kept", "Taken by "+strings.Join(names, ", "), picks, picks[min(1, len(picks)-1)].value); err != nil {
 			return err
 		}
 	}

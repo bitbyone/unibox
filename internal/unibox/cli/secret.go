@@ -36,9 +36,11 @@ where a new token is made, when it knows one: GitHub's for github and
 copilot, and what the team names under secrets: in its unibox.yaml files;
 --generate opens it without asking.
 
-A token is global unless --scope says otherwise: env gives the env's
-sandboxes one of their own, sandbox one sandbox (-s) its own over its
-env's. Typed in, unibox has the system's keychain ask for it and keep it -
+A token is the env's own unless --scope says otherwise: its sandboxes'
+alone; global keeps one for every env, sandbox one sandbox (-s) its own
+over its env's. With no keychain, or piped in, it is kept globally. rm
+with no --scope forgets the env's own where it keeps one, else the global
+one. Typed in, unibox has the system's keychain ask for it and keep it -
 security on macOS, secret-tool on Linux, PowerShell on Windows - and sbx
 reads it from there at every start; --command gives a command of yours
 instead. A global token is kept so too, and unibox gives it to sbx again
@@ -127,10 +129,11 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 		if err != nil {
 			return err
 		}
-		// -e picks the env whose kits say what a service is, not whose the
-		// token is; said so, as it reads otherwise.
-		if scope == (unibox.SecretScope{}) && cmd.Flags().Changed("env") {
-			fmt.Fprintf(o.log, "kept globally, for every env; --scope env keeps it for env %s alone\n", env.Name)
+		// The env's own unless said otherwise. With no keychain to keep it
+		// in, or no terminal to type it into, sbx keeps it for every env.
+		if !cmd.Flags().Changed("scope") && !envOnly && command == "" && sameAs == "" && (!o.canAsk() || o.paths.KeychainWorks(cmd.Context()) != nil) {
+			scope = unibox.SecretScope{}
+			fmt.Fprintf(o.log, "no keychain here to keep it for env %s alone; sbx keeps it for every env\n", env.Name)
 		}
 		if sameAs != "" {
 			if len(args) != 1 {
@@ -139,10 +142,18 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 			return o.keepSameAs(cmd, env, scope, args[0], sameAs)
 		}
 		if scope != (unibox.SecretScope{}) {
-			if len(args) != 1 {
-				return fmt.Errorf("--scope %s keeps one service's token; name the service", scopeFlag)
+			if command != "" && len(services) != 1 {
+				return fmt.Errorf("--command keeps one service's token; name the service")
 			}
-			return o.setOwnSecret(cmd, env, scope, args[0], command, generate, typed)
+			for _, service := range services {
+				if i := slices.IndexFunc(list, func(l unibox.NeededSecret) bool { return l.Service == service }); i >= 0 && command == "" && len(services) > 1 {
+					fmt.Fprintf(o.log, "%s: %s\n", service, cmp.Or(list[i].Description, "the token for "+service))
+				}
+				if err := o.setOwnSecret(cmd, env, scope, service, command, generate, typed); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		if command != "" && len(services) != 1 {
 			return fmt.Errorf("--command stores one service's token; name the service")
@@ -228,7 +239,7 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 	set.Flags().StringVar(&command, "command", "", "A command sbx runs on the host for the token, instead of asking for it")
 	set.Flags().BoolVar(&all, "all", false, "Ask for the optional tokens too")
 	set.Flags().BoolVarP(&generate, "generate", "g", false, "Open the page where a new token is made, then ask for it")
-	set.Flags().StringVar(&scopeFlag, "scope", "global", "global, the one sbx keeps for every sandbox; env, the env's sandboxes' own; sandbox, one sandbox's own (-s)")
+	set.Flags().StringVar(&scopeFlag, "scope", "env", "env, the env's sandboxes' own; global, kept for every env; sandbox, one sandbox's own (-s)")
 	set.Flags().BoolVar(&envOnly, "env-only", false, "The same as --scope env")
 	_ = set.Flags().MarkHidden("env-only")
 	// Said by a list that has asked already whether the token is typed in
@@ -242,10 +253,30 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 	c.AddCommand(set)
 	var rmEnvOnly bool
 	var rmScope string
-	rm := &cobra.Command{Use: "rm service...", Args: cobra.MinimumNArgs(1), Short: "Have sbx forget a service's global token, or a scope its own", RunE: func(cmd *cobra.Command, args []string) error {
+	rm := &cobra.Command{Use: "rm service...", Args: cobra.MinimumNArgs(1), Short: "Forget a token: the env's own where it keeps one, else the global one, or a scope's", RunE: func(cmd *cobra.Command, args []string) error {
 		env, _, err := needed(cmd)
 		if err != nil {
 			return err
+		}
+		// Unsaid, each token goes from where the env takes it: its own
+		// where it keeps one, else the global one.
+		if !cmd.Flags().Changed("scope") && !rmEnvOnly {
+			own := unibox.SecretScope{Env: env.Name}
+			rest := []string{}
+			for _, service := range args {
+				if _, ok := o.manager.Config.OwnSecret(own, service); !ok {
+					rest = append(rest, service)
+					continue
+				}
+				if err := o.manager.RemoveOwnSecret(cmd.Context(), own, env.Name, service); err != nil {
+					return err
+				}
+				fmt.Fprintf(o.log, "env %s forgot its %s token; its sandboxes take the global one, if there is one\n", env.Name, service)
+			}
+			if len(rest) == 0 {
+				return nil
+			}
+			args = rest
 		}
 		scope, err := o.secretScope(env, rmScope, rmEnvOnly, o.secretSandbox(env, sandboxFlag))
 		if err != nil {
@@ -308,7 +339,7 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 		}
 		return o.success("sbx forgot the tokens of " + strings.Join(slices.Compact(removed), ", "))
 	}}
-	rm.Flags().StringVar(&rmScope, "scope", "global", "global, sbx's own; env or sandbox (-s), the token kept for them, which then take the one over them")
+	rm.Flags().StringVar(&rmScope, "scope", "global", "global, kept for every env; env or sandbox (-s), the token kept for them, which then take the one over them (default: the env's own where it keeps one, else global)")
 	rm.Flags().BoolVar(&rmEnvOnly, "env-only", false, "The same as --scope env")
 	_ = rm.Flags().MarkHidden("env-only")
 	c.AddCommand(rm)
