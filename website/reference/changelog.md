@@ -5,7 +5,7 @@ release and say what to do. Every release's archives are on
 [GitHub](https://github.com/bitbyone/unibox/releases); `brew upgrade
 unibox` or `scoop update unibox` takes the latest.
 
-## Unreleased
+## 0.12 <Badge type="tip" text="2026-12-10" />
 
 Ready for sbx 0.55.
 
@@ -179,7 +179,7 @@ Ready for sbx 0.55.
   newer, which replaces it, or to remove the keychain item in Keychain
   Access; then start the sandbox again.
 
-## 0.11 <Badge type="tip" text="2026-11-16" />
+## 0.11 <Badge type="info" text="2026-11-16" />
 
 Long-running sandboxes, and ready for sbx 0.54.
 
