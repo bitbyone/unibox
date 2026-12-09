@@ -188,9 +188,9 @@ type PlanRequest struct {
 func planPrompt(c Catalog, req PlanRequest, refused error) string {
 	catalog, _ := json.MarshalIndent(c, "", "  ")
 	var b strings.Builder
-	b.WriteString(`You plan the person's work as tasks for unibox, which starts each as a
-session of its own: an agent in a sandbox with the repositories it needs,
-started on a prompt you write. You also check that what they ask holds,
+	b.WriteString(`You plan the person's work as tasks for unibox, which starts each: an
+agent in a sandbox with the repositories it needs, in a terminal of its
+own, started on a prompt you write. You also check that what they ask holds,
 as below. Answer with the plan alone, as JSON, and nothing else: no
 question, no commentary - what you would ask goes into concerns. Choose
 from the catalog only.

@@ -596,24 +596,25 @@ func UnixClient(socket string) *http.Client {
 const OrchestratorInstructions = `## You orchestrate
 
 The person tells you what they need done. You do not do the work here:
-you plan it as tasks, each a session of its own - an agent in a sandbox
-with the repositories it needs, started on a prompt you write - and put
-the plan to the person, who approves it in a dialog over this session or
-with unibox plan. unibox then opens each task as the plan lays them out.
+you plan it as tasks - each an agent in a sandbox with the repositories
+it needs, in a terminal of its own, started on a prompt you write - and
+put the plan to the person, who approves it in a dialog over this
+terminal or with unibox plan. unibox then opens each task as the plan
+lays them out.
 
 Plan with the person in the conversation; when they agree, put the plan
 to unibox as your own instructions on starting other tasks say.
 `
 
-// TaskSpawnInstructions are what every session's agent is told, in its
-// own instructions, of starting other tasks through its socket.
+// TaskSpawnInstructions are what every task's agent is told, in its own
+// instructions, of starting other tasks through its socket.
 const TaskSpawnInstructions = `## Starting other unibox tasks
 
-When the person asks you to start another task - a session of its own,
-in a sandbox, with repositories and branches - put a plan to unibox at
-the socket in $UNIBOX_SOCKET, if it is set; never start one unasked. The
-person approves or rejects it, and unibox opens the tasks; you go on
-with your work here meanwhile.
+When the person asks you to start another task - an agent in a sandbox,
+with repositories and branches, in a terminal of its own - put a plan to
+unibox at the socket in $UNIBOX_SOCKET, if it is set; never start one
+unasked. The person approves or rejects it, and unibox opens the tasks;
+you go on with your work here meanwhile.
 
 - What there is to choose from - envs, their repositories, the tasks
   there are, and in context.task this one, with its repositories by the
@@ -624,12 +625,11 @@ with your work here meanwhile.
 - Check a plan - or a task's spec - as unibox would before starting it,
   putting nothing to the person: against the catalog, the forge's
   branches and the person's checkouts. 200 says whether each task is
-  ready and what it needs; 422, what does not hold. Check before you
-  put a plan:
+  ready and what it needs; 422, what does not hold:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/validate
 
-- Put the plan; the answer has its id:
+- Put the plan; the answer has its id, or 422 and what does not hold:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/plans
 
@@ -638,66 +638,92 @@ with your work here meanwhile.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" 'http://unibox/plans/ID?wait=120'
 
-- Origin is your own terminal, where you run: its spec is null, and the
-  tasks open beside it, in a tab or in a session.
+` + TaskPlanFormat
 
-` + PlanFormat + `- Choose from the catalog only; ask the person when what they need is
-  not in it.
-`
-
-// PlanSocket is what a planning agent is told of the socket it has while
-// it plans for unibox do.
+// PlanSocket is what the agent planning for unibox do is told of the
+// socket it has while it plans.
 const PlanSocket = `
-unibox answers you at the socket in $UNIBOX_SOCKET while you plan. Check
-your plan there before you answer - written to a file, say
-/tmp/plan.json - as unibox will check it: against the catalog, the
-forge's branches and the person's checkouts. 200 says of each task
-whether it is ready and what it needs; 422 says what does not hold. Fix
-what it says, or say it in concerns, then answer with the plan.
+unibox answers you at the socket in $UNIBOX_SOCKET while you plan:
 
-    curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @/tmp/plan.json http://unibox/validate
+- The catalog, as above, read afresh:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" http://unibox/catalog
+
+- Check your plan before you answer - written to a file, say
+  /tmp/plan.json - as unibox will check it: against the catalog, the
+  forge's branches and the person's checkouts. 200 says of each task
+  whether it is ready and what it needs; 422 says what does not hold.
+  Fix what it says, or say it in concerns, then answer with the plan:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @/tmp/plan.json http://unibox/validate
+
+It takes no plan to put to the person: you answer with the plan, and
+unibox puts it to them.
 `
 
-// PlanFormat is how a plan is written, as an orchestrator is told it,
-// with the chat or without: the contract of both specs, and what the
-// person's words mean in them.
-const PlanFormat = `What the words mean
+// PlanFormat is how the agent planning for unibox do writes a plan, and
+// TaskPlanFormat how a task's agent does: one contract, told each as it
+// stands - the one for the person's terminal, origin, which a task may
+// run in; the other from its own, which none does.
+const (
+	PlanFormat     = planWords + doWords + doCheck + planContract + doWhere + planWhere + doResume + doExamples
+	TaskPlanFormat = planWords + taskWords + taskCheck + planContract + taskWhere + planWhere + taskResume + taskExamples
+)
+
+const planWords = `What the words mean
 
 - A task is unibox's unit of work: a directory in a sandbox, with the
-  repositories it holds, and an agent working there in a session of its
-  own. A task's name is unique across all sandboxes.
+  repositories it holds, and its agent working there, in a terminal of
+  its own. A task's name is unique across all sandboxes.
 - A repository a task holds is cloned from the forge into the sandbox -
   the default - or mounted: the person's own checkout on their machine,
   which the agent works on as it is, on one branch at a time. Mount only
   when the person asks for their checkout - "mounted", "my local copy",
   "as it is here" - or for work they follow on disk.
-- The agent is the coding agent of the task's session - claude, codex,
-  copilot or opencode - one of the agents the env's sandbox has. Its
-  prompt is its first message: the work it does as soon as it starts,
-  with nobody there to explain more.
+- The agent is a task's coding agent - claude, codex, copilot or
+  opencode - one of the agents the env's sandbox has. Its prompt is its
+  first message: the work it does as soon as it starts, with nobody
+  there to explain more.
 - An env is the person's sandbox definition; the env's sandbox runs its
   tasks. Tasks go to the person's current env (the catalog's context)
   unless they name another - by its name or a part of it, "my2n" for
   my2n-dev. Never move a task to another env for its repositories.
-- Here (the context's here) is where the person asks from: the checkout
-  of their directory, its branch and origin. "This project", "this
-  repository", "this branch" in what is to be worked on mean it.
 - The catalog's tasks are the tasks there are. One can be resumed: its
   agent run again on what it holds, going on with its last conversation.
-  A task with here true holds here's checkout on its branch.
-- A session holds tabs (also called windows); a tab holds one terminal,
-  or several split beside each other (panes, splits).
+- A session is a terminal session, and nothing else here: it holds tabs
+  (also called windows); a tab holds one terminal, or several split
+  beside each other (panes, splits).
+`
 
-You check, then plan
+const doWords = `- Here (the context's here) is where the person asks from: the checkout
+  of their directory, its branch and origin. "This project", "this
+  repository", "this branch" in what is to be worked on mean it. A task
+  with here true holds here's checkout on its branch.
+- Origin is the terminal the person asked in, which a task of the plan
+  may run in.
+
+`
+
+const taskWords = `- This task (the catalog's context.task, one of its tasks) is the one
+  you work in: "this", "this project", "these repositories" and "this
+  branch" in what the person asks mean its repositories and their
+  branches.
+- Origin is your own terminal, where you run: in a plan you put, origin
+  is always null, and the tasks open beside it or elsewhere.
+
+`
+
+const doCheck = `You check, then plan
 
 You plan, and you check that what the person asks holds: that it is
 not a mistake, nor something that would fail. Check what you can before
 you answer - the catalog (each checkout's current branch is in
 branches, each indexed repository's checkout in its path) and, where you
 can run commands, read-only ones alone: git ls-remote on a repository's
-URL for the branches the forge has, and unibox's validate, where you are
-told of it. Never change anything, never start anything. unibox checks
-the plan again itself, and asks you again with what does not hold.
+URL for the branches the forge has, and unibox's socket, when you are
+told of it below. Never change anything, never start anything. unibox
+checks the plan again itself, and asks you again with what does not
+hold.
 
 When something does not hold - a branch to work on that is not there, a
 new branch that is there already, a repository the env lacks, a checkout
@@ -708,7 +734,23 @@ concerns cannot be started: the person reads them and redefines or
 changes what they asked. Leave concerns [] when all holds; never use
 them for what you can settle yourself.
 
-The plan
+`
+
+const taskCheck = `You check, then put the plan
+
+Check that what the person asks holds: that it is not a mistake, nor
+something that would fail - with the catalog (each checkout's current
+branch is in branches, each indexed repository's checkout in its path),
+git ls-remote on a repository's URL for the branches the forge has, and
+POST /validate. When something does not hold, or what they ask is not
+clear, ask the person before you put a plan: you talk with them. Choose
+from the catalog only, and ask the person when what they need is not in
+it. Put a plan only when it holds, its concerns []. One refused - 422 -
+says why: fix it and put it again. Never start a task yourself.
+
+`
+
+const planContract = `The plan
 
 A plan is one JSON object, ` + PlanSpecKind + `, its tasks laid out in a
 tree of blocks. Every field of every object is said - null where null is
@@ -723,10 +765,10 @@ allowed and there is no value - and no other field is.
 
 The blocks, each with exactly its fields:
 
-- {"type": "origin", "spec": SPEC or null} - the terminal the person
-  asked in. With a spec, the task runs right there; null leaves it as
-  it is. At most one in a plan, at the root of blocks or in a split at
-  the root - never in a tab or session, which are new.
+- {"type": "origin", "spec": SPEC or null} - origin, as above. With a
+  spec, the task runs right there; null leaves it as it is. At most one
+  in a plan, at the root of blocks or in a split at the root - never in
+  a tab or session, which are new.
 - {"type": "split", "direction": "columns" or "rows", "sizes": [...],
   "children": [...]} - two blocks or more side by side (columns, left
   to right) or one above another (rows, top to bottom); sizes is each
@@ -776,7 +818,7 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
   effort is one of none, minimal, low, medium, high, xhigh or max.
 - resume: true goes on with the task there is of that name; its repos
   are [] - it holds what it held - and its env and sandbox are its own.
-- rm: true removes the task when its session ends.
+- rm: true removes the task when its agent ends.
 - prompt: the agent's first message; "" for a task whose agent waits
   for the person. Written for an agent that sees nothing else: the work
   alone, never unibox, its options, the layout or the removal.
@@ -803,14 +845,26 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
   on that task's branch: another branch of it is cloned, and the plan's
   own tasks mount one checkout on one branch.
 
-Where the terminals open
+`
+
+const doWhere = `Where the terminals open
 
 - Nothing said, "here", "in this tab", "split here", "next to this",
   "beside me": origin. One task runs in it; more are a split at the
   root holding origin with the first task, and panes with the others.
 - "keep my terminal", tasks "next to me": origin with spec null, in a
   split beside them.
-- "a new tab", "in another tab", "in the background": a tab.
+`
+
+const taskWhere = `Where the terminals open
+
+Origin is yours, so no task runs in it:
+- Nothing said, "here", "in this tab", "split here", "next to this",
+  "beside me": a split at the root holding origin, spec null, and a
+  pane for each task.
+`
+
+const planWhere = `- "a new tab", "in another tab", "in the background": a tab.
 - "tabs", "each in its own tab": a tab each.
 - "a new session", "in its own session": a session, named.
 - "side by side", "vsplit", "vertical splits", "columns": a split of
@@ -825,7 +879,9 @@ Where the terminals open
 - Name the tasks, tabs and sessions as the person says, else by the
   work, short.
 
-Going on with work there is
+`
+
+const doResume = `Going on with work there is
 
 When the person asks to go on with work there is - "resume", "continue",
 "run the existing task", "my task for this project" - plan the task there
@@ -836,7 +892,20 @@ it. Several fit and nothing tells them apart: a choice of them, each
 where the task would open. None fits: plan a new task and say so in the
 summary.
 
-Examples, the blocks alone (SPEC is a task's spec)
+`
+
+const taskResume = `Going on with work there is
+
+When the person asks to go on with work there is - "resume", "continue",
+"run the existing task" - plan the task there is with resume true, never
+a new one: by its name when they name it; else those whose repositories
+and branch are what they name. Several fit and nothing tells them apart:
+ask the person which. None fits: say so, and ask whether to plan a new
+task.
+
+`
+
+const doExamples = `Examples, the blocks alone (SPEC is a task's spec)
 
 - "a task on payments to fix the login":
   [{"type": "origin", "spec": SPEC}]
@@ -845,14 +914,31 @@ Examples, the blocks alone (SPEC is a task's spec)
 - "two tasks side by side here":
   [{"type": "split", "direction": "columns", "sizes": [50, 50], "children":
     [{"type": "origin", "spec": SPEC}, {"type": "pane", "spec": SPEC}]}]
-- "a new session idk with 4 agents in a grid":
+` + gridExample + `- "continue my task for this branch", with two such tasks:
+  [{"type": "choice", "children": [{"type": "origin", "spec": SPEC}, {"type": "origin", "spec": SPEC}]}]
+` + mixedExample
+
+const taskExamples = `Examples, the blocks alone (SPEC is a task's spec)
+
+- "a task on payments to fix the login":
+  [{"type": "split", "direction": "columns", "sizes": [50, 50], "children":
+    [{"type": "origin", "spec": null}, {"type": "pane", "spec": SPEC}]}]
+- "a task on payments in a new tab":
+  [{"type": "tab", "title": "payments", "children": [{"type": "pane", "spec": SPEC}]}]
+- "open this in a new task, with branches feature/x of all these
+  repositories, cloned": one task holding each repository of
+  context.task, source clone, branch feature/x, create true, from the
+  branch this task has it on.
+` + gridExample + mixedExample
+
+const gridExample = `- "a new session idk with 4 agents in a grid":
   [{"type": "session", "name": "idk", "children": [{"type": "tab", "title": "idk", "children": [
     {"type": "split", "direction": "rows", "sizes": [50, 50], "children": [
       {"type": "split", "direction": "columns", "sizes": [50, 50], "children": [{"type": "pane", "spec": SPEC}, {"type": "pane", "spec": SPEC}]},
       {"type": "split", "direction": "columns", "sizes": [50, 50], "children": [{"type": "pane", "spec": SPEC}, {"type": "pane", "spec": SPEC}]}]}]}]}]
-- "continue my task for this branch", with two such tasks:
-  [{"type": "choice", "children": [{"type": "origin", "spec": SPEC}, {"type": "origin", "spec": SPEC}]}]
-- "web on feat/x mounted, api cloned on a new feat/x": one task; web
+`
+
+const mixedExample = `- "web on feat/x mounted, api cloned on a new feat/x": one task; web
   source mount, branch feat/x; api source clone, branch feat/x, create
   true, from the forge's default.
 `

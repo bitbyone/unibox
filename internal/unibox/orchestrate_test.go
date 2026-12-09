@@ -536,6 +536,7 @@ func TestWhatAnAgentIsToldNamesNoTerminal(t *testing.T) {
 	c := catalogFixture()
 	for name, text := range map[string]string{
 		"plan format":   PlanFormat,
+		"task format":   TaskPlanFormat,
 		"orchestrator":  OrchestratorInstructions,
 		"other tasks":   TaskSpawnInstructions,
 		"headless plan": planPrompt(c, PlanRequest{Request: "x"}, nil),
@@ -683,6 +684,31 @@ func TestAPlanningAgentChecksItsPlanButPutsNone(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != want {
 			t.Errorf("%s: %d", route, resp.StatusCode)
+		}
+	}
+}
+
+// TestEachAgentIsToldTheContractAsItStands: the agent planning for
+// unibox do may run a task in origin, the person's terminal, and is told
+// its socket's calls; a task's agent, whose own terminal origin is, never
+// is shown a task in it, nor here, which its catalog lacks. A session is
+// a terminal's alone.
+func TestEachAgentIsToldTheContractAsItStands(t *testing.T) {
+	t.Parallel()
+	do := planPrompt(catalogFixture(), PlanRequest{Request: "x", Socket: "/tmp/s"}, nil)
+	for _, want := range []string{`{"type": "origin", "spec": SPEC}`, "here true", "http://unibox/catalog", "http://unibox/validate", "takes no plan to put"} {
+		if !strings.Contains(do, want) {
+			t.Errorf("unibox do's agent is not told %q", want)
+		}
+	}
+	for _, never := range []string{`{"type": "origin", "spec": SPEC}`, "here true", "context's here", "redefines"} {
+		if strings.Contains(TaskSpawnInstructions, never) {
+			t.Errorf("a task's agent is told %q", never)
+		}
+	}
+	for name, text := range map[string]string{"do": do, "task": TaskSpawnInstructions, "orchestrator": OrchestratorInstructions} {
+		if strings.Contains(text, "session of its own") {
+			t.Errorf("%s calls a task a session", name)
 		}
 	}
 }
