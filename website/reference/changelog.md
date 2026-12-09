@@ -29,6 +29,12 @@ Ready for sbx 0.55.
   spec of its own - `unibox.index/v1`, `unibox.describe/v1` - which
   `unibox apply --spec` does alone, as it starts a task or carries out
   a plan saved. [Indexing and describing repositories](/guide/do#indexing-and-describing-repositories)
+- **Ports in plans.** "Open the ports for vite" switches them at once, a
+  port the env names by name or number, on the same number on your
+  machine; naming a port of yours, saying whether each start publishes
+  it, or forgetting one, is a plan you approve - `unibox.port/v1`,
+  `unibox.port-remove/v1`, `unibox.forward/v1`. The catalog lists each
+  env's ports, and which are on now. [Ports](/guide/do#ports)
 - **An agent removes a repository from its own task**, as it adds one:
   a plan of one `unibox.remove/v1` step, approved in a dialog - a mount
   unmounted, a clone deleted once checked for unpushed work. What a task

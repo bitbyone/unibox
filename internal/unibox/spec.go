@@ -26,10 +26,10 @@ const (
 )
 
 // SpecKinds are the specs unibox reads.
-var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpecKind}
+var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpecKind, PortSpecKind, PortRemoveSpecKind, ForwardSpecKind}
 
 // stepKinds are the kinds a plan's step is.
-var stepKinds = []string{IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpecKind}
+var stepKinds = []string{IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpecKind, PortSpecKind, PortRemoveSpecKind, ForwardSpecKind}
 
 // RunSpec is a task as unibox run --spec starts it. Name null has one made
 // up; Sandbox null is the env's; Agent, Model and Effort null are the
@@ -317,6 +317,11 @@ type Step struct {
 	Describe *DescribeSpec
 	Add      *AddSpec
 	Remove   *RemoveSpec
+	// Port names a port, PortRemove forgets one, Forward switches a
+	// running sandbox's.
+	Port       *PortNameSpec
+	PortRemove *PortRemoveSpec
+	Forward    *ForwardSpec
 }
 
 func (s Step) MarshalJSON() ([]byte, error) {
@@ -327,6 +332,12 @@ func (s Step) MarshalJSON() ([]byte, error) {
 		return json.Marshal(s.Add)
 	case s.Remove != nil:
 		return json.Marshal(s.Remove)
+	case s.Port != nil:
+		return json.Marshal(s.Port)
+	case s.PortRemove != nil:
+		return json.Marshal(s.PortRemove)
+	case s.Forward != nil:
+		return json.Marshal(s.Forward)
 	}
 	return json.Marshal(s.Describe)
 }
@@ -351,6 +362,15 @@ func (s *Step) UnmarshalJSON(data []byte) error {
 	case RemoveSpecKind:
 		s.Remove = &RemoveSpec{}
 		return json.Unmarshal(data, s.Remove)
+	case PortSpecKind:
+		s.Port = &PortNameSpec{}
+		return json.Unmarshal(data, s.Port)
+	case PortRemoveSpecKind:
+		s.PortRemove = &PortRemoveSpec{}
+		return json.Unmarshal(data, s.PortRemove)
+	case ForwardSpecKind:
+		s.Forward = &ForwardSpec{}
+		return json.Unmarshal(data, s.Forward)
 	}
 	return fmt.Errorf("a step's kind is one of %s, not %q", strings.Join(stepKinds, ", "), k.Kind)
 }
@@ -742,6 +762,12 @@ func ReadPlan(data []byte) (Plan, error) {
 			err = shapeAdd(sm, at)
 		case RemoveSpecKind:
 			_, err = exactly(sm, removeFields, at)
+		case PortSpecKind:
+			_, err = exactly(sm, portFields, at)
+		case PortRemoveSpecKind:
+			_, err = exactly(sm, portRemoveFields, at)
+		case ForwardSpecKind:
+			_, err = exactly(sm, forwardFields, at)
 		default:
 			err = fmt.Errorf("%s: kind is one of %s", at, strings.Join(stepKinds, ", "))
 		}
@@ -902,6 +928,18 @@ func (p Plan) CheckTree() error {
 			}
 		case st.Remove != nil:
 			if err := st.Remove.check(at); err != nil {
+				return err
+			}
+		case st.Port != nil:
+			if err := st.Port.check(at); err != nil {
+				return err
+			}
+		case st.PortRemove != nil:
+			if err := st.PortRemove.check(at); err != nil {
+				return err
+			}
+		case st.Forward != nil:
+			if err := st.Forward.check(at); err != nil {
 				return err
 			}
 		default:

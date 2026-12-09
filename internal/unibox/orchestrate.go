@@ -67,6 +67,22 @@ type CatalogEnv struct {
 	Agents []string               `json:"agents,omitempty"`
 	Repos  map[string]CatalogRepo `json:"repos"`
 	Recent []CatalogRecent        `json:"recent,omitempty"`
+	// Ports are the ports the env names, and of its sandbox running,
+	// which are published now and where.
+	Ports []CatalogPort `json:"ports,omitempty"`
+}
+
+// CatalogPort is a port an env names: its mapping, whether it is on at
+// each start, whose it is - the team's or the person's - and, its sandbox
+// running, whether it is published now and at which addresses.
+type CatalogPort struct {
+	Name        string   `json:"name"`
+	Port        string   `json:"port"`
+	Default     bool     `json:"default"`
+	From        string   `json:"from"`
+	Description string   `json:"description,omitempty"`
+	On          bool     `json:"on"`
+	URLs        []string `json:"urls,omitempty"`
 }
 
 type CatalogRepo struct {
@@ -137,6 +153,7 @@ func (m *Manager) CatalogAt(contextEnv, contextSandbox, task string, here Place)
 				e.Agents = append(e.Agents, b.Agent)
 			}
 		}
+		e.Ports = m.catalogPorts(env, e.Sandbox)
 		for repo, r := range env.Repos {
 			e.Repos[repo] = CatalogRepo{URL: r.URL, Path: r.LocalPath(), Description: r.Description, Always: r.Default == "always"}
 		}
@@ -224,6 +241,35 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	return c.CheckPlannedRepos(*p)
 }
 
+// catalogPorts are an env's ports as the catalog says them: of its
+// sandbox, when it runs, which are published now.
+func (m *Manager) catalogPorts(env Env, sandbox string) []CatalogPort {
+	out := []CatalogPort{}
+	now := map[string]PortState{}
+	if s, err := m.Paths.ReadState(); err == nil {
+		if _, ok := s.Sandboxes[sandbox]; ok {
+			if states, running, err := m.SandboxPorts(context.Background(), sandbox); err == nil && running {
+				for _, st := range states {
+					now[st.Name] = st
+				}
+			}
+		}
+	}
+	for _, name := range sortedKeys(env.Ports) {
+		p := env.Ports[name]
+		from := "team"
+		if IsYours(p.From) {
+			from = "yours"
+		}
+		cp := CatalogPort{Name: name, Port: p.Spec, Default: p.Default, From: from, Description: p.Description}
+		if st, ok := now[name]; ok && st.On {
+			cp.On, cp.URLs = true, st.URLs()
+		}
+		out = append(out, cp)
+	}
+	return out
+}
+
 // CheckSteps refuses steps, in order, that index a name or an address
 // the env has, or for an env there is not, and that describe a repository
 // neither the env's index nor an earlier step has, or by an agent its
@@ -237,6 +283,8 @@ func (c Catalog) CheckSteps(steps []Step) error {
 		return c.Envs[i], true
 	}
 	indexed := map[string]bool{}
+	// named are the ports an earlier step names, env/name.
+	named := map[string]bool{}
 	for i, st := range steps {
 		at := fmt.Sprintf("steps[%d]", i)
 		if step := st.Index; step != nil {
@@ -253,6 +301,64 @@ func (c Catalog) CheckSteps(steps []Step) error {
 				}
 			}
 			indexed[step.Env+"/"+step.Name] = true
+			continue
+		}
+		if pt := st.Port; pt != nil {
+			if pt.Scope != "global" {
+				e, ok := env(deref(pt.Env))
+				if !ok {
+					return fmt.Errorf("%s: there is no env %q", at, deref(pt.Env))
+				}
+				if i := slices.IndexFunc(e.Ports, func(p CatalogPort) bool { return p.Name == pt.Name }); i >= 0 {
+					if spec, err := ParsePortSpec(e.Ports[i].Port); err != nil || spec.SandboxPort != pt.Port {
+						return fmt.Errorf("%s: env %s names port %s as %s already; name yours otherwise", at, e.Name, pt.Name, e.Ports[i].Port)
+					}
+				}
+				named[e.Name+"/"+pt.Name] = true
+				continue
+			}
+			for _, e := range c.Envs {
+				if slices.ContainsFunc(e.Ports, func(p CatalogPort) bool { return p.Name == pt.Name }) {
+					return fmt.Errorf("%s: env %s names a port %s already; a port of every env takes a name none has", at, e.Name, pt.Name)
+				}
+				named[e.Name+"/"+pt.Name] = true
+			}
+			continue
+		}
+		if pr := st.PortRemove; pr != nil {
+			for _, e := range c.Envs {
+				if pr.Scope != "global" && e.Name != deref(pr.Env) {
+					continue
+				}
+				i := slices.IndexFunc(e.Ports, func(p CatalogPort) bool { return p.Name == pr.Name })
+				switch {
+				case i < 0 && pr.Scope != "global":
+					return fmt.Errorf("%s: env %s names no port %s", at, e.Name, pr.Name)
+				case i >= 0 && e.Ports[i].From != "yours":
+					return fmt.Errorf("%s: port %s is the team's, not the person's to forget; a port of yours with default off keeps it unpublished", at, pr.Name)
+				}
+			}
+			continue
+		}
+		if fw := st.Forward; fw != nil {
+			i := slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Sandbox == fw.Sandbox })
+			if i < 0 {
+				return fmt.Errorf("%s: there is no sandbox %s", at, fw.Sandbox)
+			}
+			e := c.Envs[i]
+			ports := map[string]Port{}
+			for _, p := range e.Ports {
+				ports[p.Name] = Port{Spec: p.Port}
+			}
+			for ref, on := range forwardRefs(*fw) {
+				name, _, _ := strings.Cut(ref, "=")
+				if named[e.Name+"/"+name] {
+					continue
+				}
+				if _, ok := ForwardSwitch(ports, ref, on); !ok {
+					return fmt.Errorf("%s: env %s names no port %s; it is added first, by a step naming it (%s), which the person approves", at, e.Name, ref, PortSpecKind)
+				}
+			}
 			continue
 		}
 		if rm := st.Remove; rm != nil {
@@ -511,6 +617,9 @@ type Broker struct {
 	// person's index for the env, for a task to hold it by its name.
 	Resolve func(ctx context.Context, source string) (Resolution, error)
 	Index   func(ctx context.Context, r IndexRequest) (Indexed, error)
+	// Unasked does a plan that asks the person nothing - switching ports
+	// the env names - as soon as it is put, saying what became of it.
+	Unasked func(ctx context.Context, p Plan) ([]string, error)
 	// Planning is a socket of an agent planning for unibox do, which
 	// answers with its plan rather than putting it, and whose origin is
 	// the person's terminal, not its own.
@@ -642,6 +751,21 @@ func (br *Broker) mux() *http.ServeMux {
 			}
 		}
 		p.ID, p.Status, p.Results = newPlanID(), "pending", nil
+		if p.Unasked() && len(p.Concerns) == 0 && br.Unasked != nil {
+			results, err := br.Unasked(r.Context(), p)
+			if err != nil {
+				refuse(w, http.StatusUnprocessableEntity, err)
+				return
+			}
+			p.Status, p.Results = "approved", results
+			done := StoredPlan{Plan: p, From: br.From, Sandbox: br.Sandbox, Created: time.Now()}
+			if err := br.Paths.SavePlan(done); err != nil {
+				refuse(w, http.StatusInternalServerError, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, PutPlan{Plan: p, Asked: "none"})
+			return
+		}
 		asked := StoredPlan{Plan: p, From: br.From, Sandbox: br.Sandbox, Created: time.Now()}
 		if br.Launcher != nil {
 			asked.Terminal = br.Launcher.Here()
@@ -873,9 +997,10 @@ you go on with your work here meanwhile.
 
 - Put the plan; the answer has its id, or 422 and what does not hold.
   Its asked says how the person is asked: "dialog", in a dialog over
-  your terminal; or "waiting", where none can be shown - its note says
+  your terminal; "waiting", where none can be shown - its note says
   what to tell them: that the plan waits for them to approve it on their
-  machine with unibox plan ID.
+  machine with unibox plan ID; or "none", for a plan that only switches
+  ports, done already: its results say where each port is now.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/plans
 
@@ -1159,6 +1284,32 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
     the forge lacks, and refused while there is some. force true
     discards that work - only when the person says to. A task keeps one
     repository at least.
+  - {"kind": "` + PortSpecKind + `", "scope": "env", "env": "...", "name":
+    "...", "port": 5173, "host_port": 5173, "default": "on" or "off"} -
+    names a port of the person's: port is the sandbox's, host_port the
+    one on their machine - the same number, unless they ask another.
+    scope is "env" - the env named - unless the person says every env:
+    "global", env null; or every env of this env's repository:
+    "env-repo". default is whether each start publishes it: as the
+    person says, "on" when unsaid. A port the env names already, on that
+    port, only has its default said this way.
+  - {"kind": "` + PortRemoveSpecKind + `", "scope": "...", "env": "..." or
+    null, "name": "..."} - forgets a port of the person's (from yours in
+    the catalog's ports); the team's are not theirs to forget.
+  - {"kind": "` + ForwardSpecKind + `", "sandbox": "...", "on": [...], "off":
+    [...]} - switches ports of a running sandbox, for as long as it
+    runs: "open the ports for vite", "otevři porty pro vite", "close
+    5173". Each is a port the env names - in the catalog's ports - by its
+    name or the port in the sandbox it maps. One switched on is published
+    on the host port its mapping says, else on its own number - "vite"
+    on 5173 - and on another only as "name=HOST_PORT", where the person
+    asks one. sandbox is the context's, unless they name another env's.
+- Ports: a plan of ` + ForwardSpecKind + ` steps alone is done as soon as it
+  is put, asking the person nothing; every other step they approve. A
+  port the env does not name, by name or number, is never switched nor
+  guessed: say the env does not know it, and ask whether to add it - a
+  plan with a ` + PortSpecKind + ` step, then a ` + ForwardSpecKind + ` one if
+  it is to be on now, which the person approves.
 - blocks: where the terminals open; [] for a plan that opens none, as
   one of steps alone.
 - A forge's group or organisation the person names - "every repository

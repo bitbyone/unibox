@@ -298,16 +298,4 @@ func atStart(r unibox.PortState) string {
 }
 
 // portURLs are the addresses a port is published at, for a browser.
-func portURLs(p unibox.PortState) []string {
-	urls := []string{}
-	for _, q := range p.Published {
-		if strings.HasPrefix(q.Protocol, "tcp") {
-			host := q.HostIP
-			if strings.Contains(host, ":") {
-				host = "[" + host + "]"
-			}
-			urls = append(urls, fmt.Sprintf("http://%s:%d", host, q.HostPort))
-		}
-	}
-	return urls
-}
+func portURLs(p unibox.PortState) []string { return p.URLs() }

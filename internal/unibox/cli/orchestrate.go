@@ -101,6 +101,7 @@ func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandb
 			return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return br.Catalog() })
 		}
 		o.repoCalls(br, b.Env)
+		br.Unasked = o.unasked
 		dir, err := br.Start()
 		if err != nil {
 			fmt.Fprintf(o.manager.Log, "unibox: the agent cannot start other tasks: %v\n", err)
@@ -381,6 +382,11 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		if len(plan.Concerns) > 0 && (o.yes || !o.canAsk()) {
 			return unibox.Fail(4, "plan_concerns", "the plan has concerns and cannot start; ask again with what they say")
 		}
+		// Switching ports the env names asks nothing: it is done at once.
+		if plan.Unasked() && len(plan.Concerns) == 0 {
+			unmount()
+			return o.carryOut(ctx, plan)
+		}
 		if o.yes && plan.Choice() != nil {
 			return unibox.Fail(4, "plan_choice", "the plan offers a choice, which is yours to make at a terminal")
 		}
@@ -484,6 +490,21 @@ func (o *options) carryOut(ctx context.Context, p unibox.Plan) error {
 	return nil
 }
 
+// unasked does a plan put through a socket that asks nothing - ports the
+// env names switched - and says what became of each, writing nothing on
+// the terminal, which is the agent's.
+func (o *options) unasked(ctx context.Context, p unibox.Plan) ([]string, error) {
+	said := []string{}
+	for _, st := range p.Steps {
+		lines, err := o.forward(ctx, *st.Forward)
+		if err != nil {
+			return said, err
+		}
+		said = append(said, lines...)
+	}
+	return said, nil
+}
+
 // applySteps does an approved plan's steps, in order, before its
 // terminals open: repositories indexed, and described.
 func (o *options) applySteps(ctx context.Context, p unibox.Plan) error {
@@ -507,6 +528,21 @@ func (o *options) applySteps(ctx context.Context, p unibox.Plan) error {
 			if err := o.applyRemove(ctx, *st.Remove); err != nil {
 				return err
 			}
+			continue
+		}
+		var err error
+		switch {
+		case st.Port != nil:
+			err = o.applyPort(ctx, *st.Port)
+		case st.PortRemove != nil:
+			err = o.applyPortRemove(ctx, *st.PortRemove)
+		case st.Forward != nil:
+			err = o.applyForward(ctx, *st.Forward)
+		}
+		if err != nil {
+			return err
+		}
+		if st.Describe == nil {
 			continue
 		}
 		if err := o.applyDescribe(ctx, *st.Describe); err != nil {

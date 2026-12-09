@@ -149,7 +149,7 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 			return invalid(err)
 		}
 		specs = []unibox.RunSpec{s}
-	case unibox.IndexSpecKind, unibox.DescribeSpecKind, unibox.AddSpecKind, unibox.RemoveSpecKind:
+	case unibox.IndexSpecKind, unibox.DescribeSpecKind, unibox.AddSpecKind, unibox.RemoveSpecKind, unibox.PortSpecKind, unibox.PortRemoveSpecKind, unibox.ForwardSpecKind:
 		var st unibox.Step
 		env := ""
 		switch kind {
@@ -171,6 +171,24 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 				return invalid(err)
 			}
 			st.Remove, env = &s, o.manager.EnvOfTask(s.Task)
+		case unibox.PortSpecKind:
+			s, err := unibox.ReadPortSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.Port, env = &s, deref(s.Env)
+		case unibox.PortRemoveSpecKind:
+			s, err := unibox.ReadPortRemoveSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.PortRemove, env = &s, deref(s.Env)
+		case unibox.ForwardSpecKind:
+			s, err := unibox.ReadForwardSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.Forward, env = &s, o.manager.EnvOfSandbox(s.Sandbox)
 		default:
 			s, err := unibox.ReadDescribeSpec(data)
 			if err != nil {
@@ -235,6 +253,21 @@ func (o *options) checkStep(ctx context.Context, st unibox.Step) unibox.StepVali
 	}
 	if rm := st.Remove; rm != nil {
 		v.Kind, v.Name = rm.Kind, rm.Task
+		return v
+	}
+	switch {
+	case st.Port != nil:
+		v.Kind, v.Name = st.Port.Kind, st.Port.Name
+		return v
+	case st.PortRemove != nil:
+		v.Kind, v.Name = st.PortRemove.Kind, st.PortRemove.Name
+		return v
+	case st.Forward != nil:
+		v.Kind, v.Name = st.Forward.Kind, st.Forward.Sandbox
+		if _, running, err := o.manager.SandboxPorts(ctx, st.Forward.Sandbox); err != nil || !running {
+			v.Ready = false
+			v.Needs = append(v.Needs, api.Need{Code: "sandbox_stopped", Message: fmt.Sprintf("sandbox %s is not running; a port is switched while it runs - resume a task of it first", st.Forward.Sandbox)})
+		}
 		return v
 	}
 	if add := st.Add; add != nil {
@@ -322,6 +355,15 @@ from this one. A plan saved is started again, no agent asked.`, RunE: func(cmd *
 		case unibox.RemoveSpecKind:
 			s, _ := unibox.ReadRemoveSpec(data)
 			err = o.applyRemove(ctx, s)
+		case unibox.PortSpecKind:
+			s, _ := unibox.ReadPortSpec(data)
+			err = o.applyPort(ctx, s)
+		case unibox.PortRemoveSpecKind:
+			s, _ := unibox.ReadPortRemoveSpec(data)
+			err = o.applyPortRemove(ctx, s)
+		case unibox.ForwardSpecKind:
+			s, _ := unibox.ReadForwardSpec(data)
+			err = o.applyForward(ctx, s)
 		default:
 			s, _ := unibox.ReadDescribeSpec(data)
 			err = o.applyDescribe(ctx, s)
@@ -365,6 +407,8 @@ func (o *options) applyPlan(ctx context.Context, data []byte) error {
 	switch {
 	case len(p.Concerns) > 0:
 		return unibox.Fail(4, "plan_concerns", "the plan has concerns and cannot start")
+	case p.Unasked():
+		return o.carryOut(ctx, p)
 	case o.yes && p.Choice() != nil:
 		return unibox.Fail(4, "plan_choice", "the plan offers a choice, which is yours to make at a terminal")
 	case !o.yes && !o.canAsk():
@@ -553,6 +597,9 @@ func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string, place
 // stepText is a plan's step as the person reads it: a repository to index
 // for them, or repositories to describe.
 func stepText(st unibox.Step, where repoPlacer) string {
+	if st.Port != nil || st.PortRemove != nil || st.Forward != nil {
+		return portStepText(st)
+	}
 	if s := st.Index; s != nil {
 		line := fmt.Sprintf("index %s  %s  %s\n", portOn.Render(s.Name), clonePath.Render(s.URL), portHelp.Render("env "+s.Env+", taken by no task unasked"))
 		if s.Description != nil && *s.Description != "" {

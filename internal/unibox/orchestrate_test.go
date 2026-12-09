@@ -951,3 +951,105 @@ func TestAStepRemovesRepositoriesFromATask(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// TestAPortIsSwitchedByItsNameOrNumberOnItsOwnHostPort: a port the env
+// names, by name or the sandbox port it maps, is published on the host
+// port its mapping says, else on its own number, else where asked; a port
+// the env does not name is not switched.
+func TestAPortIsSwitchedByItsNameOrNumberOnItsOwnHostPort(t *testing.T) {
+	t.Parallel()
+	ports := map[string]Port{"vite": {Spec: "5173"}, "api": {Spec: "8001:3000"}}
+	for ref, want := range map[string]string{"vite": "vite=5173", "5173": "vite=5173", "vite=15173": "vite=15173", "api": "api", "3000": "api"} {
+		if got, ok := ForwardSwitch(ports, ref, true); !ok || got != want {
+			t.Errorf("%s on: %q %v", ref, got, ok)
+		}
+	}
+	if got, ok := ForwardSwitch(ports, "5173", false); !ok || got != "vite" {
+		t.Errorf("off: %q %v", got, ok)
+	}
+	for _, ref := range []string{"nope", "4000", "vite=x"} {
+		if _, ok := ForwardSwitch(ports, ref, ref != "vite=x"); ok {
+			t.Errorf("%s was switched", ref)
+		}
+	}
+}
+
+// TestAPlanOfPortsAsksOnlyWhatIsNew: switching ports the env names asks
+// nothing; naming, forgetting or switching one it does not name is a
+// step the person approves, or refused.
+func TestAPlanOfPortsAsksOnlyWhatIsNew(t *testing.T) {
+	t.Parallel()
+	c := catalogFixture()
+	c.Envs[0].Ports = []CatalogPort{{Name: "vite", Port: "5173", Default: true, From: "team"}, {Name: "mine", Port: "9000", From: "yours"}}
+	dev := ptr("dev")
+	forward := func(on ...string) Step {
+		return Step{Forward: &ForwardSpec{Kind: ForwardSpecKind, Sandbox: "dev", On: on, Off: []string{}}}
+	}
+	port := func(name string, n int) Step {
+		return Step{Port: &PortNameSpec{Kind: PortSpecKind, Scope: "env", Env: dev, Name: name, Port: n, HostPort: n, Default: "on"}}
+	}
+	switched := planOf()
+	switched.Steps = []Step{forward("vite", "9000")}
+	if err := c.CheckPlan(&switched); err != nil || !switched.Unasked() {
+		t.Fatalf("%v %v", err, switched.Unasked())
+	}
+	named := planOf()
+	named.Steps = []Step{port("api", 8080), forward("api")}
+	if err := c.CheckPlan(&named); err != nil || named.Unasked() {
+		t.Fatalf("a port named first: %v %v", err, named.Unasked())
+	}
+	for want, steps := range map[string][]Step{
+		"names no port api":       {forward("api")},
+		"names no port 4000":      {forward("4000")},
+		"names port vite as 5173": {port("vite", 3000)},
+		"the team's, not":         {{PortRemove: &PortRemoveSpec{Kind: PortRemoveSpecKind, Scope: "env", Env: dev, Name: "vite"}}},
+		"no sandbox ops":          {{Forward: &ForwardSpec{Kind: ForwardSpecKind, Sandbox: "ops", On: []string{"vite"}, Off: []string{}}}},
+		"takes a name none has":   {{Port: &PortNameSpec{Kind: PortSpecKind, Scope: "global", Name: "vite", Port: 5173, HostPort: 5173, Default: "on"}}},
+		"env is null":             {{Port: &PortNameSpec{Kind: PortSpecKind, Scope: "global", Env: dev, Name: "x", Port: 1, HostPort: 1, Default: "on"}}},
+		"host_port is from 1":     {{Port: &PortNameSpec{Kind: PortSpecKind, Scope: "env", Env: dev, Name: "x", Port: 1, Default: "on"}}},
+	} {
+		p := planOf()
+		p.Steps = steps
+		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	data, _ := json.Marshal(named.Steps[0])
+	if _, err := ReadPortSpec([]byte(strings.Replace(string(data), `"host_port":8080`, `"host_port":null`, 1))); err == nil || !strings.Contains(err.Error(), "host_port is null") {
+		t.Fatalf("%v", err)
+	}
+	if !strings.Contains(TaskSpawnInstructions, "the same number, unless they ask another") || !strings.Contains(TaskSpawnInstructions, `or "none", for a plan that only switches`) {
+		t.Error("a task's agent is not told how ports go")
+	}
+}
+
+// TestASocketSwitchesPortsUnasked: a plan only switching ports is done as
+// it is put, approved with what became of it.
+func TestASocketSwitchesPortsUnasked(t *testing.T) {
+	t.Parallel()
+	c := catalogFixture()
+	c.Envs[0].Ports = []CatalogPort{{Name: "vite", Port: "5173", From: "team"}}
+	launcher := &fakeLauncher{}
+	br := &Broker{Paths: Paths{Config: t.TempDir()}, Launcher: launcher, From: "refunds", Catalog: func() (Catalog, error) { return c, nil },
+		Unasked: func(_ context.Context, p Plan) ([]string, error) {
+			return []string{"vite: on at http://127.0.0.1:5173"}, nil
+		}}
+	dir, err := br.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	p := planOf()
+	p.Steps = []Step{{Forward: &ForwardSpec{Kind: ForwardSpecKind, Sandbox: "dev", On: []string{"vite"}, Off: []string{}}}}
+	data, _ := json.Marshal(p)
+	resp, err := UnixClient(filepath.Join(dir, GuestSocket)).Post("http://unibox/plans", "application/json", bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var put PutPlan
+	_ = json.NewDecoder(resp.Body).Decode(&put)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || put.Asked != "none" || put.Status != "approved" || len(put.Results) != 1 || len(launcher.beside) != 0 {
+		t.Fatalf("%d %+v %v", resp.StatusCode, put, launcher.beside)
+	}
+}

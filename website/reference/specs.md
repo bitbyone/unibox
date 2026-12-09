@@ -2,7 +2,7 @@
 
 A spec says what unibox is to do as one JSON object: every field said,
 `null` where it has no value, and no other field. What a spec does is
-read off it, not off defaults. There are six, told apart by `kind`:
+read off it, not off defaults. There are nine, told apart by `kind`:
 
 - **`unibox.run/v1`** - one task, as `unibox run --spec` starts it.
 - **`unibox.index/v1`** - one repository to name in your index.
@@ -11,8 +11,11 @@ read off it, not off defaults. There are six, told apart by `kind`:
 - **`unibox.add/v1`** - repositories added to a task there is, also while
   its agent runs.
 - **`unibox.remove/v1`** - repositories taken out of a task there is.
+- **`unibox.port/v1`** - a port named for you, on at each start or not.
+- **`unibox.port-remove/v1`** - a port of yours forgotten.
+- **`unibox.forward/v1`** - a running sandbox's ports switched on or off.
 - **`unibox.plan/v1`** - what `unibox do` puts to you: steps, each an
-  index, describe, add or remove spec, then tasks laid out in terminals, each a
+  index, describe, add, remove or port spec, then tasks laid out in terminals, each a
   `unibox.run/v1` spec - the same objects as alone.
 
 `unibox validate --spec` checks any of them, doing nothing; `unibox apply
@@ -141,6 +144,33 @@ one step for `$UNIBOX_TASK`, approved as an addition is. What a task
 holds changes through unibox alone: its agent never clones a repository
 into it, nor deletes or unmounts one, by hand.
 
+## Ports: `unibox.port/v1`, `unibox.port-remove/v1`, `unibox.forward/v1`
+
+```json
+{ "kind": "unibox.port/v1", "scope": "env", "env": "my2n-dev",
+  "name": "api", "port": 8080, "host_port": 8080, "default": "off" }
+{ "kind": "unibox.port-remove/v1", "scope": "env", "env": "my2n-dev", "name": "api" }
+{ "kind": "unibox.forward/v1", "sandbox": "my2n-dev", "on": ["vite"], "off": ["5005"] }
+```
+
+`unibox.port/v1` names a port of yours, as `unibox port add` does: `port`
+is the sandbox's, `host_port` the one on your machine - the same number
+unless you ask another. `scope` is `env`, `env-repo` - every env of the
+env's repository - or `global` - every env, `env` `null`. `default` says
+whether each start publishes it. For a port the env names already, on
+that port, it says only that, as `unibox port default` does.
+`unibox.port-remove/v1` forgets a port of yours, as `unibox port rm`
+does; the team's stay.
+
+`unibox.forward/v1` switches ports of a running sandbox while it runs,
+as `unibox port on` and `off` do: each a port its env names, by its name
+or the port in the sandbox it maps - `5173` is `vite`. One switched on
+is published on the host port its mapping says, else on its own number,
+and on another only as `name=HOST_PORT`. A plan of these steps alone is
+done as it is put, asking nothing: "open the ports for vite" opens them
+at once. Naming or forgetting a port, you approve; a port the env does
+not name is refused, with the offer to name it first.
+
 ## A plan: `unibox.plan/v1`
 
 ```json
@@ -174,7 +204,7 @@ into it, nor deletes or unmounts one, by hand.
 | `kind` | `unibox.plan/v1` |
 | `summary` | what the plan does, in a line |
 | `concerns` | what does not hold in what was asked, a sentence each; a plan with any cannot be started |
-| `steps` | `unibox.index/v1`, `unibox.describe/v1`, `unibox.add/v1` and `unibox.remove/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
+| `steps` | `unibox.index/v1`, `unibox.describe/v1`, `unibox.add/v1`, `unibox.remove/v1`, `unibox.port/v1`, `unibox.port-remove/v1` and `unibox.forward/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
 | `blocks` | where the terminals open, a tree; `[]` for a plan of steps alone |
 
 Started, a plan does its steps, in order, then opens its blocks.

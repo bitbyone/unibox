@@ -115,6 +115,17 @@ checked for work the forge lacks. Asked to clone a repository here, the
 agent indexes it first where your index lacks it, then plans it added:
 what a task holds changes through unibox alone, never by hand.
 
+## Ports
+
+The catalog says each env's ports - the team's and yours, which each
+start publishes, and of a running sandbox, which are published now and
+where. "Open the ports for vite" is done at once, asking nothing: a port
+the env names, by its name or its number, published on the same number
+on your machine unless you ask another. Naming a port of yours - for the
+env, or for every env when you say so - saying whether each start
+publishes it, or forgetting one, is a plan you approve; a port the env
+does not name is never guessed: the agent says so and offers to name it.
+
 ## Planning in a conversation
 
 For work you would rather talk through, `unibox do --chat "..."` starts
