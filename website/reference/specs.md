@@ -2,14 +2,16 @@
 
 A spec says what unibox is to do as one JSON object: every field said,
 `null` where it has no value, and no other field. What a spec does is
-read off it, not off defaults. There are four, told apart by `kind`:
+read off it, not off defaults. There are five, told apart by `kind`:
 
 - **`unibox.run/v1`** - one task, as `unibox run --spec` starts it.
 - **`unibox.index/v1`** - one repository to name in your index.
 - **`unibox.describe/v1`** - repositories an agent describes, all in one
   session.
+- **`unibox.add/v1`** - repositories added to a task there is, also while
+  its agent runs.
 - **`unibox.plan/v1`** - what `unibox do` puts to you: steps, each an
-  index or a describe spec, then tasks laid out in terminals, each a
+  index, describe or add spec, then tasks laid out in terminals, each a
   `unibox.run/v1` spec - the same objects as alone.
 
 `unibox validate --spec` checks any of them, doing nothing; `unibox apply
@@ -102,6 +104,25 @@ An agent of the env - `agent`, or `null` for the one that plans for
 session in a task of its own removed after, and writes each one's
 description, as `unibox repo describe --ai` does one.
 
+## Repositories to add to a task: `unibox.add/v1`
+
+```json
+{ "kind": "unibox.add/v1", "task": "ai-meetup",
+  "repos": [ { "repo": "ai-meetup-ng-app", "source": "clone",
+               "branch": { "name": "main", "create": false, "from": null } } ] }
+```
+
+Adds repositories to a task there is, as `unibox task add-repo` does -
+also while its agent runs, which finds them in its directory at once.
+Each repository is as in [`unibox.run/v1`](#a-task-unibox-run-v1), with
+its source and branch; one the task holds already is refused.
+
+An agent asked "add this repository here" puts a plan of this one step
+for its own task, `$UNIBOX_TASK`, which you approve in a dialog over its
+terminal in Rex. Elsewhere the plan waits, and the agent tells you to
+approve it with `unibox plan ID`; a plan still waiting when its session
+ends is rejected.
+
 ## A plan: `unibox.plan/v1`
 
 ```json
@@ -135,7 +156,7 @@ description, as `unibox repo describe --ai` does one.
 | `kind` | `unibox.plan/v1` |
 | `summary` | what the plan does, in a line |
 | `concerns` | what does not hold in what was asked, a sentence each; a plan with any cannot be started |
-| `steps` | `unibox.index/v1` and `unibox.describe/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
+| `steps` | `unibox.index/v1`, `unibox.describe/v1` and `unibox.add/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
 | `blocks` | where the terminals open, a tree; `[]` for a plan of steps alone |
 
 Started, a plan does its steps, in order, then opens its blocks.

@@ -102,6 +102,13 @@ and nothing is indexed before you start it.
 An agent in a task, asked to work with a repository you give by its
 address, indexes it at once instead, as it talks with you.
 
+Asked to add a repository to its own task - "add ai-meetup-ng-app
+here" - an agent puts a plan of one step that adds it, which you approve
+in a dialog over its terminal; approved, the repository is in its
+directory at once, the session going on. Outside Rex the plan waits, and
+the agent tells you to approve it with `unibox plan ID`. A plan still
+waiting when the agent's session ends is rejected.
+
 ## Planning in a conversation
 
 For work you would rather talk through, `unibox do --chat "..."` starts

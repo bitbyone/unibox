@@ -21,10 +21,14 @@ const (
 	PlanSpecKind     = "unibox.plan/v1"
 	IndexSpecKind    = "unibox.index/v1"
 	DescribeSpecKind = "unibox.describe/v1"
+	AddSpecKind      = "unibox.add/v1"
 )
 
 // SpecKinds are the specs unibox reads.
-var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind}
+var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind, AddSpecKind}
+
+// stepKinds are the kinds a plan's step is.
+var stepKinds = []string{IndexSpecKind, DescribeSpecKind, AddSpecKind}
 
 // RunSpec is a task as unibox run --spec starts it. Name null has one made
 // up; Sandbox null is the env's; Agent, Model and Effort null are the
@@ -228,16 +232,57 @@ type DescribeSpec struct {
 	Agent *string  `json:"agent"`
 }
 
+// AddSpec adds repositories to a task there is, also while its agent
+// runs, each as a task's spec holds one.
+type AddSpec struct {
+	Kind  string     `json:"kind"`
+	Task  string     `json:"task"`
+	Repos []SpecRepo `json:"repos"`
+}
+
+// Request is the addition as unibox task add-repo would ask it, each
+// repository cloned or mounted on its own branch.
+func (s AddSpec) Request() Request {
+	req := Request{Task: s.Task}
+	for _, r := range s.Repos {
+		req.Repositories = append(req.Repositories, RepoInput{Source: r.Repo})
+		req.Mount = req.Mount || r.Source == SourceMount
+	}
+	req.Clone = !req.Mount
+	s.Settle(&req)
+	return req
+}
+
+// Settle says each repository as the spec has it, over what an env's
+// index gave it.
+func (s AddSpec) Settle(req *Request) { RunSpec{Repos: s.Repos}.Settle(req) }
+
+func (s AddSpec) check(at string) error {
+	switch {
+	case s.Kind != AddSpecKind:
+		return fmt.Errorf("%s: kind is %s", at, AddSpecKind)
+	case !plannedName.MatchString(s.Task):
+		return fmt.Errorf("%s: task names the task to add to", at)
+	case len(s.Repos) == 0:
+		return fmt.Errorf("%s: repos says what to add", at)
+	}
+	return checkRepos(at, s.Repos, true)
+}
+
 // Step is a plan's step: a spec of one of the kinds a plan does before
 // its blocks open.
 type Step struct {
 	Index    *IndexSpec
 	Describe *DescribeSpec
+	Add      *AddSpec
 }
 
 func (s Step) MarshalJSON() ([]byte, error) {
-	if s.Index != nil {
+	switch {
+	case s.Index != nil:
 		return json.Marshal(s.Index)
+	case s.Add != nil:
+		return json.Marshal(s.Add)
 	}
 	return json.Marshal(s.Describe)
 }
@@ -256,8 +301,11 @@ func (s *Step) UnmarshalJSON(data []byte) error {
 	case DescribeSpecKind:
 		s.Describe = &DescribeSpec{}
 		return json.Unmarshal(data, s.Describe)
+	case AddSpecKind:
+		s.Add = &AddSpec{}
+		return json.Unmarshal(data, s.Add)
 	}
-	return fmt.Errorf("a step's kind is %s or %s, not %q", IndexSpecKind, DescribeSpecKind, k.Kind)
+	return fmt.Errorf("a step's kind is one of %s, not %q", strings.Join(stepKinds, ", "), k.Kind)
 }
 
 func (s IndexSpec) check(at string) error {
@@ -302,6 +350,31 @@ func ReadIndexSpec(data []byte) (IndexSpec, error) {
 		return s, err
 	}
 	return s, s.check("spec")
+}
+
+// ReadAddSpec reads a spec adding repositories to a task, every field
+// said.
+func ReadAddSpec(data []byte) (AddSpec, error) {
+	g, err := generic(data)
+	if err != nil {
+		return AddSpec{}, err
+	}
+	if err := shapeAdd(g, "spec"); err != nil {
+		return AddSpec{}, err
+	}
+	var s AddSpec
+	if err := decodeStrict(data, &s); err != nil {
+		return s, fmt.Errorf("the spec does not hold: %w", err)
+	}
+	return s, s.check("spec")
+}
+
+func shapeAdd(v any, at string) error {
+	m, err := exactly(v, addFields, at)
+	if err != nil {
+		return err
+	}
+	return shapeRepos(m["repos"], at)
 }
 
 // ReadDescribeSpec reads a spec describing repositories, every field said.
@@ -432,6 +505,7 @@ var (
 	planFields     = []field{{"kind", false}, {"summary", false}, {"concerns", false}, {"steps", false}, {"blocks", false}}
 	indexFields    = []field{{"kind", false}, {"env", false}, {"name", false}, {"url", false}, {"description", true}}
 	describeFields = []field{{"kind", false}, {"env", false}, {"repos", false}, {"agent", true}}
+	addFields      = []field{{"kind", false}, {"task", false}, {"repos", false}}
 )
 
 // exactly refuses an object that lacks one of its fields, says one it has
@@ -471,7 +545,11 @@ func shapeRun(v any, at string) error {
 	if err != nil {
 		return err
 	}
-	repos, err := list(m["repos"], at+".repos")
+	return shapeRepos(m["repos"], at)
+}
+
+func shapeRepos(v any, at string) error {
+	repos, err := list(v, at+".repos")
 	if err != nil {
 		return err
 	}
@@ -612,8 +690,10 @@ func ReadPlan(data []byte) (Plan, error) {
 			_, err = exactly(sm, indexFields, at)
 		case DescribeSpecKind:
 			_, err = exactly(sm, describeFields, at)
+		case AddSpecKind:
+			err = shapeAdd(sm, at)
 		default:
-			err = fmt.Errorf("%s: kind is %s or %s", at, IndexSpecKind, DescribeSpecKind)
+			err = fmt.Errorf("%s: kind is one of %s", at, strings.Join(stepKinds, ", "))
 		}
 		if err != nil {
 			return Plan{}, err
@@ -676,8 +756,14 @@ func (s RunSpec) check(at string, planned bool) error {
 		}
 		return nil
 	}
+	return checkRepos(at, s.Repos, planned)
+}
+
+// checkRepos refuses repositories that say no branch, no source, or one
+// twice; planned, a new branch says where it starts.
+func checkRepos(at string, repos []SpecRepo, planned bool) error {
 	seen := map[string]bool{}
-	for i, r := range s.Repos {
+	for i, r := range repos {
 		at := fmt.Sprintf("%s.repos[%d]", at, i)
 		switch {
 		case strings.TrimSpace(r.Repo) == "":
@@ -760,8 +846,12 @@ func (p Plan) CheckTree() error {
 			if err := st.Describe.check(at); err != nil {
 				return err
 			}
+		case st.Add != nil:
+			if err := st.Add.check(at); err != nil {
+				return err
+			}
 		default:
-			return fmt.Errorf("%s: kind is %s or %s", at, IndexSpecKind, DescribeSpecKind)
+			return fmt.Errorf("%s: kind is one of %s", at, strings.Join(stepKinds, ", "))
 		}
 	}
 	choices, origins := 0, 0

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tobola/unibox/internal/unibox/api"
@@ -254,6 +255,43 @@ func (c Catalog) CheckSteps(steps []Step) error {
 			indexed[step.Env+"/"+step.Name] = true
 			continue
 		}
+		if add := st.Add; add != nil {
+			i := slices.IndexFunc(c.Tasks, func(t CatalogTask) bool { return t.Name == add.Task })
+			if i < 0 {
+				return fmt.Errorf("%s: there is no task %s to add to; the catalog's tasks are the ones there are", at, add.Task)
+			}
+			task := c.Tasks[i]
+			e, ok := env(task.Env)
+			if !ok {
+				return fmt.Errorf("%s: task %s's env %s is gone", at, task.Name, task.Env)
+			}
+			for _, r := range add.Repos {
+				if slices.ContainsFunc(task.Repos, func(h CatalogTaskRepo) bool { return h.Name == r.Repo || h.Source == r.Repo }) {
+					return fmt.Errorf("%s: task %s holds %s already", at, task.Name, r.Repo)
+				}
+				_, inIndex := e.Repos[r.Repo]
+				recent := slices.ContainsFunc(e.Recent, func(rec CatalogRecent) bool { return rec.Source == r.Repo })
+				checkout := r.Source == SourceMount && slices.Contains(c.Checkouts, r.Repo)
+				if indexed[e.Name+"/"+r.Repo] {
+					if r.Source == SourceMount {
+						return fmt.Errorf("%s: %s is indexed by its address, which is cloned; its source is clone", at, r.Repo)
+					}
+					continue
+				}
+				if !inIndex && !recent && !checkout {
+					return fmt.Errorf("%s: env %s has no repository %q; index it first, in an earlier step or at once", at, e.Name, r.Repo)
+				}
+				if r.Source == SourceMount && inIndex && e.Repos[r.Repo].Path == "" {
+					return fmt.Errorf("%s: %s is no checkout on this machine, only the forge's; its source is clone", at, r.Repo)
+				}
+				if r.Source == SourceMount {
+					if err := c.sharedCheckout(task.Name, r); err != nil {
+						return err
+					}
+				}
+			}
+			continue
+		}
 		d := st.Describe
 		e, ok := env(d.Env)
 		if !ok {
@@ -464,6 +502,18 @@ type Broker struct {
 
 	dir string
 	srv *http.Server
+	mu  sync.Mutex
+	// put are the plans this session put.
+	put []string
+}
+
+// PutPlan is the answer to a plan put: the plan, waiting, and how the
+// person is asked - in a dialog over the session, or waiting for them to
+// run unibox plan, which Note tells the agent to say.
+type PutPlan struct {
+	Plan
+	Asked string `json:"asked"`
+	Note  string `json:"note,omitempty"`
 }
 
 // GuestSocket is the socket's name in the directory mounted into the
@@ -494,8 +544,18 @@ func (br *Broker) Start() (string, error) {
 	return dir, nil
 }
 
-// Close stops answering and removes the socket.
+// Close stops answering and removes the socket. A plan the session put
+// that still waits is rejected: nobody is left to hear the decision.
 func (br *Broker) Close() {
+	br.mu.Lock()
+	put := br.put
+	br.put = nil
+	br.mu.Unlock()
+	for _, id := range put {
+		if sp, err := br.Paths.LoadPlan(id); err == nil && sp.Status == "pending" {
+			_ = br.Paths.DecidePlan(id, "rejected", []string{"the session that put it ended before it was decided"})
+		}
+	}
 	if br.srv != nil {
 		_ = br.srv.Close()
 	}
@@ -574,12 +634,17 @@ func (br *Broker) mux() *http.ServeMux {
 			refuse(w, http.StatusInternalServerError, err)
 			return
 		}
+		br.mu.Lock()
+		br.put = append(br.put, p.ID)
+		br.mu.Unlock()
 		// Not asked in a dialog, the plan waits for unibox plan, which
-		// every list tells of.
-		if br.Launcher != nil {
-			_ = br.Launcher.Dialog(context.WithoutCancel(r.Context()), []string{br.Unibox, "plan", p.ID, "--dialog"})
+		// every list tells of, and the agent tells the person.
+		answer := PutPlan{Plan: p, Asked: "dialog"}
+		if br.Launcher == nil || br.Launcher.Dialog(context.WithoutCancel(r.Context()), []string{br.Unibox, "plan", p.ID, "--dialog"}) != nil {
+			answer.Asked = "waiting"
+			answer.Note = fmt.Sprintf("unibox cannot ask the person in a dialog here - it does so in Rex alone. Tell them the plan waits for them to approve it on their machine with: unibox plan %s", p.ID)
 		}
-		writeJSON(w, http.StatusAccepted, p)
+		writeJSON(w, http.StatusAccepted, answer)
 	})
 	mux.HandleFunc("POST /validate", func(w http.ResponseWriter, r *http.Request) {
 		if br.Validate == nil {
@@ -790,12 +855,19 @@ you go on with your work here meanwhile.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/validate
 
-- Put the plan; the answer has its id, or 422 and what does not hold:
+- Put the plan; the answer has its id, or 422 and what does not hold.
+  Its asked says how the person is asked: "dialog", in a dialog over
+  your terminal; or "waiting", where none can be shown - its note says
+  what to tell them: that the plan waits for them to approve it on their
+  machine with unibox plan ID.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/plans
 
 - Wait up to two minutes for the decision, approved with what was
-  started, or rejected; ask the person what to change when rejected:
+  done, or rejected; ask the person what to change when rejected. Still
+  pending after: tell the person it waits for them - in the dialog, or
+  with unibox plan ID - and wait again. A plan put that still waits
+  when your session ends is rejected.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" 'http://unibox/plans/ID?wait=120'
 
@@ -880,10 +952,14 @@ const doWords = `- Here (the context's here) is where the person asks from: the 
 
 `
 
-const taskWords = `- This task (the catalog's context.task, one of its tasks) is the one
-  you work in: "this", "this project", "these repositories" and "this
-  branch" in what the person asks mean its repositories and their
-  branches.
+const taskWords = `- This task - $UNIBOX_TASK, the catalog's context.task, one of its
+  tasks - is the one you work in: "this", "this project", "these
+  repositories" and "this branch" in what the person asks mean its
+  repositories and their branches.
+- To add a repository to this task - "add X here", "take X too",
+  "přidej si sem X" - put a plan of one step, ` + AddSpecKind + ` for
+  $UNIBOX_TASK, and blocks []: once the person approves it, it is in
+  your directory, beside the others. Never clone it yourself instead.
 - Origin is your own terminal, where you run: in a plan you put, origin
   is always null, and the tasks open beside it or elsewhere.
 - A repository the person names by its address - a forge's URL - you
@@ -1044,6 +1120,11 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
     the repositories, to inspect, read or explore what is in them, or to
     say what they are - "describe them", "popiš je", "prozkoumej jejich
     obsah" - after the steps that index them.
+  - {"kind": "` + AddSpecKind + `", "task": "...", "repos": [...]} - adds
+    repositories to a task there is, one of the catalog's tasks, also
+    while its agent runs: they appear in its directory once done. repos
+    are as a task's spec has them, each with its source and branch, and
+    none the task holds already.
 - blocks: where the terminals open; [] for a plan that opens none, as
   one of steps alone.
 - A forge's group or organisation the person names - "every repository
@@ -1176,6 +1257,14 @@ func (m *Manager) RecheckPlan(p *Plan, env, sandbox, from string) error {
 		return fmt.Errorf("unibox refused the plan before starting it: %w", err)
 	}
 	return nil
+}
+
+// EnvOfTask is the env of the sandbox a task is in, or "".
+func (m *Manager) EnvOfTask(task string) string {
+	if sandbox, err := m.taskSandbox(m.taskID(task), false); err == nil {
+		return m.EnvOfSandbox(sandbox)
+	}
+	return ""
 }
 
 // EnvOfSandbox is the env a sandbox was made from, or "".

@@ -29,6 +29,12 @@ Ready for sbx 0.55.
   spec of its own - `unibox.index/v1`, `unibox.describe/v1` - which
   `unibox apply --spec` does alone, as it starts a task or carries out
   a plan saved. [Indexing and describing repositories](/guide/do#indexing-and-describing-repositories)
+- **An agent adds a repository to its own task.** "Add this repository
+  here" is a plan of one `unibox.add/v1` step, approved in a dialog over
+  the agent's terminal, after which the repository is in its directory,
+  the session going on. Each session knows its task as `$UNIBOX_TASK`.
+  Outside Rex the plan waits for `unibox plan`, and the agent says so; a
+  plan still waiting when its session ends is rejected.
 - **A repository named by its address is indexed.** Asked to work with
   a forge's URL the index lacks, the planning agent asks unibox of it
   and indexes it for you in the env - `default: off` - so the task holds

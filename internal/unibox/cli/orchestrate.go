@@ -119,7 +119,7 @@ func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandb
 		return unibox.SessionExtra{
 			Instructions: told,
 			Home:         unibox.TaskSpawnInstructions,
-			Env:          []string{"UNIBOX_SOCKET=" + path.Join(target, unibox.GuestSocket)},
+			Env:          []string{"UNIBOX_SOCKET=" + path.Join(target, unibox.GuestSocket), "UNIBOX_TASK=" + t.Name()},
 			Done: func() {
 				o.manager.UnmountSocket(context.WithoutCancel(ctx), b.Name, dir, target)
 				br.Close()
@@ -497,6 +497,12 @@ func (o *options) applySteps(ctx context.Context, p unibox.Plan) error {
 			}
 			continue
 		}
+		if st.Add != nil {
+			if err := o.applyAdd(ctx, *st.Add); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := o.applyDescribe(ctx, *st.Describe); err != nil {
 			return err
 		}
@@ -520,6 +526,46 @@ func (o *options) applyIndex(ctx context.Context, s unibox.IndexSpec, of string)
 		fmt.Fprintf(o.output, "indexed %s for env %s: %s\n", got.Name, got.Env, got.URL)
 	} else {
 		fmt.Fprintf(o.output, "%s was indexed already, as %s\n", s.URL, got.Name)
+	}
+	return nil
+}
+
+// addRequest is a step adding repositories to a task as unibox task
+// add-repo asks it: a repository of the index by its address.
+func (o *options) addRequest(s unibox.AddSpec) (unibox.Request, error) {
+	req := s.Request()
+	if err := o.withIndexedRepos(&req, false, false); err != nil {
+		return req, err
+	}
+	s.Settle(&req)
+	return req, nil
+}
+
+// applyAdd adds repositories to a task, as its spec says, also while its
+// agent runs: it sees them in its directory at once.
+func (o *options) applyAdd(ctx context.Context, s unibox.AddSpec) error {
+	req, err := o.addRequest(s)
+	if err != nil {
+		return err
+	}
+	var added []api.Repository
+	var t api.Task
+	err = o.spinning(func(progress func(string)) (err error) {
+		progress("adding to task " + s.Task)
+		was := o.manager.Progress
+		o.manager.Progress = progress
+		defer func() { o.manager.Progress = was }()
+		t, added, err = o.manager.AddRepositories(ctx, req)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("adding to task %s: %w", s.Task, err)
+	}
+	if len(added) == 0 {
+		fmt.Fprintf(o.output, "task %s already holds these repositories\n", t.Name())
+	}
+	for _, r := range added {
+		fmt.Fprintf(o.output, "added %s to task %s at %s/%s\n", r.Name, t.Name(), t.Directory, r.Name)
 	}
 	return nil
 }

@@ -257,7 +257,7 @@ unibox validate --spec <json|file|-> [--json]
 ```
 
 Checks a spec of any kind - `unibox.run/v1`, `unibox.index/v1`,
-`unibox.describe/v1` or `unibox.plan/v1` - as unibox would before doing
+`unibox.describe/v1`, `unibox.add/v1` or `unibox.plan/v1` - as unibox would before doing
 it - every field said, what it names there, each branch against the
 forge and the checkouts, each address to index answered for, and what
 `task check` says of each task - and does nothing. Exits 4 when a task is not ready.
@@ -272,7 +272,7 @@ unibox apply --spec <json|file|->
 Does what a spec says, checked first as `validate` checks it: a
 `unibox.run/v1` task starts here; a `unibox.index/v1` repository is
 indexed; `unibox.describe/v1` repositories are described in one agent's
-session; a `unibox.plan/v1` plan is put to you as `unibox do` puts one -
+session; `unibox.add/v1` repositories are added to a task; a `unibox.plan/v1` plan is put to you as `unibox do` puts one -
 `-y` starts it unasked - then carried out: its steps, then its
 terminals. [Specs](/reference/specs)
 

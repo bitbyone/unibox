@@ -148,16 +148,23 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 			return invalid(err)
 		}
 		specs = []unibox.RunSpec{s}
-	case unibox.IndexSpecKind, unibox.DescribeSpecKind:
+	case unibox.IndexSpecKind, unibox.DescribeSpecKind, unibox.AddSpecKind:
 		var st unibox.Step
 		env := ""
-		if kind == unibox.IndexSpecKind {
+		switch kind {
+		case unibox.IndexSpecKind:
 			s, err := unibox.ReadIndexSpec(data)
 			if err != nil {
 				return invalid(err)
 			}
 			st.Index, env = &s, s.Env
-		} else {
+		case unibox.AddSpecKind:
+			s, err := unibox.ReadAddSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.Add, env = &s, o.manager.EnvOfTask(s.Task)
+		default:
 			s, err := unibox.ReadDescribeSpec(data)
 			if err != nil {
 				return invalid(err)
@@ -219,6 +226,23 @@ func (o *options) checkStep(ctx context.Context, st unibox.Step) unibox.StepVali
 		}
 		return v
 	}
+	if add := st.Add; add != nil {
+		v.Kind, v.Name = add.Kind, add.Task
+		req, err := o.addRequest(*add)
+		if err == nil {
+			var needs []api.Need
+			needs, err = unibox.SpecNeeds(ctx, req, unibox.RunSpec{Repos: add.Repos})
+			for _, n := range needs {
+				v.Ready = v.Ready && n.Warning
+			}
+			v.Needs = append(v.Needs, needs...)
+		}
+		if err != nil {
+			v.Ready = false
+			v.Needs = append(v.Needs, api.Need{Code: "add_refused", Message: err.Error()})
+		}
+		return v
+	}
 	d := st.Describe
 	v.Kind, v.Name = d.Kind, strings.Join(d.Repos, ", ")
 	if env, err := o.manager.Config.LoadEnv(d.Env); err == nil {
@@ -277,10 +301,14 @@ from this one. A plan saved is started again, no agent asked.`, RunE: func(cmd *
 			}
 			return &reportedError{4}
 		}
-		if kind == unibox.IndexSpecKind {
+		switch kind {
+		case unibox.IndexSpecKind:
 			s, _ := unibox.ReadIndexSpec(data)
 			err = o.applyIndex(ctx, s, "")
-		} else {
+		case unibox.AddSpecKind:
+			s, _ := unibox.ReadAddSpec(data)
+			err = o.applyAdd(ctx, s)
+		default:
 			s, _ := unibox.ReadDescribeSpec(data)
 			err = o.applyDescribe(ctx, s)
 		}
@@ -489,18 +517,7 @@ func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string) {
 		fmt.Fprintf(b, "%sno repository\n", in)
 	}
 	for _, r := range s.Repos {
-		line := r.Repo + " @ " + r.Branch.Name
-		if r.Branch.Create {
-			from := "the branch it is on"
-			if r.Branch.From != nil {
-				from = *r.Branch.From
-			} else if r.Source == unibox.SourceClone {
-				from = "the forge's default"
-			}
-			line += " · new from " + from
-		}
-		line += " · " + map[string]string{unibox.SourceClone: "cloned", unibox.SourceMount: "mounted"}[r.Source]
-		fmt.Fprintf(b, "%s%s\n", in, line)
+		fmt.Fprintf(b, "%s%s\n", in, repoText(r))
 	}
 	if strings.TrimSpace(s.Prompt) == "" {
 		if s.Resume {
@@ -526,12 +543,35 @@ func stepText(st unibox.Step) string {
 		}
 		return line
 	}
+	if add := st.Add; add != nil {
+		line := fmt.Sprintf("add to task %s:\n", portOn.Render(add.Task))
+		for _, r := range add.Repos {
+			line += "       " + repoText(r) + "\n"
+		}
+		return line
+	}
 	d := st.Describe
 	agent := "the planning agent"
 	if d.Agent != nil {
 		agent = *d.Agent
 	}
 	return fmt.Sprintf("describe in one session of %s, env %s: %s\n", agent, d.Env, strings.Join(d.Repos, ", "))
+}
+
+// repoText is a task's repository as the person reads it: its branch,
+// whether that is made and from where, and whether it is cloned.
+func repoText(r unibox.SpecRepo) string {
+	line := r.Repo + " @ " + r.Branch.Name
+	if r.Branch.Create {
+		from := "the branch it is on"
+		if r.Branch.From != nil {
+			from = *r.Branch.From
+		} else if r.Source == unibox.SourceClone {
+			from = "the forge's default"
+		}
+		line += " · new from " + from
+	}
+	return line + " · " + map[string]string{unibox.SourceClone: "cloned", unibox.SourceMount: "mounted"}[r.Source]
 }
 
 // choiceLabel names a block of a choice by its first task.

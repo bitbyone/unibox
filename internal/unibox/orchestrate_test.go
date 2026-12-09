@@ -836,3 +836,81 @@ func TestAPlanIndexesAndDescribesBeforeItOpens(t *testing.T) {
 		t.Fatal("an index spec of no description")
 	}
 }
+
+// TestAStepAddsRepositoriesToATaskThereIs: a task there is takes a
+// repository it does not hold, of its env or indexed a step before, each
+// cloned or mounted on its own branch, as task add-repo would.
+func TestAStepAddsRepositoriesToATaskThereIs(t *testing.T) {
+	t.Parallel()
+	c := catalogFixture()
+	c.Tasks[0].Repos = []CatalogTaskRepo{{Name: "ledger", Source: "ledger"}}
+	add := func(task string, repos ...SpecRepo) Step {
+		return Step{Add: &AddSpec{Kind: AddSpecKind, Task: task, Repos: repos}}
+	}
+	p := planOf()
+	p.Steps = []Step{
+		{Index: &IndexSpec{Kind: IndexSpecKind, Env: "dev", Name: "notes", URL: "https://forge/team/notes.git"}},
+		add("refunds", taken("payments", SourceClone, "main"), made("notes", SourceClone, "feat/x", "main")),
+	}
+	if err := c.CheckPlan(&p); err != nil {
+		t.Fatal(err)
+	}
+	for want, step := range map[string]Step{
+		"no task audit":              add("audit", taken("payments", SourceClone, "main")),
+		"holds ledger already":       add("refunds", taken("ledger", SourceClone, "main")),
+		"has no repository \"nope\"": add("refunds", taken("nope", SourceClone, "main")),
+		"only the forge's":           add("refunds", taken("payments", SourceMount, "main")),
+		"repos says what to add":     add("refunds"),
+	} {
+		p := planOf()
+		p.Steps = []Step{step}
+		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	req := p.Steps[1].Add.Request()
+	want := []RepoInput{{Source: "payments", Branch: "main", Clone: true}, {Source: "notes", Branch: "feat/x", Clone: true, Push: true, Base: "main"}}
+	if req.Task != "refunds" || req.Mount || !req.Clone || !slices.Equal(req.Repositories, want) {
+		t.Fatalf("%+v", req)
+	}
+	data, _ := json.Marshal(p.Steps[1])
+	if got, err := ReadAddSpec(data); err != nil || got.Task != "refunds" {
+		t.Fatalf("%v %s", err, data)
+	}
+	if _, err := ReadAddSpec([]byte(strings.Replace(string(data), `"task":"refunds",`, "", 1))); err == nil || !strings.Contains(err.Error(), "task is missing") {
+		t.Fatalf("%v", err)
+	}
+	if !strings.Contains(TaskSpawnInstructions, AddSpecKind+` for
+  $UNIBOX_TASK`) || !strings.Contains(TaskSpawnInstructions, "Still\n  pending after") {
+		t.Error("a task's agent is not told how to add to its task, or to wait on")
+	}
+}
+
+// TestAPlanPutSaysHowThePersonIsAsked: in a dialog where one opens, else
+// waiting for unibox plan, which the agent is told to say; a plan still
+// waiting when its session ends is rejected.
+func TestAPlanPutSaysHowThePersonIsAsked(t *testing.T) {
+	t.Parallel()
+	paths := Paths{Config: t.TempDir()}
+	br := &Broker{Paths: paths, From: "refunds", Sandbox: "dev", Catalog: func() (Catalog, error) { return catalogFixture(), nil }}
+	dir, err := br.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := UnixClient(filepath.Join(dir, GuestSocket))
+	data, _ := json.Marshal(planOf(tabOf("a", paneOf(sp("a")))))
+	resp, err := guest.Post("http://unibox/plans", "application/json", bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var put PutPlan
+	_ = json.NewDecoder(resp.Body).Decode(&put)
+	resp.Body.Close()
+	if put.Asked != "waiting" || !strings.Contains(put.Note, "unibox plan "+put.ID) || put.Status != "pending" {
+		t.Fatalf("%+v", put)
+	}
+	br.Close()
+	if sp, err := paths.LoadPlan(put.ID); err != nil || sp.Status != "rejected" || len(sp.Results) != 1 {
+		t.Fatalf("%+v %v", sp, err)
+	}
+}
