@@ -41,7 +41,9 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    for a plan: everything it chooses from - your envs, their sandboxes,
    the repositories of each env's index and those its tasks held lately,
    the tasks there are - is in what it is asked, so it looks nothing up.
-   A spinner says what it does.
+   While it plans, a socket of unibox's in its sandbox checks its plan as
+   `unibox validate` does, so it answers one that holds; it is gone
+   before any task starts. A spinner says what it does.
 2. The plan is shown, under what you asked, word for word, to copy and
    ask again: where each terminal opens, each task's repositories - each
    cloned or mounted, on its branch, and whether that branch is made and

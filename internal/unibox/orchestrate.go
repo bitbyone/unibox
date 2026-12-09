@@ -395,6 +395,10 @@ type Broker struct {
 	// Validate, when there is one, checks a spec as unibox validate does,
 	// for an agent to check its plan before putting it.
 	Validate func(ctx context.Context, data []byte) (SpecValidation, error)
+	// Planning is a socket of an agent planning for unibox do, which
+	// answers with its plan rather than putting it, and whose origin is
+	// the person's terminal, not its own.
+	Planning bool
 
 	dir string
 	srv *http.Server
@@ -465,6 +469,10 @@ func (br *Broker) mux() *http.ServeMux {
 		writeJSON(w, http.StatusOK, c)
 	})
 	mux.HandleFunc("POST /plans", func(w http.ResponseWriter, r *http.Request) {
+		if br.Planning {
+			refuse(w, http.StatusForbidden, fmt.Errorf("you answer with the plan, and unibox puts it to the person; check it with POST /validate"))
+			return
+		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPlanBytes))
 		if err != nil {
 			refuse(w, http.StatusBadRequest, err)
@@ -521,7 +529,7 @@ func (br *Broker) mux() *http.ServeMux {
 			refuse(w, http.StatusBadRequest, err)
 			return
 		}
-		if kind, _ := SpecKind(body); kind == PlanSpecKind {
+		if kind, _ := SpecKind(body); kind == PlanSpecKind && !br.Planning {
 			if p, err := ReadPlan(body); err == nil && p.InPlace() != nil {
 				refuse(w, http.StatusUnprocessableEntity, errOriginBusy)
 				return
@@ -635,6 +643,19 @@ with your work here meanwhile.
 
 ` + PlanFormat + `- Choose from the catalog only; ask the person when what they need is
   not in it.
+`
+
+// PlanSocket is what a planning agent is told of the socket it has while
+// it plans for unibox do.
+const PlanSocket = `
+unibox answers you at the socket in $UNIBOX_SOCKET while you plan. Check
+your plan there before you answer - written to a file, say
+/tmp/plan.json - as unibox will check it: against the catalog, the
+forge's branches and the person's checkouts. 200 says of each task
+whether it is ready and what it needs; 422 says what does not hold. Fix
+what it says, or say it in concerns, then answer with the plan.
+
+    curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @/tmp/plan.json http://unibox/validate
 `
 
 // PlanFormat is how a plan is written, as an orchestrator is told it,

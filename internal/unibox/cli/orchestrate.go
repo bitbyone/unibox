@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 	"github.com/tobola/unibox/internal/unibox"
@@ -324,6 +325,11 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 	if err != nil {
 		return err
 	}
+	// The agent checks its plan through a socket of its own while it
+	// plans, which is gone before any task starts.
+	socket, unmount := o.planSocket(ctx, sandbox, catalog)
+	defer unmount()
+	req.Socket = socket
 	replans := 0
 	// What the person said, kept above every plan as they said it, to
 	// copy and ask again.
@@ -367,6 +373,12 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		}
 		launcher := unibox.FindLauncher()
 		choice := "start"
+		if len(plan.Concerns) > 0 && (o.yes || !o.canAsk()) {
+			return unibox.Fail(4, "plan_concerns", "the plan has concerns and cannot start; ask again with what they say")
+		}
+		if o.yes && plan.Choice() != nil {
+			return unibox.Fail(4, "plan_choice", "the plan offers a choice, which is yours to make at a terminal")
+		}
 		if !o.yes {
 			if !o.canAsk() {
 				return o.printPlanCommands(plan)
@@ -408,6 +420,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			req.Before, req.Change = &before, err.Error()
 			continue
 		}
+		unmount()
 		if plan.Opens() {
 			if launcher == nil {
 				return o.printPlanCommands(plan)
@@ -420,6 +433,36 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			return o.runHere(ctx, *here)
 		}
 		return nil
+	}
+}
+
+// planSocket gives the agent planning for unibox do a socket in its
+// sandbox that answers the catalog and checks a plan, and says it as the
+// sandbox has it; unmount takes it away, once. Without it - its mount
+// refused, say - the agent plans all the same.
+func (o *options) planSocket(ctx context.Context, sandbox string, catalog unibox.Catalog) (string, func()) {
+	br := &unibox.Broker{Paths: o.paths, Planning: true, Catalog: func() (unibox.Catalog, error) { return catalog, nil }}
+	br.Validate = func(ctx context.Context, data []byte) (unibox.SpecValidation, error) {
+		return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return catalog, nil })
+	}
+	dir, err := br.Start()
+	if err != nil {
+		return "", func() {}
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	target := "/tmp/.unibox-" + filepath.Base(dir)
+	if err := o.manager.SBX.Mount(ctx, sandbox, dir, target); err != nil {
+		br.Close()
+		return "", func() {}
+	}
+	var once sync.Once
+	return path.Join(target, unibox.GuestSocket), func() {
+		once.Do(func() {
+			o.manager.UnmountSocket(context.WithoutCancel(ctx), sandbox, dir, target)
+			br.Close()
+		})
 	}
 }
 

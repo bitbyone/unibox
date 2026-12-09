@@ -156,6 +156,7 @@ checkouts; and what `unibox task check` says of each task. With
 It exits 4 when a task is not ready, or the spec does not hold - which,
 with `--json`, is an error of code `spec_invalid`.
 
-An agent's session checks a spec the same way through its socket,
-before it puts a plan to you: `POST /validate` answers this JSON, or 422
+An agent's session - and the agent planning for `unibox do`, while it
+plans - checks a spec the same way through its socket, before it puts a
+plan to you: `POST /validate` answers this JSON, or 422
 with what does not hold.

@@ -179,6 +179,9 @@ type PlanRequest struct {
 	Task string
 	// Asked is the effort asked for first, where the model refused it.
 	Asked string
+	// Socket is unibox's socket in the sandbox while the agent plans,
+	// which answers the catalog and checks a plan; "" when there is none.
+	Socket string
 }
 
 // planPrompt is the whole of what the agent is told.
@@ -195,6 +198,9 @@ from the catalog only.
 `)
 	b.WriteString(PlanFormat)
 	fmt.Fprintf(&b, "\nThe catalog:\n\n%s\n", catalog)
+	if req.Socket != "" {
+		b.WriteString(PlanSocket)
+	}
 	if req.Task != "" {
 		fmt.Fprintf(&b, "\nThe person asks from task %s: \"this\" and \"these repositories\" are its own.\n", req.Task)
 	}
@@ -225,6 +231,9 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 		return Plan{}, err
 	}
 	a := FindAgent(agent)
+	if req.Socket != "" {
+		a.Env = append(slices.Clone(a.Env), "UNIBOX_SOCKET="+req.Socket)
+	}
 	var refused error
 	for tries := 0; tries < 2; {
 		progress("asking " + a.ID)

@@ -660,3 +660,29 @@ func TestTheCatalogMarksTheTasksOfHere(t *testing.T) {
 }
 
 func (p *Plan) check(c Catalog) error { return c.CheckPlan(p) }
+
+// TestAPlanningAgentChecksItsPlanButPutsNone: the socket of an agent
+// planning for unibox do checks a plan - origin there is the person's
+// terminal - and takes none to put to the person.
+func TestAPlanningAgentChecksItsPlanButPutsNone(t *testing.T) {
+	t.Parallel()
+	br := &Broker{Paths: Paths{Config: t.TempDir()}, Planning: true, Catalog: func() (Catalog, error) { return catalogFixture(), nil },
+		Validate: func(context.Context, []byte) (SpecValidation, error) { return SpecValidation{Ready: true}, nil }}
+	dir, err := br.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	guest := UnixClient(filepath.Join(dir, GuestSocket))
+	data, _ := json.Marshal(planOf(originOf(sp("a"))))
+	for route, want := range map[string]int{"/validate": http.StatusOK, "/plans": http.StatusForbidden} {
+		resp, err := guest.Post("http://unibox"+route, "application/json", bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d", route, resp.StatusCode)
+		}
+	}
+}
