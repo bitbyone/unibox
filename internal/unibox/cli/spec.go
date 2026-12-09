@@ -65,12 +65,14 @@ func (o *options) checkSpec(ctx context.Context, s unibox.RunSpec) (unibox.Reque
 
 func (o *options) validateCommand() *cobra.Command {
 	var spec string
-	c := &cobra.Command{Use: "validate --spec <json|file|->", Args: cobra.NoArgs, Short: "Check a task's or a plan's spec as unibox run and unibox do would, starting nothing", Long: `Checks a spec - ` + unibox.RunSpecKind + `, a task as unibox run --spec
-starts it, or ` + unibox.PlanSpecKind + `, a plan of tasks laid out in
-terminals - as unibox would before starting it: every field said, what
-it names there, each new branch absent and each branch taken present on
-the forge or in the checkout, and what unibox task check says of each
-task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE: func(cmd *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "validate --spec <json|file|->", Args: cobra.NoArgs, Short: "Check a spec - a task, a repository to index or describe, a plan - doing nothing", Long: `Checks a spec - ` + unibox.RunSpecKind + `, a task as unibox run --spec
+starts it; ` + unibox.IndexSpecKind + `, a repository to index;
+` + unibox.DescribeSpecKind + `, repositories to describe; or
+` + unibox.PlanSpecKind + `, a plan of these - as unibox would before doing
+it: every field said, what it names there, each new branch absent and
+each branch taken present on the forge or in the checkout, each address
+to index answered for, and what unibox task check says of each task.
+Nothing is started, nothing made. Exits 4 when what it says is not ready.`, RunE: func(cmd *cobra.Command, args []string) error {
 		if spec == "" {
 			return fmt.Errorf("--spec gives the spec: its JSON, a file, or - for the standard input")
 		}
@@ -78,11 +80,7 @@ task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE
 		if err != nil {
 			return err
 		}
-		result, err := o.validateSpec(cmd.Context(), data, func(env string) (unibox.Catalog, error) {
-			target := unibox.Request{Env: env}
-			o.defaultTarget(&target)
-			return o.manager.Catalog(target.Env, target.Sandbox, "")
-		})
+		result, err := o.validateSpec(cmd.Context(), data, o.envCatalog)
 		if err != nil {
 			return err
 		}
@@ -91,6 +89,16 @@ task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE
 				return err
 			}
 		} else {
+			for _, st := range result.Steps {
+				state := "ready"
+				if !st.Ready {
+					state = "not ready"
+				}
+				fmt.Fprintf(o.output, "%s %s: %s\n", strings.TrimSuffix(strings.TrimPrefix(st.Kind, "unibox."), "/v1"), st.Name, state)
+				for _, n := range st.Needs {
+					fmt.Fprintf(o.output, "  %s: %s\n", n.Code, n.Message)
+				}
+			}
 			for _, t := range result.Tasks {
 				state := "ready"
 				if !t.Ready {
@@ -111,45 +119,80 @@ task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE
 	return c
 }
 
-// validateSpec checks a spec as unibox validate does, against the catalog
-// asked of catalog - of the env a task's spec names, or "" for a plan's
-// context - and says each task's needs; one that does not hold is an
-// error of code spec_invalid.
+// validateSpec checks a spec of any kind as unibox validate does, against
+// the catalog asked of catalog - of the env the spec names, or "" for a
+// plan's context - and says each step's and task's needs; one that does
+// not hold is an error of code spec_invalid.
 func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(env string) (unibox.Catalog, error)) (unibox.SpecValidation, error) {
 	kind, err := unibox.SpecKind(data)
 	if err != nil {
 		return unibox.SpecValidation{}, unibox.Fail(4, "spec_invalid", "%v", err)
 	}
-	result := unibox.SpecValidation{APIVersion: api.Version, Kind: kind, Ready: true, Tasks: []unibox.TaskValidation{}}
+	result := unibox.SpecValidation{APIVersion: api.Version, Kind: kind, Ready: true, Steps: []unibox.StepValidation{}, Tasks: []unibox.TaskValidation{}}
+	invalid := func(err error) (unibox.SpecValidation, error) {
+		return result, unibox.Fail(4, "spec_invalid", "%v", err)
+	}
 	var specs []unibox.RunSpec
-	if kind == unibox.RunSpecKind {
+	var steps []unibox.Step
+	switch kind {
+	case unibox.RunSpecKind:
 		s, err := unibox.ReadRunSpec(data)
 		if err != nil {
-			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+			return invalid(err)
 		}
 		c, err := catalog(s.Env)
 		if err != nil {
 			return result, err
 		}
 		if err := c.CheckSpec(s); err != nil {
-			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+			return invalid(err)
 		}
 		specs = []unibox.RunSpec{s}
-	} else {
+	case unibox.IndexSpecKind, unibox.DescribeSpecKind:
+		var st unibox.Step
+		env := ""
+		if kind == unibox.IndexSpecKind {
+			s, err := unibox.ReadIndexSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.Index, env = &s, s.Env
+		} else {
+			s, err := unibox.ReadDescribeSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.Describe, env = &s, s.Env
+		}
+		c, err := catalog(env)
+		if err != nil {
+			return result, err
+		}
+		if err := c.CheckSteps([]unibox.Step{st}); err != nil {
+			return invalid(err)
+		}
+		steps = []unibox.Step{st}
+	default:
 		p, err := unibox.ReadPlan(data)
 		if err != nil {
-			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+			return invalid(err)
 		}
 		c, err := catalog("")
 		if err != nil {
 			return result, err
 		}
 		if err := c.CheckPlan(&p); err != nil {
-			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+			return invalid(err)
 		}
+		steps = p.Steps
 		for _, s := range p.Specs() {
 			specs = append(specs, p.Indexed(s))
 		}
+	}
+	for _, st := range steps {
+		v := o.checkStep(ctx, st)
+		result.Ready = result.Ready && v.Ready
+		result.Steps = append(result.Steps, v)
 	}
 	for _, s := range specs {
 		req, needs, err := o.checkSpec(ctx, s)
@@ -161,6 +204,140 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 		result.Tasks = append(result.Tasks, t)
 	}
 	return result, nil
+}
+
+// checkStep says what would stop a step: a repository to index the forge
+// does not answer for, or repositories to describe in an env with no
+// sandbox to read them in.
+func (o *options) checkStep(ctx context.Context, st unibox.Step) unibox.StepValidation {
+	v := unibox.StepValidation{Ready: true, Needs: []api.Need{}}
+	if s := st.Index; s != nil {
+		v.Kind, v.Name = s.Kind, s.Name
+		if _, err := unibox.ForgeHead(ctx, s.URL); err != nil {
+			v.Ready = false
+			v.Needs = append(v.Needs, api.Need{Code: "forge_unreachable", Repository: s.Name, Message: fmt.Sprintf("the forge does not answer for %s: %v", s.URL, err)})
+		}
+		return v
+	}
+	d := st.Describe
+	v.Kind, v.Name = d.Kind, strings.Join(d.Repos, ", ")
+	if env, err := o.manager.Config.LoadEnv(d.Env); err == nil {
+		if state, err := o.paths.ReadState(); err == nil {
+			if _, ok := state.Sandboxes[env.SandboxName()]; !ok {
+				v.Ready = false
+				v.Needs = append(v.Needs, api.Need{Code: "sandbox_not_found", Message: fmt.Sprintf("describing reads the repositories in env %s's sandbox, and there is none; unibox sandbox create -e %s makes it", d.Env, d.Env)})
+			}
+		}
+	}
+	return v
+}
+
+func (o *options) applyCommand() *cobra.Command {
+	var spec string
+	c := &cobra.Command{Use: "apply --spec <json|file|->", Args: cobra.NoArgs, Short: "Do what a spec says: start a task, index or describe repositories, or carry out a plan once you approve it", Long: `Does what a spec says, checked first as unibox validate checks it:
+` + unibox.RunSpecKind + ` starts the task here, as unibox run --spec;
+` + unibox.IndexSpecKind + ` names a repository in your index;
+` + unibox.DescribeSpecKind + ` has an agent describe repositories, all in
+one session; ` + unibox.PlanSpecKind + ` is put to you as unibox do puts
+one, and carried out once you start it - its steps, then its terminals,
+from this one. A plan saved is started again, no agent asked.`, RunE: func(cmd *cobra.Command, args []string) error {
+		if spec == "" {
+			return fmt.Errorf("--spec gives the spec: its JSON, a file, or - for the standard input")
+		}
+		data, err := o.readSpec(spec)
+		if err != nil {
+			return err
+		}
+		kind, err := unibox.SpecKind(data)
+		if err != nil {
+			return unibox.Fail(4, "spec_invalid", "%v", err)
+		}
+		switch kind {
+		case unibox.RunSpecKind:
+			if o.json {
+				return fmt.Errorf("a task owns the terminal; apply it without --json")
+			}
+			return o.runSpecData(cmd, data)
+		case unibox.PlanSpecKind:
+			if o.json {
+				return fmt.Errorf("a plan is put to you at the terminal; apply it without --json")
+			}
+			return o.applyPlan(cmd.Context(), data)
+		}
+		ctx := cmd.Context()
+		v, err := o.validateSpec(ctx, data, o.envCatalog)
+		if err != nil {
+			return err
+		}
+		if !v.Ready {
+			for _, st := range v.Steps {
+				for _, n := range st.Needs {
+					fmt.Fprintf(o.log, "%s: %s\n", n.Code, n.Message)
+				}
+			}
+			return &reportedError{4}
+		}
+		if kind == unibox.IndexSpecKind {
+			s, _ := unibox.ReadIndexSpec(data)
+			err = o.applyIndex(ctx, s, "")
+		} else {
+			s, _ := unibox.ReadDescribeSpec(data)
+			err = o.applyDescribe(ctx, s)
+		}
+		if err != nil || !o.json {
+			return err
+		}
+		return o.write(map[string]any{"api_version": api.Version, "ok": true, "kind": kind})
+	}}
+	c.Flags().StringVar(&spec, "spec", "", "The spec: its JSON, a file holding it, or - to read it from the standard input")
+	return c
+}
+
+// envCatalog is the catalog asked in env, or the context's for "".
+func (o *options) envCatalog(env string) (unibox.Catalog, error) {
+	target := unibox.Request{Env: env}
+	o.defaultTarget(&target)
+	return o.manager.Catalog(target.Env, target.Sandbox, "")
+}
+
+// applyPlan puts a plan's spec to the person, checked as unibox do checks
+// one, and carries it out once they start it.
+func (o *options) applyPlan(ctx context.Context, data []byte) error {
+	p, err := unibox.ReadPlan(data)
+	if err != nil {
+		return unibox.Fail(4, "spec_invalid", "%v", err)
+	}
+	var target unibox.Request
+	o.defaultTarget(&target)
+	c, err := o.manager.Catalog(target.Env, target.Sandbox, "")
+	if err != nil {
+		return err
+	}
+	if err := c.CheckPlan(&p); err != nil {
+		return unibox.Fail(4, "spec_invalid", "%v", err)
+	}
+	if err := o.checkPlanned(ctx, p); err != nil {
+		return unibox.Fail(4, "plan_refused", "%v", err)
+	}
+	fmt.Fprint(o.output, planText(p))
+	switch {
+	case len(p.Concerns) > 0:
+		return unibox.Fail(4, "plan_concerns", "the plan has concerns and cannot start")
+	case o.yes && p.Choice() != nil:
+		return unibox.Fail(4, "plan_choice", "the plan offers a choice, which is yours to make at a terminal")
+	case !o.yes && !o.canAsk():
+		return unibox.Fail(4, "plan_unapproved", "a plan starts once approved at a terminal, or with -y")
+	}
+	if !o.yes {
+		choice, err := o.askPlan(&p, []pick{{"cancel", "Leave it"}})
+		if err != nil || choice == "cancel" {
+			return err
+		}
+	}
+	if err := o.manager.RecheckPlan(&p, target.Env, target.Sandbox, ""); err != nil {
+		return err
+	}
+	return o.carryOut(ctx, p)
 }
 
 func cmpOr(values ...string) string {
@@ -179,6 +356,10 @@ func (o *options) runSpec(cmd *cobra.Command, value string) error {
 	if err != nil {
 		return err
 	}
+	return o.runSpecData(cmd, data)
+}
+
+func (o *options) runSpecData(cmd *cobra.Command, data []byte) error {
 	s, err := unibox.ReadRunSpec(data)
 	if err != nil {
 		return unibox.Fail(4, "spec_invalid", "%v", err)
@@ -226,21 +407,11 @@ func planText(p unibox.Plan) string {
 	if len(p.Concerns) > 0 {
 		fmt.Fprintln(&b, portHelp.Render("  it cannot start with concerns: redefine what you asked, or change it"))
 	}
-	if len(p.Index) > 0 {
-		fmt.Fprintf(&b, "\nindex for you, taken by no task unasked:\n")
-		for _, step := range p.Index {
-			fmt.Fprintf(&b, "  %s  %s  %s\n", portOn.Render(step.Name), step.URL, portHelp.Render("env "+step.Env))
-			if step.Description != nil && *step.Description != "" {
-				fmt.Fprintln(&b, portHelp.Render("    "+*step.Description))
-			}
+	if len(p.Steps) > 0 {
+		fmt.Fprintf(&b, "\nfirst, in order:\n")
+		for i, st := range p.Steps {
+			fmt.Fprintf(&b, "  %d. %s", i+1, stepText(st))
 		}
-	}
-	if d := p.Describe; d != nil {
-		agent := "the planning agent"
-		if d.Agent != nil {
-			agent = *d.Agent
-		}
-		fmt.Fprintf(&b, "\ndescribe in one session of %s, env %s:\n  %s\n", agent, d.Env, strings.Join(d.Repos, ", "))
 	}
 	for _, blk := range p.Blocks {
 		fmt.Fprintln(&b)
@@ -343,6 +514,24 @@ func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string) {
 			fmt.Fprintln(b, in+"│ "+line)
 		}
 	}
+}
+
+// stepText is a plan's step as the person reads it: a repository to index
+// for them, or repositories to describe.
+func stepText(st unibox.Step) string {
+	if s := st.Index; s != nil {
+		line := fmt.Sprintf("index %s  %s  %s\n", portOn.Render(s.Name), s.URL, portHelp.Render("env "+s.Env+", taken by no task unasked"))
+		if s.Description != nil && *s.Description != "" {
+			line += portHelp.Render("       "+*s.Description) + "\n"
+		}
+		return line
+	}
+	d := st.Describe
+	agent := "the planning agent"
+	if d.Agent != nil {
+		agent = *d.Agent
+	}
+	return fmt.Sprintf("describe in one session of %s, env %s: %s\n", agent, d.Env, strings.Join(d.Repos, ", "))
 }
 
 // choiceLabel names a block of a choice by its first task.

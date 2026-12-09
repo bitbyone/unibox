@@ -1,21 +1,27 @@
 # Specs: run and plan
 
-A spec says a task, or a plan of tasks, as one JSON object: every field
-said, `null` where it has no value, and no other field. What a spec does
-is read off it, not off defaults. There are two:
+A spec says what unibox is to do as one JSON object: every field said,
+`null` where it has no value, and no other field. What a spec does is
+read off it, not off defaults. There are four, told apart by `kind`:
 
 - **`unibox.run/v1`** - one task, as `unibox run --spec` starts it.
-- **`unibox.plan/v1`** - tasks laid out in terminals, as `unibox do`
-  puts them to you. Each task in it is a `unibox.run/v1` spec, the same
-  object `run --spec` takes.
+- **`unibox.index/v1`** - one repository to name in your index.
+- **`unibox.describe/v1`** - repositories an agent describes, all in one
+  session.
+- **`unibox.plan/v1`** - what `unibox do` puts to you: steps, each an
+  index or a describe spec, then tasks laid out in terminals, each a
+  `unibox.run/v1` spec - the same objects as alone.
 
-`unibox validate --spec` checks either without starting anything.
+`unibox validate --spec` checks any of them, doing nothing; `unibox apply
+--spec` does it: starts the task, indexes, describes, or puts the plan to
+you and carries it out once you start it.
 
 ```sh
-unibox run --spec task.json
+unibox apply --spec task.json
 unibox run --spec '{"kind":"unibox.run/v1", ...}'
 unibox validate --spec plan.json
 cat plan.json | unibox validate --spec - --json
+unibox apply --spec plan.json        # a plan saved, started again with no agent asked
 ```
 
 ## A task: `unibox.run/v1`
@@ -73,6 +79,29 @@ be there yet - on the forge, nor in a mounted checkout - and one taken
 must be there; a mounted checkout's new branch starts from the branch it
 is on. `validate` and `run` ask the forge.
 
+## A repository to index: `unibox.index/v1`
+
+```json
+{ "kind": "unibox.index/v1", "env": "my2n-dev", "name": "notes",
+  "url": "https://gitlab.example.com/team/notes.git", "description": null }
+```
+
+Names a forge's repository in your index for the env, `default: off` -
+taken by no new task unasked - as `unibox repo add` does. The env must
+lack both the name and the address, and the forge must answer for it.
+`description` says what it is, or `null`.
+
+## Repositories to describe: `unibox.describe/v1`
+
+```json
+{ "kind": "unibox.describe/v1", "env": "my2n-dev", "repos": ["notes", "wiki"], "agent": null }
+```
+
+An agent of the env - `agent`, or `null` for the one that plans for
+`unibox do` - reads the repositories of the env's index, all in one
+session in a task of its own removed after, and writes each one's
+description, as `unibox repo describe --ai` does one.
+
 ## A plan: `unibox.plan/v1`
 
 ```json
@@ -80,8 +109,7 @@ is on. `validate` and `run` ask the forge.
   "kind": "unibox.plan/v1",
   "summary": "Refunds here, beside it a review over login, docs in a new tab, a spike in its own session",
   "concerns": [],
-  "index": [],
-  "describe": null,
+  "steps": [],
   "blocks": [
     { "type": "split", "direction": "columns", "sizes": [50, 50], "children": [
       { "type": "origin", "spec": { "kind": "unibox.run/v1", "name": "refunds", "...": "..." } },
@@ -107,11 +135,10 @@ is on. `validate` and `run` ask the forge.
 | `kind` | `unibox.plan/v1` |
 | `summary` | what the plan does, in a line |
 | `concerns` | what does not hold in what was asked, a sentence each; a plan with any cannot be started |
-| `index` | repositories to name in your index first, each `{"env", "name", "url", "description"}` - a forge's address the env's index lacks, `default: off`, which the plan's tasks may hold by that name; `[]` for none |
-| `describe` | `null`, or `{"env", "repos", "agent"}`: an agent of the env - `null` for the one that plans - reads these repositories, of the index or the plan's `index`, all in one session after it, and writes each one's description |
-| `blocks` | where the terminals open, a tree; `[]` for a plan that only indexes and describes |
+| `steps` | `unibox.index/v1` and `unibox.describe/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
+| `blocks` | where the terminals open, a tree; `[]` for a plan of steps alone |
 
-Started, a plan indexes, then describes, then opens its blocks.
+Started, a plan does its steps, in order, then opens its blocks.
 
 The blocks, each with exactly these fields:
 

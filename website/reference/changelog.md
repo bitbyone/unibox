@@ -23,9 +23,12 @@ Ready for sbx 0.55.
   the plan from starting; **Redefine what you asked** edits your words,
   shown word for word above the plan. [Planning Work: do](/guide/do)
 - **unibox do indexes and describes.** "Index every repository in this
-  GitLab group, and say what is in them" is a plan of its own: the
-  repositories your index lacks, indexed once you start it, then
-  described by one agent in one session. [Indexing and describing repositories](/guide/do#indexing-and-describing-repositories)
+  GitLab group, and say what is in them" is a plan of its own: steps
+  that index the repositories your index lacks once you start it, then
+  one that has one agent describe them in one session. Each step is a
+  spec of its own - `unibox.index/v1`, `unibox.describe/v1` - which
+  `unibox apply --spec` does alone, as it starts a task or carries out
+  a plan saved. [Indexing and describing repositories](/guide/do#indexing-and-describing-repositories)
 - **A repository named by its address is indexed.** Asked to work with
   a forge's URL the index lacks, the planning agent asks unibox of it
   and indexes it for you in the env - `default: off` - so the task holds

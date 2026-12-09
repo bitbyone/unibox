@@ -217,16 +217,17 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	if refused != nil {
 		return refused
 	}
-	if err := c.checkSteps(*p); err != nil {
+	if err := c.CheckSteps(p.Steps); err != nil {
 		return err
 	}
 	return c.CheckPlannedRepos(*p)
 }
 
-// checkSteps refuses an index of a name the env has, or of an env there is
-// not, and a describe of a repository neither the env's index nor the
-// plan's has, or by an agent its sandbox lacks.
-func (c Catalog) checkSteps(p Plan) error {
+// CheckSteps refuses steps, in order, that index a name or an address
+// the env has, or for an env there is not, and that describe a repository
+// neither the env's index nor an earlier step has, or by an agent its
+// sandbox lacks.
+func (c Catalog) CheckSteps(steps []Step) error {
 	env := func(name string) (CatalogEnv, bool) {
 		i := slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Name == name })
 		if i < 0 {
@@ -234,40 +235,40 @@ func (c Catalog) checkSteps(p Plan) error {
 		}
 		return c.Envs[i], true
 	}
-	for _, step := range p.Index {
-		e, ok := env(step.Env)
-		if !ok {
-			return fmt.Errorf("index %s: there is no env %q", step.Name, step.Env)
-		}
-		if _, ok := e.Repos[step.Name]; ok {
-			return fmt.Errorf("index %s: env %s has a repository of that name already; resolve the address, and index it only where the env lacks it, by a name it has not", step.Name, e.Name)
-		}
-		for name, r := range e.Repos {
-			if sameAddress(r.URL, step.URL) {
-				return fmt.Errorf("index %s: env %s has %s as %s already; plan it by that name", step.Name, e.Name, step.URL, name)
+	indexed := map[string]bool{}
+	for i, st := range steps {
+		at := fmt.Sprintf("steps[%d]", i)
+		if step := st.Index; step != nil {
+			e, ok := env(step.Env)
+			if !ok {
+				return fmt.Errorf("%s: there is no env %q", at, step.Env)
 			}
+			if _, ok := e.Repos[step.Name]; ok {
+				return fmt.Errorf("%s: env %s has a repository %s already; resolve the address, and index it only where the env lacks it, by a name it has not", at, e.Name, step.Name)
+			}
+			for name, r := range e.Repos {
+				if sameAddress(r.URL, step.URL) {
+					return fmt.Errorf("%s: env %s has %s as %s already; use it by that name", at, e.Name, step.URL, name)
+				}
+			}
+			indexed[step.Env+"/"+step.Name] = true
+			continue
 		}
-	}
-	if d := p.Describe; d != nil {
+		d := st.Describe
 		e, ok := env(d.Env)
 		if !ok {
-			return fmt.Errorf("describe: there is no env %q", d.Env)
+			return fmt.Errorf("%s: there is no env %q", at, d.Env)
 		}
 		for _, r := range d.Repos {
-			if _, ok := e.Repos[r]; !ok && !p.indexes(d.Env, r) {
-				return fmt.Errorf("describe: env %s has no repository %s, nor does the plan index it", e.Name, r)
+			if _, ok := e.Repos[r]; !ok && !indexed[d.Env+"/"+r] {
+				return fmt.Errorf("%s: env %s has no repository %s, nor does an earlier step index it", at, e.Name, r)
 			}
 		}
 		if d.Agent != nil && len(e.Agents) > 0 && !slices.Contains(e.Agents, *d.Agent) {
-			return fmt.Errorf("describe: env %s's sandbox has no agent %s; its agents are %s", e.Name, *d.Agent, strings.Join(e.Agents, ", "))
+			return fmt.Errorf("%s: env %s's sandbox has no agent %s; its agents are %s", at, e.Name, *d.Agent, strings.Join(e.Agents, ", "))
 		}
 	}
 	return nil
-}
-
-// indexes says whether the plan indexes a repository of that name for env.
-func (p Plan) indexes(env, name string) bool {
-	return slices.ContainsFunc(p.Index, func(s IndexStep) bool { return s.Env == env && s.Name == name })
 }
 
 // CheckSpec refuses a task's spec that names what the catalog does not
@@ -345,7 +346,7 @@ func (c Catalog) CheckPlannedRepos(p Plan) error {
 			// A checkout of the person's is mounted as it is, in any env;
 			// cloned, it is the forge's, which another env may not reach.
 			checkout := r.Source == SourceMount && slices.Contains(c.Checkouts, r.Repo)
-			if p.indexes(s.Env, r.Repo) {
+			if p.Indexes(s.Env, r.Repo) {
 				if r.Source == SourceMount {
 					return fmt.Errorf("task %s: %s is indexed by its address, which is cloned; its source is clone", s.TaskName(), r.Repo)
 				}
@@ -781,7 +782,8 @@ you go on with your work here meanwhile.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"name": "repo", "url": "https://forge.example.com/team/repo.git", "description": null}' http://unibox/repos
 
-- Check a plan - or a task's spec - as unibox would before starting it,
+- Check a plan - or a spec of a task, an index or a describe - as unibox
+  would before doing it,
   putting nothing to the person: against the catalog, the forge's
   branches and the person's checkouts. 200 says whether each task is
   ready and what it needs; 422, what does not hold:
@@ -824,8 +826,8 @@ unibox answers you at the socket in $UNIBOX_SOCKET while you plan:
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @/tmp/plan.json http://unibox/validate
 
 It indexes nothing and takes no plan to put to the person: what to index
-goes into the plan's index, and you answer with the plan, which unibox
-puts to them.
+is a step of the plan, and you answer with the plan, which unibox puts
+to them.
 `
 
 // PlanFormat is how the agent planning for unibox do writes a plan, and
@@ -871,10 +873,10 @@ const doWords = `- Here (the context's here) is where the person asks from: the 
 - A repository the person names by its address - a forge's URL - you
   ask unibox of, at the socket: POST /resolve says whether the env's
   index has it and by which name, and whether the forge answers for it.
-  Indexed, plan it by that name. Not indexed and reachable, put it in
-  the plan's index, and plan it by that name. Index nothing the person
+  Indexed, plan it by that name. Not indexed and reachable, plan a step
+  that indexes it, and plan it by that name. Index nothing the person
   did not ask for, and no directory.
-- A plan need not open tasks: it may only index, or describe, or both.
+- A plan need not open tasks: it may be steps alone.
 
 `
 
@@ -891,7 +893,7 @@ const taskWords = `- This task (the catalog's context.task, one of its tasks) is
   once - POST /repos, by a short name of its path and a description of
   what the person says of it, or null - and use it by the name unibox
   answers. Index nothing the person did not ask for, and no directory.
-  A plan you put has index [].
+  A plan you put has no step that indexes.
 
 `
 
@@ -942,8 +944,7 @@ allowed and there is no value - and no other field is.
       "kind": "` + PlanSpecKind + `",
       "summary": "what the plan does, in a line",
       "concerns": [],
-      "index": [],
-      "describe": null,
+      "steps": [ ...steps... ],
       "blocks": [ ...blocks... ]
     }
 
@@ -1028,18 +1029,23 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
 - A checkout another task mounts (mounted in the catalog's tasks) stays
   on that task's branch: another branch of it is cloned, and the plan's
   own tasks mount one checkout on one branch.
-- index: the repositories to name in the person's index before anything
-  else, each {"env": "...", "name": "...", "url": "...", "description":
-  "..." or null} - a forge's address the env's index lacks, resolved
-  first, by a short name of its path, taken by no new task unasked. A
-  task of the plan holds it by that name. [] when there is none.
-- describe: null, or {"env": "...", "repos": [...], "agent": "..." or
-  null} - an agent of the env, null for the one that plans, reads these
-  repositories - the env's index's or the plan's index's - all in one
-  session after the index is made, and describes each in the index: for
-  "describe them", "inspect what is in them", "say what they are".
+- steps: specs of what is done first, in order, before any block opens;
+  [] when there is none. Each is one of:
+  - {"kind": "` + IndexSpecKind + `", "env": "...", "name": "...", "url": "...",
+    "description": "..." or null} - names one repository in the
+    person's index for the env: a forge's address the env's index lacks,
+    resolved first, by a short name of its path, taken by no new task
+    unasked. A task of the plan, or a later step, holds it by that name.
+  - {"kind": "` + DescribeSpecKind + `", "env": "...", "repos": [...], "agent":
+    "..." or null} - an agent of the env, null for the one that plans,
+    reads these repositories - the env's index's, or those an earlier
+    step indexes - all in one session, and describes each in the index.
+    Plan it whenever the person asks, in whatever language, to describe
+    the repositories, to inspect, read or explore what is in them, or to
+    say what they are - "describe them", "popiš je", "prozkoumej jejich
+    obsah" - after the steps that index them.
 - blocks: where the terminals open; [] for a plan that opens none, as
-  one that only indexes and describes.
+  one of steps alone.
 - A forge's group or organisation the person names - "every repository
   in this GitLab group" - is listed through the forge's API: GitLab's
   https://HOST/api/v4/groups/GROUP/projects?include_subgroups=true&per_page=100&page=N,
@@ -1117,9 +1123,10 @@ const doExamples = `Examples, the blocks alone (SPEC is a task's spec)
     [{"type": "origin", "spec": SPEC}, {"type": "pane", "spec": SPEC}]}]
 - "index every repository in the GitLab group
   https://gitlab.example.com/team": the group's projects listed through
-  the forge's API, resolved all at once, those the env lacks in index,
-  each by its path's name; describe null; blocks [].
-- "... and inspect what is in them": as above, with describe of them all.
+  the forge's API, resolved all at once, a step indexing each the env
+  lacks, by its path's name; blocks [].
+- "... and inspect what is in them": as above, and after them a step
+  describing them all.
 ` + gridExample + `- "continue my task for this branch", with two such tasks:
   [{"type": "choice", "children": [{"type": "origin", "spec": SPEC}, {"type": "origin", "spec": SPEC}]}]
 ` + mixedExample

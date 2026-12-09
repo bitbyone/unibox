@@ -256,11 +256,25 @@ these and what you need. [Planning Work: do](/guide/do#the-form)
 unibox validate --spec <json|file|-> [--json]
 ```
 
-Checks a `unibox.run/v1` or `unibox.plan/v1` spec as unibox would
-before starting it - every field said, what it names there, each branch
-against the forge and the checkouts, and what `task check` says of each
-task - and starts nothing. Exits 4 when a task is not ready.
+Checks a spec of any kind - `unibox.run/v1`, `unibox.index/v1`,
+`unibox.describe/v1` or `unibox.plan/v1` - as unibox would before doing
+it - every field said, what it names there, each branch against the
+forge and the checkouts, each address to index answered for, and what
+`task check` says of each task - and does nothing. Exits 4 when a task is not ready.
 [Specs](/reference/specs#unibox-validate)
+
+### `unibox apply`
+
+```
+unibox apply --spec <json|file|->
+```
+
+Does what a spec says, checked first as `validate` checks it: a
+`unibox.run/v1` task starts here; a `unibox.index/v1` repository is
+indexed; `unibox.describe/v1` repositories are described in one agent's
+session; a `unibox.plan/v1` plan is put to you as `unibox do` puts one -
+`-y` starts it unasked - then carried out: its steps, then its
+terminals. [Specs](/reference/specs)
 
 ### `unibox plan`
 

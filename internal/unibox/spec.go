@@ -17,9 +17,14 @@ import (
 // person. Every field of either is said, null where it has no value, so
 // what a spec does is read off it rather than off defaults.
 const (
-	RunSpecKind  = "unibox.run/v1"
-	PlanSpecKind = "unibox.plan/v1"
+	RunSpecKind      = "unibox.run/v1"
+	PlanSpecKind     = "unibox.plan/v1"
+	IndexSpecKind    = "unibox.index/v1"
+	DescribeSpecKind = "unibox.describe/v1"
 )
+
+// SpecKinds are the specs unibox reads.
+var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind}
 
 // RunSpec is a task as unibox run --spec starts it. Name null has one made
 // up; Sandbox null is the env's; Agent, Model and Effort null are the
@@ -67,7 +72,17 @@ type SpecValidation struct {
 	APIVersion int              `json:"api_version"`
 	Kind       string           `json:"kind"`
 	Ready      bool             `json:"ready"`
+	Steps      []StepValidation `json:"steps"`
 	Tasks      []TaskValidation `json:"tasks"`
+}
+
+// StepValidation is what unibox validate says of a step: ready, or the
+// need that stops it.
+type StepValidation struct {
+	Kind  string     `json:"kind"`
+	Name  string     `json:"name"`
+	Ready bool       `json:"ready"`
+	Needs []api.Need `json:"needs"`
 }
 
 type TaskValidation struct {
@@ -152,23 +167,38 @@ type Plan struct {
 	Kind     string   `json:"kind"`
 	Summary  string   `json:"summary"`
 	Concerns []string `json:"concerns"`
-	// Index names repositories in the person's index, and Describe has
-	// an agent describe repositories of it, before any block opens.
-	Index    []IndexStep   `json:"index"`
-	Describe *DescribeStep `json:"describe"`
-	Blocks   []Block       `json:"blocks"`
+	// Steps are specs of what is done, in order, before any block opens:
+	// repositories indexed, and described.
+	Steps  []Step  `json:"steps"`
+	Blocks []Block `json:"blocks"`
 
 	ID      string   `json:"id,omitempty"`
 	Status  string   `json:"status,omitempty"`
 	Results []string `json:"results,omitempty"`
 }
 
-// Indexed is a task's spec as it is checked before the plan's index is
-// made: a repository the plan indexes said by its address.
+// IndexSpecs are the plan's steps that index, in order.
+func (p Plan) IndexSpecs() []IndexSpec {
+	out := []IndexSpec{}
+	for _, st := range p.Steps {
+		if st.Index != nil {
+			out = append(out, *st.Index)
+		}
+	}
+	return out
+}
+
+// Indexes says whether the plan indexes a repository of that name for env.
+func (p Plan) Indexes(env, name string) bool {
+	return slices.ContainsFunc(p.IndexSpecs(), func(s IndexSpec) bool { return s.Env == env && s.Name == name })
+}
+
+// Indexed is a task's spec as it is checked before the plan's steps index
+// its repositories: one the plan indexes said by its address.
 func (p Plan) Indexed(s RunSpec) RunSpec {
 	repos := slices.Clone(s.Repos)
 	for i, r := range repos {
-		for _, step := range p.Index {
+		for _, step := range p.IndexSpecs() {
 			if step.Env == s.Env && step.Name == r.Repo {
 				repos[i].Repo = step.URL
 			}
@@ -178,22 +208,123 @@ func (p Plan) Indexed(s RunSpec) RunSpec {
 	return s
 }
 
-// IndexStep names a forge's repository in the person's index for an env,
+// IndexSpec names a forge's repository in the person's index for an env,
 // taken by no new task unasked; Description says what it is, or null.
-type IndexStep struct {
+type IndexSpec struct {
+	Kind        string  `json:"kind"`
 	Env         string  `json:"env"`
 	Name        string  `json:"name"`
 	URL         string  `json:"url"`
 	Description *string `json:"description"`
 }
 
-// DescribeStep has an agent of the env - Agent, or null for the one that
-// plans - read the repositories of its index, all in one session, and
+// DescribeSpec has an agent of the env - Agent, or null for the one that
+// plans - read repositories of its index, all in one session, and
 // describe each.
-type DescribeStep struct {
+type DescribeSpec struct {
+	Kind  string   `json:"kind"`
 	Env   string   `json:"env"`
 	Repos []string `json:"repos"`
 	Agent *string  `json:"agent"`
+}
+
+// Step is a plan's step: a spec of one of the kinds a plan does before
+// its blocks open.
+type Step struct {
+	Index    *IndexSpec
+	Describe *DescribeSpec
+}
+
+func (s Step) MarshalJSON() ([]byte, error) {
+	if s.Index != nil {
+		return json.Marshal(s.Index)
+	}
+	return json.Marshal(s.Describe)
+}
+
+func (s *Step) UnmarshalJSON(data []byte) error {
+	var k struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(data, &k); err != nil {
+		return err
+	}
+	switch k.Kind {
+	case IndexSpecKind:
+		s.Index = &IndexSpec{}
+		return json.Unmarshal(data, s.Index)
+	case DescribeSpecKind:
+		s.Describe = &DescribeSpec{}
+		return json.Unmarshal(data, s.Describe)
+	}
+	return fmt.Errorf("a step's kind is %s or %s, not %q", IndexSpecKind, DescribeSpecKind, k.Kind)
+}
+
+func (s IndexSpec) check(at string) error {
+	switch {
+	case s.Kind != IndexSpecKind:
+		return fmt.Errorf("%s: kind is %s", at, IndexSpecKind)
+	case s.Env == "":
+		return fmt.Errorf("%s: env names the env it is indexed for", at)
+	case ValidName(s.Name) != nil:
+		return fmt.Errorf("%s: name %q is no repository name: %v", at, s.Name, ValidName(s.Name))
+	}
+	if _, err := CloneURL(s.URL); err != nil || !strings.Contains(s.URL, "://") && !strings.Contains(s.URL, "@") {
+		return fmt.Errorf("%s: url %q is no forge's address", at, s.URL)
+	}
+	return nil
+}
+
+func (s DescribeSpec) check(at string) error {
+	if s.Kind != DescribeSpecKind {
+		return fmt.Errorf("%s: kind is %s", at, DescribeSpecKind)
+	}
+	if s.Env == "" || len(s.Repos) == 0 {
+		return fmt.Errorf("%s: says its env and the repositories to describe", at)
+	}
+	seen := map[string]bool{}
+	for _, r := range s.Repos {
+		if seen[r] || strings.TrimSpace(r) == "" {
+			return fmt.Errorf("%s: %q is said twice, or is empty", at, r)
+		}
+		seen[r] = true
+	}
+	if s.Agent != nil && !plannedName.MatchString(*s.Agent) {
+		return fmt.Errorf("%s: agent %q is no agent's name", at, *s.Agent)
+	}
+	return nil
+}
+
+// ReadIndexSpec reads a spec indexing a repository, every field said.
+func ReadIndexSpec(data []byte) (IndexSpec, error) {
+	var s IndexSpec
+	if err := readShaped(data, indexFields, &s); err != nil {
+		return s, err
+	}
+	return s, s.check("spec")
+}
+
+// ReadDescribeSpec reads a spec describing repositories, every field said.
+func ReadDescribeSpec(data []byte) (DescribeSpec, error) {
+	var s DescribeSpec
+	if err := readShaped(data, describeFields, &s); err != nil {
+		return s, err
+	}
+	return s, s.check("spec")
+}
+
+func readShaped(data []byte, fields []field, v any) error {
+	g, err := generic(data)
+	if err != nil {
+		return err
+	}
+	if _, err := exactly(g, fields, "spec"); err != nil {
+		return err
+	}
+	if err := decodeStrict(data, v); err != nil {
+		return fmt.Errorf("the spec does not hold: %w", err)
+	}
+	return nil
 }
 
 // A block is where terminals open: a new session of tabs, a new tab of the
@@ -298,9 +429,9 @@ var (
 	runFields      = []field{{"kind", false}, {"name", true}, {"env", false}, {"sandbox", true}, {"agent", true}, {"model", true}, {"effort", true}, {"resume", false}, {"rm", false}, {"prompt", false}, {"repos", false}}
 	repoFields     = []field{{"repo", false}, {"source", false}, {"branch", false}}
 	branchFields   = []field{{"name", false}, {"create", false}, {"from", true}}
-	planFields     = []field{{"kind", false}, {"summary", false}, {"concerns", false}, {"index", false}, {"describe", true}, {"blocks", false}}
-	indexFields    = []field{{"env", false}, {"name", false}, {"url", false}, {"description", true}}
-	describeFields = []field{{"env", false}, {"repos", false}, {"agent", true}}
+	planFields     = []field{{"kind", false}, {"summary", false}, {"concerns", false}, {"steps", false}, {"blocks", false}}
+	indexFields    = []field{{"kind", false}, {"env", false}, {"name", false}, {"url", false}, {"description", true}}
+	describeFields = []field{{"kind", false}, {"env", false}, {"repos", false}, {"agent", true}}
 )
 
 // exactly refuses an object that lacks one of its fields, says one it has
@@ -428,8 +559,8 @@ func SpecKind(data []byte) (string, error) {
 	if err := json.Unmarshal(data, &k); err != nil {
 		return "", fmt.Errorf("the spec is no JSON object: %w", err)
 	}
-	if k.Kind != RunSpecKind && k.Kind != PlanSpecKind {
-		return "", fmt.Errorf("kind %q is no spec unibox reads: %s or %s", k.Kind, RunSpecKind, PlanSpecKind)
+	if !slices.Contains(SpecKinds, k.Kind) {
+		return "", fmt.Errorf("kind %q is no spec unibox reads: %s", k.Kind, strings.Join(SpecKinds, ", "))
 	}
 	return k.Kind, nil
 }
@@ -466,17 +597,25 @@ func ReadPlan(data []byte) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	index, err := list(m["index"], "plan.index")
+	steps, err := list(m["steps"], "plan.steps")
 	if err != nil {
 		return Plan{}, err
 	}
-	for i, step := range index {
-		if _, err := exactly(step, indexFields, fmt.Sprintf("index[%d]", i)); err != nil {
-			return Plan{}, err
+	for i, step := range steps {
+		at := fmt.Sprintf("steps[%d]", i)
+		sm, ok := step.(map[string]any)
+		if !ok {
+			return Plan{}, fmt.Errorf("%s is an object", at)
 		}
-	}
-	if m["describe"] != nil {
-		if _, err := exactly(m["describe"], describeFields, "describe"); err != nil {
+		switch sm["kind"] {
+		case IndexSpecKind:
+			_, err = exactly(sm, indexFields, at)
+		case DescribeSpecKind:
+			_, err = exactly(sm, describeFields, at)
+		default:
+			err = fmt.Errorf("%s: kind is %s or %s", at, IndexSpecKind, DescribeSpecKind)
+		}
+		if err != nil {
 			return Plan{}, err
 		}
 	}
@@ -601,38 +740,28 @@ func (p Plan) CheckTree() error {
 			return fmt.Errorf("plan: concerns[%d] is empty; concerns is [] when there is none", i)
 		}
 	}
-	if len(p.Blocks) == 0 && len(p.Index) == 0 && p.Describe == nil {
-		return fmt.Errorf("plan: it does nothing - no index, no describe, no blocks")
+	if len(p.Blocks) == 0 && len(p.Steps) == 0 {
+		return fmt.Errorf("plan: it does nothing - no steps, no blocks")
 	}
 	named := map[string]bool{}
-	for i, step := range p.Index {
-		at := fmt.Sprintf("index[%d]", i)
+	for i, st := range p.Steps {
+		at := fmt.Sprintf("steps[%d]", i)
 		switch {
-		case step.Env == "":
-			return fmt.Errorf("%s: env names the env it is indexed for", at)
-		case ValidName(step.Name) != nil:
-			return fmt.Errorf("%s: name %q is no repository name: %v", at, step.Name, ValidName(step.Name))
-		case named[step.Env+"/"+step.Name]:
-			return fmt.Errorf("%s: %s is indexed twice", at, step.Name)
-		}
-		if _, err := CloneURL(step.URL); err != nil || !strings.Contains(step.URL, "://") && !strings.Contains(step.URL, "@") {
-			return fmt.Errorf("%s: url %q is no forge's address", at, step.URL)
-		}
-		named[step.Env+"/"+step.Name] = true
-	}
-	if d := p.Describe; d != nil {
-		if d.Env == "" || len(d.Repos) == 0 {
-			return fmt.Errorf("describe: says its env and the repositories to describe, or is null")
-		}
-		seen := map[string]bool{}
-		for _, r := range d.Repos {
-			if seen[r] || strings.TrimSpace(r) == "" {
-				return fmt.Errorf("describe: %q is said twice, or is empty", r)
+		case st.Index != nil:
+			if err := st.Index.check(at); err != nil {
+				return err
 			}
-			seen[r] = true
-		}
-		if d.Agent != nil && !plannedName.MatchString(*d.Agent) {
-			return fmt.Errorf("describe: agent %q is no agent's name", *d.Agent)
+			if key := st.Index.Env + "/" + st.Index.Name; named[key] {
+				return fmt.Errorf("%s: %s is indexed twice", at, st.Index.Name)
+			} else {
+				named[key] = true
+			}
+		case st.Describe != nil:
+			if err := st.Describe.check(at); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("%s: kind is %s or %s", at, IndexSpecKind, DescribeSpecKind)
 		}
 	}
 	choices, origins := 0, 0

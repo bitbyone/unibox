@@ -377,7 +377,6 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		if refused != nil {
 			fmt.Fprintf(o.log, "%s\n\n", refused)
 		}
-		launcher := unibox.FindLauncher()
 		choice := "start"
 		if len(plan.Concerns) > 0 && (o.yes || !o.canAsk()) {
 			return unibox.Fail(4, "plan_concerns", "the plan has concerns and cannot start; ask again with what they say")
@@ -427,21 +426,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			continue
 		}
 		unmount()
-		if err := o.applySteps(ctx, plan); err != nil {
-			return err
-		}
-		if plan.Opens() {
-			if launcher == nil {
-				return o.printPlanCommands(plan)
-			}
-			for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir()}, plan) {
-				fmt.Fprintln(o.output, r)
-			}
-		}
-		if here := plan.InPlace(); here != nil {
-			return o.runHere(ctx, *here)
-		}
-		return nil
+		return o.carryOut(ctx, plan)
 	}
 }
 
@@ -478,31 +463,70 @@ func (o *options) planSocket(ctx context.Context, sandbox, env string, catalog f
 	}
 }
 
-// applySteps makes what an approved plan does before its terminals open:
-// its repositories indexed, then described all in one session, a spinner
-// saying what it does.
+// carryOut does an approved plan from the terminal it was asked in: its
+// steps, then its terminals opened, then origin's task run right here.
+func (o *options) carryOut(ctx context.Context, p unibox.Plan) error {
+	if err := o.applySteps(ctx, p); err != nil {
+		return err
+	}
+	if p.Opens() {
+		launcher := unibox.FindLauncher()
+		if launcher == nil {
+			return o.printPlanCommands(p)
+		}
+		for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir()}, p) {
+			fmt.Fprintln(o.output, r)
+		}
+	}
+	if here := p.InPlace(); here != nil {
+		return o.runHere(ctx, *here)
+	}
+	return nil
+}
+
+// applySteps does an approved plan's steps, in order, before its
+// terminals open: repositories indexed, and described.
 func (o *options) applySteps(ctx context.Context, p unibox.Plan) error {
-	for i, step := range p.Index {
-		var got unibox.Indexed
-		err := o.spinning(func(progress func(string)) (err error) {
-			progress(fmt.Sprintf("indexing %s (%d of %d)", step.Name, i+1, len(p.Index)))
-			name := step.Name
-			got, err = o.indexRepo(ctx, step.Env, unibox.IndexRequest{Name: &name, URL: step.URL, Description: step.Description})
+	indexes := len(p.IndexSpecs())
+	done := 0
+	for _, st := range p.Steps {
+		if st.Index != nil {
+			done++
+			if err := o.applyIndex(ctx, *st.Index, fmt.Sprintf(" (%d of %d)", done, indexes)); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := o.applyDescribe(ctx, *st.Describe); err != nil {
 			return err
-		})
-		if err != nil {
-			return fmt.Errorf("indexing %s: %w", step.Name, err)
-		}
-		if got.Added {
-			fmt.Fprintf(o.output, "indexed %s for env %s: %s\n", got.Name, got.Env, got.URL)
-		} else {
-			fmt.Fprintf(o.output, "%s was indexed already, as %s\n", step.URL, got.Name)
 		}
 	}
-	d := p.Describe
-	if d == nil {
-		return nil
+	return nil
+}
+
+// applyIndex names a repository in the person's index as its spec says.
+func (o *options) applyIndex(ctx context.Context, s unibox.IndexSpec, of string) error {
+	var got unibox.Indexed
+	err := o.spinning(func(progress func(string)) (err error) {
+		progress("indexing " + s.Name + of)
+		name := s.Name
+		got, err = o.indexRepo(ctx, s.Env, unibox.IndexRequest{Name: &name, URL: s.URL, Description: s.Description})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("indexing %s: %w", s.Name, err)
 	}
+	if got.Added {
+		fmt.Fprintf(o.output, "indexed %s for env %s: %s\n", got.Name, got.Env, got.URL)
+	} else {
+		fmt.Fprintf(o.output, "%s was indexed already, as %s\n", s.URL, got.Name)
+	}
+	return nil
+}
+
+// applyDescribe has an agent describe repositories, all in one session,
+// as its spec says, and writes each description where it is named.
+func (o *options) applyDescribe(ctx context.Context, d unibox.DescribeSpec) error {
 	var said map[string]string
 	var missing []string
 	err := o.spinning(func(progress func(string)) (err error) {
@@ -602,6 +626,10 @@ func (o *options) checkPlanned(ctx context.Context, p unibox.Plan) error {
 // printPlanCommands says the commands that start a plan's tasks, where
 // unibox cannot open terminals for them.
 func (o *options) printPlanCommands(p unibox.Plan) error {
+	if len(p.Specs()) == 0 {
+		fmt.Fprintln(o.output, "a plan is started at a terminal, or with -y")
+		return nil
+	}
 	fmt.Fprintln(o.output, "unibox opens tasks in Rex; elsewhere, start each in a terminal of its own:")
 	for _, s := range p.Specs() {
 		line := []string{"unibox"}

@@ -57,7 +57,7 @@ func planOf(blocks ...Block) Plan {
 	if blocks == nil {
 		blocks = []Block{}
 	}
-	return Plan{Kind: PlanSpecKind, Summary: "the work", Concerns: []string{}, Index: []IndexStep{}, Blocks: blocks}
+	return Plan{Kind: PlanSpecKind, Summary: "the work", Concerns: []string{}, Steps: []Step{}, Blocks: blocks}
 }
 
 func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
@@ -213,7 +213,7 @@ func TestASpecSaysEveryField(t *testing.T) {
 	if _, err := ReadPlan([]byte(strings.Replace(string(data), `"spec":{`, `"spec":null,"x":{`, 1))); err == nil {
 		t.Fatal("a pane of no task")
 	}
-	if _, err := ReadPlan([]byte(`{"kind":"unibox.plan/v1","summary":"s","concerns":[],"index":[],"describe":null,"blocks":[{"type":"origin"}]}`)); err == nil || !strings.Contains(err.Error(), "spec is missing") {
+	if _, err := ReadPlan([]byte(`{"kind":"unibox.plan/v1","summary":"s","concerns":[],"steps":[],"blocks":[{"type":"origin"}]}`)); err == nil || !strings.Contains(err.Error(), "spec is missing") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -758,12 +758,12 @@ func TestASocketResolvesAndIndexesARepository(t *testing.T) {
 	}
 	// A task's agent indexes at once; unibox do's, in the plan it answers.
 	do := planPrompt(catalogFixture(), PlanRequest{Request: "x", Socket: "/tmp/s"}, nil)
-	for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve", "index [].", `"sources"`} {
+	for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve", "no step that indexes", `"sources"`} {
 		if !strings.Contains(TaskSpawnInstructions, want) {
 			t.Errorf("a task's agent is not told %q", want)
 		}
 	}
-	for _, want := range []string{"http://unibox/resolve", "put it in\n  the plan's index", "api/v4/groups", `"sources"`} {
+	for _, want := range []string{"http://unibox/resolve", "plan a step\n  that indexes it", "api/v4/groups", `"sources"`} {
 		if !strings.Contains(do, want) {
 			t.Errorf("unibox do's agent is not told %q", want)
 		}
@@ -773,47 +773,66 @@ func TestASocketResolvesAndIndexesARepository(t *testing.T) {
 	}
 }
 
-// TestAPlanIndexesAndDescribesBeforeItOpens: a plan may only index and
-// describe; what it indexes is a name the env lacks of an address it
-// lacks, which its tasks hold cloned and its describe reads.
+// TestAPlanIndexesAndDescribesBeforeItOpens: a plan may be steps alone,
+// each a spec of its own kind; what a step indexes is a name the env lacks
+// of an address it lacks, which the plan's tasks hold cloned and a later
+// step describes.
 func TestAPlanIndexesAndDescribesBeforeItOpens(t *testing.T) {
 	t.Parallel()
 	c := catalogFixture()
-	step := IndexStep{Env: "dev", Name: "notes", URL: "https://forge/team/notes.git"}
+	index := func() Step {
+		return Step{Index: &IndexSpec{Kind: IndexSpecKind, Env: "dev", Name: "notes", URL: "https://forge/team/notes.git"}}
+	}
+	describe := func(repos ...string) Step {
+		return Step{Describe: &DescribeSpec{Kind: DescribeSpecKind, Env: "dev", Repos: repos}}
+	}
 	only := planOf()
-	only.Index = []IndexStep{step}
-	only.Describe = &DescribeStep{Env: "dev", Repos: []string{"notes", "payments"}}
+	only.Steps = []Step{index(), describe("notes", "payments")}
 	if err := c.CheckPlan(&only); err != nil {
 		t.Fatal(err)
 	}
 	held := planOf(originOf(sp("notes-work", taken("notes", SourceClone, "main"))))
-	held.Index = []IndexStep{step}
+	held.Steps = []Step{index()}
 	if err := c.CheckPlan(&held); err != nil {
 		t.Fatal(err)
 	}
-	if got := held.Indexed(held.Specs()[0]); got.Repos[0].Repo != step.URL {
+	if got := held.Indexed(held.Specs()[0]); got.Repos[0].Repo != "https://forge/team/notes.git" {
 		t.Fatalf("a repository the plan indexes is checked by its address: %+v", got.Repos)
 	}
 	for want, change := range map[string]func(p *Plan){
-		"of that name already": func(p *Plan) { p.Index[0].Name = "payments" },
-		"as payments already":  func(p *Plan) { p.Index[0].URL = "https://forge/payments" },
-		"no env":               func(p *Plan) { p.Index[0].Env = "prod" },
-		"indexed twice":        func(p *Plan) { p.Index = append(p.Index, p.Index[0]) },
-		"no forge's address":   func(p *Plan) { p.Index[0].URL = "/home/me/notes" },
-		"has no repository":    func(p *Plan) { p.Describe.Repos = []string{"nope"} },
-		"has no agent codex":   func(p *Plan) { p.Describe.Agent = ptr("codex") },
-		"which is cloned":      func(p *Plan) { p.Blocks = []Block{originOf(sp("w", taken("notes", SourceMount, "main")))} },
+		"a repository payments": func(p *Plan) { p.Steps[0].Index.Name = "payments" },
+		"as payments already":   func(p *Plan) { p.Steps[0].Index.URL = "https://forge/payments" },
+		"no env":                func(p *Plan) { p.Steps[0].Index.Env = "prod" },
+		"indexed twice":         func(p *Plan) { p.Steps = append(p.Steps, index()) },
+		"no forge's address":    func(p *Plan) { p.Steps[0].Index.URL = "/home/me/notes" },
+		"nor does an earlier":   func(p *Plan) { p.Steps = []Step{describe("notes"), index()} },
+		"has no agent codex":    func(p *Plan) { p.Steps[1].Describe.Agent = ptr("codex") },
+		"which is cloned":       func(p *Plan) { p.Blocks = []Block{originOf(sp("w", taken("notes", SourceMount, "main")))} },
 	} {
 		p := planOf()
-		p.Index = []IndexStep{step}
-		p.Describe = &DescribeStep{Env: "dev", Repos: []string{"notes"}}
+		p.Steps = []Step{index(), describe("notes")}
 		change(&p)
 		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
 		}
 	}
+	// A step is a spec of its own, read alone as in a plan.
 	data, _ := json.Marshal(only)
+	if got, err := ReadPlan(data); err != nil || got.Steps[0].Index == nil || got.Steps[1].Describe == nil {
+		t.Fatalf("%v %s", err, data)
+	}
 	if _, err := ReadPlan([]byte(strings.Replace(string(data), `,"description":null`, "", 1))); err == nil || !strings.Contains(err.Error(), "description is missing") {
 		t.Fatalf("%v", err)
+	}
+	step, _ := json.Marshal(only.Steps[0])
+	if got, err := ReadIndexSpec(step); err != nil || got.Name != "notes" {
+		t.Fatalf("%v %s", err, step)
+	}
+	step, _ = json.Marshal(only.Steps[1])
+	if got, err := ReadDescribeSpec(step); err != nil || len(got.Repos) != 2 {
+		t.Fatalf("%v %s", err, step)
+	}
+	if _, err := ReadIndexSpec([]byte(`{"kind":"unibox.index/v1","env":"dev","name":"x","url":"https://forge/x.git"}`)); err == nil {
+		t.Fatal("an index spec of no description")
 	}
 }

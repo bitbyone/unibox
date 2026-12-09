@@ -553,11 +553,13 @@ func TestAPlanShowsWhereEachTaskOpens(t *testing.T) {
 		{Type: unibox.BlockTab, Title: "docs", Children: []unibox.Block{{Type: unibox.BlockPane, Spec: spec("docs")}}},
 	}}
 	notes := "the team's notes"
-	p.Index = []unibox.IndexStep{{Env: "my2n-dev", Name: "notes", URL: "https://forge/team/notes.git", Description: &notes}}
-	p.Describe = &unibox.DescribeStep{Env: "my2n-dev", Repos: []string{"notes", "ledger"}}
+	p.Steps = []unibox.Step{
+		{Index: &unibox.IndexSpec{Kind: unibox.IndexSpecKind, Env: "my2n-dev", Name: "notes", URL: "https://forge/team/notes.git", Description: &notes}},
+		{Describe: &unibox.DescribeSpec{Kind: unibox.DescribeSpecKind, Env: "my2n-dev", Repos: []string{"notes", "ledger"}}},
+	}
 	got := planText(p)
-	for _, want := range []string{"index for you, taken by no task unasked:", "notes  https://forge/team/notes.git  env my2n-dev", "    the team's notes",
-		"describe in one session of the planning agent, env my2n-dev:\n  notes, ledger", "! feat/old is no branch to start from", "cannot start with concerns", "here, split from this terminal:", "side by side 50 · 50",
+	for _, want := range []string{"first, in order:", "1. index notes  https://forge/team/notes.git  env my2n-dev, taken by no task unasked", "       the team's notes",
+		"2. describe in one session of the planning agent, env my2n-dev: notes, ledger", "! feat/old is no branch to start from", "cannot start with concerns", "here, split from this terminal:", "side by side 50 · 50",
 		"ledger  env my2n-dev", "here, in this terminal", "ledger @ feat/refunds · new from main · cloned", "audit-log @ main · mounted", "new tab docs", "no repository", "│ Look at it's tests"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s\nwant %q", got, want)
@@ -742,6 +744,30 @@ func TestAnAgentIndexesARepositoryNamedByItsAddress(t *testing.T) {
 	cfg, _ := paths.LoadConfig()
 	if r := cfg.Envs["dev"].Repos["notes"]; r.URL != url || r.Description != described || r.Default != unibox.RepoOff {
 		t.Fatalf("%+v", r)
+	}
+	// A spec of its own indexes, checked first: not what the forge lacks.
+	other := "https://forge.invalid/team/notes-two.git"
+	if err := os.WriteFile(global, []byte("[user]\n\tname = T\n\temail = t@example.com\n[url \"file://"+bare+"\"]\n\tinsteadOf = "+url+"\n\tinsteadOf = "+other+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	spec := `{"kind":"unibox.index/v1","env":"dev","name":"notes-two","url":"` + other + `","description":null}`
+	if out, _, err := run(t, paths, "", "apply", "--spec", spec); err != nil || !strings.Contains(out, "indexed notes-two for env dev") {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, log, err := run(t, paths, "", "apply", "--spec", strings.ReplaceAll(spec, "notes-two", "gone")); err == nil || !strings.Contains(log, "forge_unreachable") {
+		t.Fatalf("applied an index of what the forge lacks: %v %s", err, log)
+	}
+	// A plan of steps alone, started unasked with -y; again, its name is
+	// the env's, and it is refused before anything is done.
+	plan := `{"kind":"unibox.plan/v1","summary":"index notes","concerns":[],"steps":[` + strings.ReplaceAll(spec, "notes-two", "notes-three") + `],"blocks":[]}`
+	if err := os.WriteFile(global, []byte("[user]\n\tname = T\n\temail = t@example.com\n[url \"file://"+bare+"\"]\n\tinsteadOf = "+url+"\n\tinsteadOf = "+other+"\n\tinsteadOf = https://forge.invalid/team/notes-three.git\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, paths, "", "-y", "apply", "--spec", plan); err != nil || !strings.Contains(out, "1. index notes-three") || !strings.Contains(out, "indexed notes-three for env dev") {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, _, err := run(t, paths, "", "-y", "apply", "--spec", plan); err == nil || !strings.Contains(err.Error(), "has a repository notes-three already") {
+		t.Fatalf("a plan indexed a name twice: %v", err)
 	}
 	gone := "https://forge.invalid/team/gone.git"
 	if _, err := o.indexRepo(ctx, "dev", unibox.IndexRequest{URL: gone}); err == nil || !strings.Contains(err.Error(), "does not answer") {
