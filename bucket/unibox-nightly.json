@@ -1,16 +1,16 @@
 {
-  "version": "0.12-pre.4",
+  "version": "0.12-pre.5",
   "description": "Wrapper over Docker Sandboxes for running coding agents locally",
   "homepage": "https://bitbyone.github.io/unibox/",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.4/unibox_0.12-pre.4_windows_amd64.zip",
-      "hash": "7427494b386021cae3168204f3c3efa8f0822c1789f71e1ca6daad6611908ef0"
+      "url": "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.5/unibox_0.12-pre.5_windows_amd64.zip",
+      "hash": "c132354a53ed094c55a23b81d55ee07fa7e392d1ea096d190c7ed3271a2ee7ee"
     },
     "arm64": {
-      "url": "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.4/unibox_0.12-pre.4_windows_arm64.zip",
-      "hash": "9369fe9e4bc1cd24af2cb62b20594205c2f6a615a36e55c374de24dc4afde7e8"
+      "url": "https://github.com/bitbyone/unibox/releases/download/v0.12-pre.5/unibox_0.12-pre.5_windows_arm64.zip",
+      "hash": "cf655179ec039f3357ce838ad925bd8e930ba2291e16f67bff98d8912664b29c"
     }
   },
   "bin": "unibox.exe"
