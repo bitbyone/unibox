@@ -48,6 +48,9 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    something** - say what in a sentence and it plans again - or leave it.
    A plan unibox refuses, naming what you do not have, is asked again
    once on its own.
+   Each repository a task changes gets a branch of its own, shown beside
+   it - `ledger @ feat/refunds` - and those it only reads keep theirs;
+   one branch for all of them only when you ask for one.
 3. Started, each task opens in Rex as
    `unibox run --task <name> -e <env> --repo ... --branch ... --prompt "..."`
    would, behind the window you are in: a window each, or as you ask -

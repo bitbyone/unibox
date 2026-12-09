@@ -89,15 +89,16 @@ func TestANewTasksScreenShowsWhatEachRepositoryGetsAndTheTasksName(t *testing.T)
 	if v := tm.View(); !strings.Contains(v, "task "+want+" (generated)") || !strings.HasPrefix(want, "api-") || !strings.Contains(v, "mount  trunk") {
 		t.Fatalf("%s", v)
 	}
-	// The branch typed goes to the ones worked in, pushed unless told not;
-	// a context one keeps its ref, one with none its forge's default.
-	tm = taskKeys(tm, "b", "feat/x", "enter", "j", "j", "j", " ")
-	v := tm.View()
-	if !strings.Contains(v, "context  clone  main") || !strings.Contains(v, "feat/x  yes") || !strings.Contains(v, "branch feat/x in 3, pushed from 3") {
-		t.Fatalf("%s", v)
-	}
+	// B gives the branch typed to the picked ones worked in, pushed unless
+	// told not; a context one keeps its ref. b gives it to the one under
+	// the cursor, which picks it.
 	fresh := m
 	fresh.rows = slices.Clone(m.rows)
+	tm = taskKeys(tm, "B", "feat/x", "enter", "b", "feat/x", "enter")
+	v := tm.View()
+	if !strings.Contains(v, "context  clone  main") || !regexp.MustCompile(`spec .*feat/x( …)? +yes`).MatchString(v) || !strings.Contains(v, "new branches in 3, pushed from 3") {
+		t.Fatalf("%s", v)
+	}
 	if v := taskKeys(fresh, "j", "j", "j", " ").View(); !regexp.MustCompile(`spec  https://forge.example.com/biz/spec.git +work     clone  default`).MatchString(v) {
 		t.Fatalf("%s", v)
 	}
@@ -186,8 +187,8 @@ func TestADirectoryNamedToANewTaskIsOfferedFirstAndMounted(t *testing.T) {
 	if !regexp.MustCompile(`api      …\S+/001 +work     mount  trunk`).MatchString(v) || !strings.Contains(v, "mounted from the host") || strings.Count(v, "api ") != 1 {
 		t.Fatalf("%s", v)
 	}
-	// The task's branch goes to the checkout too, pushed to its forge.
-	got := taskKeys(tm, "b", "feat/x", "enter").(taskPickModel)
+	// B's branch goes to the checkout too, pushed to its forge.
+	got := taskKeys(tm, "B", "feat/x", "enter").(taskPickModel)
 	ins := got.inputs()
 	if len(ins) != 3 || ins[0].Source != api || ins[0].Name != "api" || ins[0].Clone || ins[0].Branch != "feat/x" || !ins[0].Push || ins[1].Push {
 		t.Fatalf("%+v", ins)
@@ -444,5 +445,74 @@ func TestEscKeepsASearchThenClearsItThenLeaves(t *testing.T) {
 	}
 	if m := esc(); !m.gaveUp {
 		t.Fatalf("third esc: %+v", m)
+	}
+}
+
+func TestEachRepositoryGetsItsOwnBranchChosenAmongThoseItHas(t *testing.T) {
+	t.Parallel()
+	checkout := func() string {
+		dir := t.TempDir()
+		for _, a := range [][]string{
+			{"init", "-q", "-b", "trunk"},
+			{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"},
+			{"branch", "feature/a"},
+			{"update-ref", "refs/remotes/origin/release/1", "HEAD"},
+		} {
+			if b, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, b)
+			}
+		}
+		return dir
+	}
+	read := true
+	repos := map[string]unibox.IndexedRepo{
+		"docs": {URL: checkout(), Default: unibox.RepoOff, Context: &read},
+		"web":  {URL: checkout(), Default: unibox.RepoOff},
+	}
+	var tm tea.Model = taskPickModel{env: "dev", rows: taskRows(context.Background(), repos), existing: map[string]bool{}}
+	// A context repository reads a branch it has, and is offered no other.
+	tm = taskKeys(tm, "b", "nope", "enter")
+	if v := tm.View(); !strings.Contains(v, "docs has no nope") {
+		t.Fatalf("%s", v)
+	}
+	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	tm = taskKeys(tm, "b", "rel")
+	if v := tm.View(); strings.Contains(v, "+ new") || !strings.Contains(v, "release/1") {
+		t.Fatalf("%s", v)
+	}
+	// Enter takes the one chosen, and picks the repository.
+	tm = taskKeys(tm, "enter")
+	// One worked in may have a new one, or one it has, chosen below it.
+	tm = taskKeys(tm, "b", "feat")
+	if v := tm.View(); !strings.Contains(v, "+ new feat from trunk") || !strings.Contains(v, "feature/a") {
+		t.Fatalf("%s", v)
+	}
+	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyDown})
+	tm = taskKeys(tm, "enter")
+	got := tm.(taskPickModel)
+	if v := got.View(); !strings.Contains(v, "2 picked · branches there are in 1") || strings.Contains(v, "→") {
+		t.Fatalf("%s", v)
+	}
+	// B goes to the picked ones worked in alone; a new one shows what it
+	// is made from.
+	tm = taskKeys(got, "B")
+	if v := tm.View(); !strings.Contains(v, "feature/a_") {
+		t.Fatalf("%s", v)
+	}
+	tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	tm = taskKeys(tm, "x/new", "enter")
+	got = tm.(taskPickModel)
+	if v := got.View(); !strings.Contains(v, "trunk → x/new") || !strings.Contains(v, "new branches in 1") {
+		t.Fatalf("%s", v)
+	}
+	ins := map[string]unibox.RepoInput{}
+	for _, in := range got.inputs() {
+		ins[in.Name] = in
+	}
+	if in := ins["docs"]; !in.Context || in.Branch != "release/1" || in.Push {
+		t.Fatalf("%+v", in)
+	}
+	if in := ins["web"]; in.Branch != "x/new" || in.Clone {
+		t.Fatalf("%+v", in)
 	}
 }

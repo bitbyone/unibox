@@ -784,8 +784,7 @@ The plan
         {
           "name": "refunds-api",
           "env": "dev",
-          "repos": [{"repo": "payments"}, {"repo": "ledger", "branch": "main"}],
-          "branch": "feat/refunds",
+          "repos": [{"repo": "payments", "branch": "feat/refunds"}, {"repo": "ledger"}],
           "clone": false,
           "agent": "codex",
           "rm": false,
@@ -810,9 +809,13 @@ The plan
   - repos: what the task holds, by name or recent source of that env,
     or a checkout's path; none for a task of no repository, a directory
     of its own. A name the person gives is matched to one of these.
-  - branch: the work branch of every repository without its own; a
-    repository's branch is its alone. Left out, a mounted checkout stays
-    on its branch and a clone takes the forge's default.
+  - repos[].branch: a repository's own branch - the one the work goes
+    on in each repository the task changes, which is made where it is
+    missing; left out for those it only reads or leaves as they are, so
+    a mounted checkout stays on its branch and a clone takes the forge's
+    default. Give each its branch this way.
+  - branch: one branch for every repository without its own - only when
+    the person asks for one branch in all of them.
   - clone: true clones every repository from the forge instead of
     mounting the person's checkout - for another branch of a checkout a
     task already mounts, or work beside the person's own.
@@ -850,8 +853,10 @@ Examples
 - "continue the login task with codex": the task login, resume true,
   agent codex.
 - "feature x on payments and ledger, cloned, each in its own tab": two
-  tasks, branch feature/x, clone true, layout windows, prompts that say
-  what of feature x each does.
+  tasks, each its repository with branch feature/x, clone true, layout
+  windows, prompts that say what of feature x each does.
+- "fix the login in web, reading the api as it is": one task holding web
+  with branch fix/login and api with none.
 `
 
 // UnmountSocket takes a session's socket out of its task, mount point and

@@ -116,27 +116,36 @@ task's name stands at the top as it will be.
 $ unibox task new
 [blue]New task in env dev[/]                                          task [b]payments-40d7f34f[/] [dim](generated)[/]
 
-  branch  [b]feat/pricing[/]
   task    [dim]generated from its repositories and branches[/]
 
-     REPO      LOCATION                              ROLE     FROM   BRANCH        PUSH  ABOUT
+     REPO      LOCATION                              ROLE     FROM   BRANCH                PUSH  ABOUT
   [key][1][/] [dim]picked · 3[/]
-  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                always · Architecture decisions
-  [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  feat/pricing  [ok]yes[/]   Payments service
-  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      context  clone  default             Product specification
+  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                        always · Architecture decisions
+  [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  [dim]main → [/]feat/pricing   [ok]yes[/]   Payments service
+  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]                     Product specification
 
   [key][2][/] [b]to pick from · 2[/]
-[blue]>[/] [dim]•[/]  [b]api       ~/code/api                            work     mount  feat/pricing  no[/]
-  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  feat/pricing  [ok]yes[/]   The web front end
+[blue]>[/] [dim]•[/]  [b]api       ~/code/api                            work     mount  main[/]
+  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                     The web front end
 
-[dim]3 picked · branch feat/pricing in 1, pushed from 1[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[dim]3 picked · new branches in 1, pushed from 1[/]
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of all picked · [key]p[/] push · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
-- The branch typed applies to the repositories worked in. A pushed branch
-  that is missing is made on the forge from its default branch; one not
-  pushed is made in the sandbox's clone, or your checkout, alone.
-- A context repository keeps its `ref` whatever the branch.
+- Each repository gets its own branch: `b` types the one under the
+  cursor's, picking it, and `B` one for every picked repository worked
+  in. As you type, the branches the repository has are offered below,
+  filtered by what is typed - a checkout's own and its forge's as it last
+  fetched them, a clone's asked of its forge - and `+ new <branch> from
+  <branch>` when none has the name; `↑/↓` choose, `tab` completes, `ctrl+u`
+  clears and enter with nothing typed leaves the repository its own.
+- BRANCH shows a branch to be made as `from → new`: a checkout's from the
+  branch it is on, as `git switch -c` makes it; a pushed clone's from the
+  forge's default, where it is made; one not pushed from its `ref`, in
+  the sandbox's clone alone. A branch the forge has already is shown as it
+  is, PUSH `-`: there is nothing to make there.
+- A context repository keeps its `ref`, or takes a branch it has with `b`;
+  `B` leaves it be.
 - A generated task name follows the first repository you picked by hand
   and work in, so two tasks on the same decisions stay apart.
 - A task may hold no repository: with nothing picked, enter starts one
@@ -147,9 +156,10 @@ $ unibox task new
 - A task's session starts in its one repository, but one only read - a
   context repository alone - is no place to work, so it starts in the
   task's directory above it.
-- Nothing is asked of a forge while you pick. As the task starts, unibox
-  looks once, with git, whether the branch exists already in a repository
-  worked in, and asks whether to work on it there.
+- A forge is asked for its branches only as a branch is typed for one of
+  its repositories. As the task starts, unibox looks once, with git,
+  whether a branch typed without them listed exists already in a
+  repository worked in, and asks whether to work on it there.
 
 ## Recent repositories
 
@@ -178,11 +188,12 @@ One a task holds now stays recent while the task does. The task list's
 `r`, which adds repositories to a task, offers them alike.
 
 `unibox task new .` adds the current checkout as the first row, mounted
-and picked, on its own branch until a branch is typed. A checkout of a
+and picked, on its own branch until `b` or `B` types one. A checkout of a
 repository the index clones takes that row's place and name.
 
 Named, without the screen, `task new` takes those named and the `always`
-ones, with `--branch`, `--task` and `--no-push`; with none of them,
+ones, with `--branch` - the branch of every one worked in, as `B` gives
+it on the screen, where it stands typed - `--task` and `--no-push`; with none of them,
 `unibox task new --task scratch` is a task of no repository.
 
 ## In run

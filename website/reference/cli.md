@@ -286,19 +286,23 @@ unibox task rm <task> [--force]
 - `new` - a task on repositories of the env's index (`unibox repo`), a
   forge's cloned and a directory mounted, and on checkouts of yours named
   as directories (`unibox task new .`): each is mounted, offered first and
-  picked, on its own branch until `b` types one; one whose forge the index
+  picked, on its own branch until `b` or `B` types one; one whose forge the index
   names takes that repository's place and name. At a terminal one screen, what is picked in a panel above the rest - `1`
-  and `2` go between them - `space` pick, `c` work/context, `m` mount or clone a checkout, `b` the branch of those
-  worked in, `t` the task's name, `p` push a row's branch, `/` search (`esc` keeps the search, a second clears it, a third leaves) -
+  and `2` go between them - `space` pick, `c` work/context, `m` mount or clone a checkout, `b` the branch of the row under the cursor (picking it), `B` the
+  branch of every picked one worked in - each offering the branches the
+  repository has, filtered as typed - `t` the task's name, `p` push a row's branch, `/` search (`esc` keeps the search, a second clears it, a third leaves) -
   the repositories your tasks have held too - `r` hide or show those recent ones, listed first among those to pick from, the newest first,
   `a` add the recent one under the cursor to the index, `enter` start; each row shows
-  the branch it gets (`default` for the forge's default) and whether it is
-  pushed, and the task's name stands at the top; nothing is asked of a
-  forge while picking. As it starts, a branch that exists already in a
-  repository worked in is asked about (`--yes` takes it), once. Named, or
+  the branch it gets (`default` for the forge's default, `from → new` for
+  one made) and whether it is pushed (`-` for one the forge has), and the
+  task's name stands at the top; a forge is asked for its branches only as
+  one is typed for it. As it starts, a branch typed without them listed
+  that exists already in a repository worked in is asked about (`--yes`
+  takes it), once. Named, or
   without a terminal, the task takes those named and every one that says
   `always` - with no name of the index given, those that say `on` as
-  well; `--branch` (default: each its ref, its checkout's branch or the
+  well; `--branch` (every one worked in; on the screen it stands typed, as
+  `B` gives it; default: each its ref, its checkout's branch or the
   forge's default), `--task` and `--no-push` (make the branch in the
   sandbox or the host's checkout alone, never on the forge) say the rest.
   A context repository keeps its ref and is never pushed to. Then it runs

@@ -172,8 +172,6 @@ $ unibox task
 [dim]... r on login ...[/]
 [blue]Add repositories to task login[/]
 
-  branch  [dim]none: each its ref, its checkout's branch or the forge's default[/]
-
      REPO      LOCATION                              ROLE     FROM   BRANCH   PUSH  ABOUT
   [key][1][/] [dim]picked · 1[/]
   [ok]✓[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  default        The web front end
@@ -183,7 +181,7 @@ $ unibox task
   [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]        Product specification
 
 [dim]1 picked[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of all picked · [key]p[/] push · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
 adding 1 repositories to task login
 added web to task login at /work/login/web
 ```

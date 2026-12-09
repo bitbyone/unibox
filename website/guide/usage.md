@@ -43,7 +43,6 @@ unibox task new .      # the same screen, with this checkout mounted among them
 $ unibox task new .
 [blue]New task in env dev[/]                                          task [b]api-b6a2f036[/] [dim](generated)[/]
 
-  branch  [dim]none: each its ref, its checkout's branch or the forge's default[/]
   task    [dim]generated from its repositories and branches[/]
 
      REPO      LOCATION                              ROLE     FROM   BRANCH               PUSH  ABOUT
@@ -57,7 +56,7 @@ $ unibox task new .
   [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                    The web front end
 
 [dim]3 picked[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of all picked · [key]p[/] push · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 [Repository index](./repos) explains the roles and defaults.

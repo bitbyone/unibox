@@ -631,9 +631,14 @@ func switchMounted(ctx context.Context, repos []api.Repository) error {
 		if current, _ := git(ctx, r.HostPath, "symbolic-ref", "--quiet", "--short", "HEAD"); current == r.Branch {
 			continue
 		}
+		// A branch the checkout has; else one its forge has, as it last
+		// fetched it, followed; else one made from HEAD.
 		args := []string{"switch", r.Branch}
 		if _, err := git(ctx, r.HostPath, "show-ref", "--verify", "--quiet", "refs/heads/"+r.Branch); err != nil {
 			args = []string{"switch", "-c", r.Branch}
+			if _, err := git(ctx, r.HostPath, "show-ref", "--verify", "--quiet", "refs/remotes/origin/"+r.Branch); err == nil {
+				args = append(args, "--track", "origin/"+r.Branch)
+			}
 		}
 		if _, err := git(ctx, r.HostPath, args...); err != nil {
 			return fmt.Errorf("cannot switch %s to %s; commit or stash what is in the way and retry: %w", r.HostPath, r.Branch, err)
@@ -697,6 +702,47 @@ func HostCheckout(ctx context.Context, dir string) (top, url, branch string, err
 func HostHasBranch(ctx context.Context, top, branch string) bool {
 	_, err := git(ctx, top, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
 	return err == nil
+}
+
+// HostBranches are a checkout's own branches, and its forge's as the
+// checkout last fetched them with the forge's default, origin's HEAD;
+// nothing is asked of the forge.
+func HostBranches(ctx context.Context, top string) (local, forge []string, head string) {
+	out, _ := git(ctx, top, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	for _, ref := range strings.Split(out, "\n") {
+		switch {
+		case strings.HasPrefix(ref, "refs/heads/"):
+			local = append(local, strings.TrimPrefix(ref, "refs/heads/"))
+		case strings.HasPrefix(ref, "refs/remotes/origin/") && ref != "refs/remotes/origin/HEAD":
+			forge = append(forge, strings.TrimPrefix(ref, "refs/remotes/origin/"))
+		}
+	}
+	if h, err := git(ctx, top, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		head = strings.TrimPrefix(strings.TrimSpace(h), "origin/")
+	}
+	return local, forge, head
+}
+
+// RemoteBranches asks a forge, as a task's clone would, for a
+// repository's branches and its default one.
+func RemoteBranches(ctx context.Context, url string) (head string, branches []string, err error) {
+	if url, err = CloneURL(url); err != nil {
+		return "", nil, err
+	}
+	out, err := git(ctx, ".", "ls-remote", "--symref", url, "HEAD", "refs/heads/*")
+	if err != nil {
+		return "", nil, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 3 && fields[0] == "ref:" && fields[2] == "HEAD":
+			head = strings.TrimPrefix(fields[1], "refs/heads/")
+		case len(fields) == 2 && strings.HasPrefix(fields[1], "refs/heads/"):
+			branches = append(branches, strings.TrimPrefix(fields[1], "refs/heads/"))
+		}
+	}
+	return head, branches, nil
 }
 
 // RemoteHasBranch asks a forge, with the host's git and as a task's clone

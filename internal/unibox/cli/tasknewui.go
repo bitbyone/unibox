@@ -40,6 +40,18 @@ type taskRepo struct {
 	expanded bool
 	// seq is when it was picked, which orders the picked panel.
 	seq int
+	// branch is the branch the task gives it, typed after b or B, made
+	// where it is missing; "" leaves it on its ref, its checkout's branch
+	// or the forge's default.
+	branch string
+	// own and forge are its branches once listed: a checkout's own, and its
+	// forge's as the checkout last fetched them or as the forge says; head
+	// is the forge's default. listing says they are being listed, listErr
+	// why they could not be.
+	own, forge      []string
+	head            string
+	listed, listing bool
+	listErr         error
 }
 
 // mounted says whether the task mounts the repository from the host.
@@ -104,11 +116,15 @@ type taskPickModel struct {
 	// upper's and cursor the lower's. seq counts the picks.
 	above            bool
 	top, cursor, seq int
-	// branch and task are typed after b and t; editing is which, while
-	// typed.
-	branch, task string
-	editing      string
-	input        string
+	// task is the name typed after t. editing is what is typed: "task",
+	// "branch" - editRow's, after b - or "all" - every picked one's
+	// worked in, after B - and choice which of the branches offered is
+	// chosen, -1 for the one typed.
+	task    string
+	editing string
+	input   string
+	editRow string
+	choice  int
 	// existing are the tasks unibox has, which a name of theirs resumes.
 	existing map[string]bool
 	// bare is the name a task of no repository gets unless one is typed.
@@ -127,7 +143,17 @@ type taskPickModel struct {
 	width, height int
 }
 
-func (m taskPickModel) Init() tea.Cmd { return nil }
+// Init lists the branches of the rows given one already, so each shows
+// whether it is made.
+func (m taskPickModel) Init() tea.Cmd {
+	var cmds []tea.Cmd
+	for _, r := range m.rows {
+		if r.branch != "" {
+			cmds = append(cmds, listBranches(r))
+		}
+	}
+	return tea.Batch(cmds...)
+}
 
 // visible are the rows not picked that the lower panel shows: those the
 // filter finds, the recent ones unless hidden. What is picked stands
@@ -197,8 +223,8 @@ func (m taskPickModel) recentCount() int {
 // own branch rather than the repository's.
 func (m taskPickModel) branchOf(r taskRepo) (string, bool) {
 	switch {
-	case !r.context && m.branch != "":
-		return m.branch, true
+	case r.branch != "":
+		return r.branch, !r.context
 	case r.mounted():
 		return r.current, false
 	case r.local != "":
@@ -264,6 +290,9 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
+	case branchesListed:
+		m.listed(msg)
+		return m, nil
 	}
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
@@ -272,6 +301,9 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if key.Type == tea.KeyCtrlC {
 		m.gaveUp = true
 		return m, tea.Quit
+	}
+	if m.editing == "branch" || m.editing == "all" {
+		return m.editBranch(key)
 	}
 	if m.editing != "" {
 		switch key.Type {
@@ -285,8 +317,6 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.task = value
-			} else {
-				m.branch = value
 			}
 			m.editing, m.note = "", ""
 			return m, nil
@@ -461,8 +491,8 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if under >= 0 {
 			m.rows[under].expanded = !m.rows[under].expanded
 		}
-	case "b":
-		m.editing, m.input = "branch", m.branch
+	case "b", "B":
+		return m.openBranch(key.String() == "B", under)
 	case "t":
 		if m.adding == "" {
 			m.editing, m.input = "task", m.task
@@ -480,17 +510,23 @@ func (m taskPickModel) View() string {
 	}
 	m.settle()
 	visible, pickedRows := m.visible(), m.pickedRows()
-	picked, working, pushed := 0, 0, 0
+	picked, made, there, pushed := 0, 0, 0, 0
 	for _, r := range m.rows {
 		if !r.picked {
 			continue
 		}
 		picked++
-		if _, own := m.branchOf(r); own {
-			working++
-			if r.push {
-				pushed++
-			}
+		b, own := m.branchOf(r)
+		if !own {
+			continue
+		}
+		if known, has := r.has(b); known && has {
+			there++
+		} else {
+			made++
+		}
+		if m.pushes(r) {
+			pushed++
 		}
 	}
 	field := func(name, value, empty string) string {
@@ -523,7 +559,9 @@ func (m taskPickModel) View() string {
 	lines := []string{
 		titleLine(title, corner, m.width),
 		noticeLine(m.width),
-		"  branch  " + field("branch", m.branch, "none: each its ref, its checkout's branch or the forge's default"),
+	}
+	if m.editing == "branch" || m.editing == "all" {
+		lines = append(lines, m.branchEditor()...)
 	}
 	if m.adding == "" {
 		lines = append(lines, "  task    "+field("task", m.task, "generated from its repositories and branches"))
@@ -542,12 +580,14 @@ func (m taskPickModel) View() string {
 	// The keys are known first, as the rows get the room they leave.
 	var help []string
 	switch {
+	case m.editing == "branch" || m.editing == "all":
+		help = helpLines(m.width, "↑/↓", "choose", "tab", "complete", "ctrl+u", "clear", "enter", "keep it", "esc", "leave it as it was")
 	case m.editing != "":
 		help = helpLines(m.width, "enter", "keep it", "esc", "leave it as it was")
 	case m.filtering:
 		help = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
 	default:
-		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "p", "push", "b", "branch"}
+		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "b", "branch", "B", "branch of all picked", "p", "push"}
 		if m.adding == "" {
 			keys = append(keys, "t", "task name")
 		}
@@ -586,13 +626,17 @@ func (m taskPickModel) View() string {
 			from = "mount"
 		}
 		b, own := m.branchOf(r)
-		branch := cmp.Or(b, portHelp.Render("default"))
+		branch := m.branchCell(r)
 		push := ""
-		if own {
+		switch {
+		case !own:
+		case r.onForge(b):
+			// The forge has it: nothing to make there.
+			push = portHelp.Render("-")
+		case r.push:
+			push = portOn.Render("yes")
+		default:
 			push = portHelp.Render("no")
-			if r.push {
-				push = portOn.Render("yes")
-			}
 		}
 		about := r.aboutText()
 		if r.local != "" && r.top == "" {
@@ -671,8 +715,11 @@ func (m taskPickModel) View() string {
 	if picked == 0 && m.adding == "" {
 		summary += " · the task is a directory of its own"
 	}
-	if m.branch != "" {
-		summary += fmt.Sprintf(" · branch %s in %d, pushed from %d", m.branch, working, pushed)
+	if made > 0 {
+		summary += fmt.Sprintf(" · new branches in %d, pushed from %d", made, pushed)
+	}
+	if there > 0 {
+		summary += fmt.Sprintf(" · branches there are in %d", there)
 	}
 	lines = append(lines, "", portHelp.Render(summary))
 	if m.note != "" {
@@ -895,7 +942,7 @@ func (o *options) pickTask(cmd *cobra.Command, env unibox.Env, adding *api.Task,
 		}
 		rows = orderTaskRows(append(rows, recentRows(ctx, recent, rows, taken)...), recent)
 	}
-	m := taskPickModel{env: env.Name, branch: branch, rows: rows, existing: o.taskNames(), context: o.contextCorner()}
+	m := taskPickModel{env: env.Name, rows: rows, existing: o.taskNames(), context: o.contextCorner()}
 	m.bare = unibox.FreshTaskName(func(n string) bool { return m.existing[n] })
 	m.name = func(name string, r unibox.IndexedRepo) (string, error) {
 		scope := unibox.Scope{Env: env.Name}
@@ -907,6 +954,7 @@ func (o *options) pickTask(cmd *cobra.Command, env unibox.Env, adding *api.Task,
 			m.rows[i].push = false
 		}
 	}
+	m.setBranch(branch)
 	if adding != nil {
 		// What the task holds already is not offered again, and nothing is
 		// picked until the person picks it.
@@ -947,8 +995,16 @@ func (o *options) pickTask(cmd *cobra.Command, env unibox.Env, adding *api.Task,
 			}
 		}
 		var err error
-		if m.branch, err = o.askText("Branch of the repositories worked in", "Empty keeps each its ref, its checkout's branch or the forge's default", "", nil); err != nil {
-			return m, err
+		for _, i := range m.workRows() {
+			r := &m.rows[i]
+			if r.branch, err = o.askText("Branch of "+r.name, "Empty keeps its ref, its checkout's branch or the forge's default", r.branch, func(s string) error {
+				if bad := badBranch(s); s != "" && bad != "" {
+					return errors.New(bad)
+				}
+				return nil
+			}); err != nil {
+				return m, err
+			}
 		}
 		if adding != nil {
 			return m, nil
@@ -1004,15 +1060,16 @@ func (m taskPickModel) inputs() []unibox.RepoInput {
 		b, own := m.branchOf(r)
 		if r.mounted() {
 			in := unibox.RepoInput{Source: r.local, Name: r.name, Context: r.context}
-			if own {
-				in.Branch, in.Push = b, r.push
+			if own || r.branch != "" {
+				in.Branch, in.Push = b, m.pushes(r)
 			}
 			out = append(out, in)
 			continue
 		}
 		in := unibox.RepoInput{Source: r.cloneURL(), Name: r.name, Branch: b, Clone: true, Context: r.context}
 		if own {
-			if r.push {
+			// One the forge has is cloned as it is there.
+			if r.push || r.onForge(b) {
 				in.Push = true
 			} else {
 				in.Fork, in.Base = true, r.repo.Ref
@@ -1021,6 +1078,13 @@ func (m taskPickModel) inputs() []unibox.RepoInput {
 		out = append(out, in)
 	}
 	return out
+}
+
+// pushes says whether a picked row's branch is made on its forge: one it
+// works in, the forge lacks and the person left pushed.
+func (m taskPickModel) pushes(r taskRepo) bool {
+	b, own := m.branchOf(r)
+	return own && r.push && !r.onForge(b)
 }
 
 // tildePath is a path under the home as ~ says it, shorter to read. The
@@ -1114,74 +1178,88 @@ func (o *options) removeTaskRepo(ctx context.Context, t api.Task) error {
 	return nil
 }
 
-// branchClashes are the picked repositories worked in that have the task's
-// branch already - on the forge, or in a mounted checkout - each asked
-// once, as the task starts.
-func (m taskPickModel) branchClashes(ctx context.Context) ([]string, error) {
-	if m.branch == "" {
-		return nil, nil
-	}
+// branchClashes are the picked repositories worked in whose branch was
+// not seen listed, yet is there already - on the forge, or in a mounted
+// checkout - each asked once, as the task starts, said by branch. A branch
+// picked from those listed is the one meant.
+func (m taskPickModel) branchClashes(ctx context.Context) (map[string][]string, error) {
 	type answer struct {
-		name string
-		has  bool
-		err  error
+		name, branch string
+		has          bool
+		err          error
 	}
 	answers := make(chan answer)
 	asked := 0
-	for _, r := range m.rows {
-		if _, own := m.branchOf(r); !r.picked || !own {
-			continue
-		}
+	for _, r := range m.unlisted() {
+		b, _ := m.branchOf(r)
 		asked++
 		go func() {
 			if r.mounted() {
-				has := unibox.HostHasBranch(ctx, r.top, m.branch)
+				has := unibox.HostHasBranch(ctx, r.top, b)
 				if !has && r.origin != "" {
 					var err error
-					has, err = unibox.RemoteHasBranch(ctx, r.origin, m.branch)
-					answers <- answer{r.name, has, err}
+					has, err = unibox.RemoteHasBranch(ctx, r.origin, b)
+					answers <- answer{r.name, b, has, err}
 					return
 				}
-				answers <- answer{r.name, has, nil}
+				answers <- answer{r.name, b, has, nil}
 				return
 			}
-			has, err := unibox.RemoteHasBranch(ctx, r.cloneURL(), m.branch)
-			answers <- answer{r.name, has, err}
+			has, err := unibox.RemoteHasBranch(ctx, r.cloneURL(), b)
+			answers <- answer{r.name, b, has, err}
 		}()
 	}
-	clashes, errs := []string{}, []error{}
+	clashes, errs := map[string][]string{}, []error{}
 	for range asked {
 		a := <-answers
 		if a.err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", a.name, a.err))
 		}
 		if a.has {
-			clashes = append(clashes, a.name)
+			clashes[a.branch] = append(clashes[a.branch], a.name)
 		}
 	}
-	slices.Sort(clashes)
+	for _, names := range clashes {
+		slices.Sort(names)
+	}
 	return clashes, errors.Join(errs...)
+}
+
+// unlisted are the picked rows worked in given a branch whose branches
+// were not listed, so whether it is there is not known.
+func (m taskPickModel) unlisted() []taskRepo {
+	var out []taskRepo
+	for _, r := range m.rows {
+		if _, own := m.branchOf(r); r.picked && own && r.branch != "" && !r.listed {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // confirmBranch stops a task whose branch exists already where the person
 // meant to make it, unless they say to work on it there.
 func (o *options) confirmBranch(cmd *cobra.Command, m taskPickModel) error {
-	// A task that exists made its branch itself.
-	if m.branch == "" || m.adding == "" && o.taskExists(m.taskName()) {
+	// A task that exists made its branches itself.
+	if len(m.unlisted()) == 0 || m.adding == "" && o.taskExists(m.taskName()) {
 		return nil
 	}
-	var clashes []string
-	err := o.waiting("looking for branch "+m.branch, func() (err error) {
+	var clashes map[string][]string
+	err := o.waiting("looking for the branches", func() (err error) {
 		clashes, err = m.branchClashes(cmd.Context())
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("cannot tell whether branch %s exists already: %w", m.branch, err)
+		return fmt.Errorf("cannot tell whether the branches exist already: %w", err)
 	}
 	if len(clashes) == 0 {
 		return nil
 	}
-	said := fmt.Sprintf("branch %s exists already in %s", m.branch, strings.Join(clashes, ", "))
+	var parts []string
+	for _, b := range slices.Sorted(maps.Keys(clashes)) {
+		parts = append(parts, fmt.Sprintf("branch %s exists already in %s", b, strings.Join(clashes[b], ", ")))
+	}
+	said := strings.Join(parts, "; ")
 	if !o.canAsk() {
 		return unibox.Fail(4, "branch_exists", "%s; give another --branch, or pass --yes to work on it there", said)
 	}

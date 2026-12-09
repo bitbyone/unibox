@@ -541,3 +541,32 @@ func TestACheckoutAnotherTaskMountsIsNotSwitchedUnderIt(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestACheckoutsBranchesAreListedAndOneItsForgeHasIsFollowed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, a := range [][]string{
+		{"init", "-q", "-b", "trunk"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"},
+		{"branch", "feature/a"},
+		{"remote", "add", "origin", "https://forge.example.com/x/web.git"},
+		{"update-ref", "refs/remotes/origin/release/1", "HEAD"},
+		{"update-ref", "refs/remotes/origin/trunk", "HEAD"},
+		{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"},
+	} {
+		if b, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, b)
+		}
+	}
+	ctx := context.Background()
+	local, forge, head := HostBranches(ctx, dir)
+	if !slices.Equal(local, []string{"feature/a", "trunk"}) || !slices.Equal(forge, []string{"release/1", "trunk"}) || head != "trunk" {
+		t.Fatalf("%v %v %q", local, forge, head)
+	}
+	if err := switchMounted(ctx, []api.Repository{{Mounted: true, HostPath: dir, Branch: "release/1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if up, err := git(ctx, dir, "rev-parse", "--abbrev-ref", "release/1@{upstream}"); err != nil || up != "origin/release/1" {
+		t.Fatalf("%q %v", up, err)
+	}
+}

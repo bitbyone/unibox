@@ -767,7 +767,7 @@ directory too, as a repository only read is no place to work.`, Example: "  unib
 		// What the task takes: picked at a terminal, else named, else the
 		// index's defaults; each worked in or read as the index says. The
 		// directories named are picked and offered first.
-		picked := taskPickModel{branch: branch, task: task, rows: append(host, rows...)}
+		picked := taskPickModel{task: task, rows: append(host, rows...)}
 		for i, r := range picked.rows {
 			if len(names) > 0 && !r.host {
 				named := slices.Contains(names, r.name)
@@ -776,6 +776,7 @@ directory too, as a repository only read is no place to work.`, Example: "  unib
 			}
 			picked.rows[i].push = picked.rows[i].push && !noPush
 		}
+		picked.setBranch(branch)
 		if (len(args) == 0 || len(dirs) > 0) && o.canAsk() {
 			if picked, err = o.pickTask(cmd, env, nil, branch, noPush, picked.rows); err != nil {
 				return err

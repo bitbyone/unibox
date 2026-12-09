@@ -1101,7 +1101,7 @@ func TestTheEnvsReposAreNamedAndEveryNewTaskTakesThoseThatSayAlways(t *testing.T
 	// branch of those worked in and the task's name.
 	t.Setenv("ACCESSIBLE", "1")
 	_, said, _ := runAt(t, paths, "\n\n\n", "task", "new")
-	if !strings.Contains(said, "Repositories for a new task in env team") || !strings.Contains(said, "always · Decisions") || !strings.Contains(said, "Branch of the repositories worked in") || !strings.Contains(said, "Task name") {
+	if !strings.Contains(said, "Repositories for a new task in env team") || !strings.Contains(said, "always · Decisions") || !strings.Contains(said, "Branch of api") || !strings.Contains(said, "Task name") {
 		t.Fatalf("%s", said)
 	}
 	t.Setenv("ACCESSIBLE", "")
