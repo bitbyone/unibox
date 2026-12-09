@@ -1,6 +1,7 @@
 package unibox
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -27,6 +28,11 @@ type IndexedRepo struct {
 	// Instructions are what a task's agents are told of the repository,
 	// gathered with the others' into the task's AGENTS.md.
 	Instructions string `yaml:"instructions,omitempty" json:"instructions,omitempty"`
+	// Checkout is the person's checkout of a forge's repository on this
+	// machine, which a task mounts rather than cloning - or clones from
+	// the forge when told to. Only the person's layers say it, and one no
+	// longer there is as if unsaid.
+	Checkout string `yaml:"checkout,omitempty" json:"checkout,omitempty"`
 	// From is the layer that names it, FromRepo to FromYours, and
 	// DefaultFrom the one that says its Default.
 	From        string `yaml:"-" json:"from,omitempty"`
@@ -49,11 +55,19 @@ func isPath(address string) bool {
 	return strings.HasPrefix(address, "/") || strings.HasPrefix(address, "~") || strings.HasPrefix(address, ".")
 }
 
-// LocalPath is the host directory a repository is, which a task mounts;
-// "" for one a task clones from its forge.
+// LocalPath is the host directory a repository is, which a task mounts:
+// the directory it names, or the person's checkout of the forge's
+// repository it names; "" for one a task clones from its forge.
 func (r IndexedRepo) LocalPath() string {
 	if !isPath(r.URL) {
-		return ""
+		if r.Checkout == "" {
+			return ""
+		}
+		p, err := ExpandPath(r.Checkout)
+		if err != nil || !isDir(p) {
+			return ""
+		}
+		return p
 	}
 	p, err := ExpandPath(r.URL)
 	if err != nil {
@@ -208,6 +222,9 @@ func layerRepos(out map[string]IndexedRepo, layer map[string]IndexedRepo, from s
 		if r.Instructions != "" {
 			was.Instructions = r.Instructions
 		}
+		if r.Checkout != "" && yours(from) {
+			was.Checkout = r.Checkout
+		}
 		if r.Default != "" {
 			was.Default, was.DefaultFrom = r.Default, from
 		}
@@ -270,7 +287,10 @@ func (m *Manager) SetRepo(s Scope, name string, r IndexedRepo) error {
 		if r.Instructions == "" {
 			r.Instructions = was.Instructions
 		}
-		repos[name] = IndexedRepo{URL: r.URL, Ref: r.Ref, Default: r.Default, Context: r.Context, Description: r.Description, Instructions: r.Instructions}
+		if r.Checkout == "" {
+			r.Checkout = was.Checkout
+		}
+		repos[name] = IndexedRepo{URL: r.URL, Ref: r.Ref, Default: r.Default, Context: r.Context, Description: r.Description, Instructions: r.Instructions, Checkout: r.Checkout}
 		return nil
 	})
 }
@@ -521,7 +541,7 @@ func (e Env) FindRepo(ctx context.Context, ref string) (string, error) {
 		return "", e.noRepo(ref)
 	}
 	same := func(source string) bool { return strings.EqualFold(SourceURL(ctx, source), address) }
-	if names := e.reposWhere(func(r IndexedRepo) bool { return r.LocalPath() == "" && same(r.URL) }); len(names) > 0 {
+	if names := e.reposWhere(func(r IndexedRepo) bool { return !isPath(r.URL) && r.URL != "" && same(r.URL) }); len(names) > 0 {
 		return e.oneRepo(ref, names)
 	}
 	if names := e.reposWhere(func(r IndexedRepo) bool { l := r.LocalPath(); return l != "" && isDir(l) && same(l) }); len(names) > 0 {
@@ -668,6 +688,94 @@ func (m *Manager) NameFor(ctx context.Context, s Scope, address string, names []
 		}
 	}
 	return "", false, fmt.Errorf("every name of %s is taken; name it: unibox repo add <name> %s", address, address)
+}
+
+// CheckoutOf is the repository named by a forge's address where s says
+// that dir, a checkout of the person's, is a checkout of: in the layer
+// itself, else in an env the layer reaches. ok is false where none is, or
+// where one names the directory itself.
+func (m *Manager) CheckoutOf(ctx context.Context, s Scope, dir string) (name string, ok bool) {
+	origin := SourceURL(ctx, dir)
+	if origin == "" {
+		return "", false
+	}
+	of := func(r IndexedRepo) bool {
+		return r.URL != "" && !isPath(r.URL) && strings.EqualFold(SourceURL(ctx, r.URL), origin)
+	}
+	own := m.Config.scopeRepos(s)
+	for _, n := range slices.Sorted(maps.Keys(own)) {
+		if of(own[n]) {
+			return n, true
+		}
+	}
+	for _, e := range m.Config.scopeEnvs(s) {
+		env, err := m.Config.LoadEnv(e)
+		if err != nil {
+			continue
+		}
+		for _, n := range slices.Sorted(maps.Keys(env.Repos)) {
+			if of(env.Repos[n]) {
+				return n, true
+			}
+		}
+	}
+	return "", false
+}
+
+// RecordCheckout records dir as the person's checkout of the repository
+// name, where s says: a task mounts it from then on. An entry of the
+// person's that names dir itself, in that layer or one narrower - the same
+// repository named a second time - is taken into it: what it said that
+// name's own entry does not is kept there, and it is forgotten. merged are
+// the names forgotten.
+func (m *Manager) RecordCheckout(s Scope, name, dir string) (merged []string, err error) {
+	at, err := ExpandPath(dir)
+	if err != nil {
+		return nil, err
+	}
+	at = realPath(at)
+	err = m.updateRepos(s, func(c Config, key string, repos map[string]IndexedRepo) error {
+		mine := repos[name]
+		mine.Checkout = dir
+		// take forgets, in place, a layer's entries naming dir.
+		take := func(layer map[string]IndexedRepo) {
+			for _, n := range slices.Sorted(maps.Keys(layer)) {
+				r := layer[n]
+				p, err := ExpandPath(r.URL)
+				if n == name || !isPath(r.URL) || err != nil || realPath(p) != at {
+					continue
+				}
+				mine.Ref = cmp.Or(mine.Ref, r.Ref)
+				mine.Default = cmp.Or(mine.Default, r.Default)
+				mine.Description = cmp.Or(mine.Description, r.Description)
+				mine.Instructions = cmp.Or(mine.Instructions, r.Instructions)
+				if mine.Context == nil {
+					mine.Context = r.Context
+				}
+				delete(layer, n)
+				merged = append(merged, n)
+			}
+		}
+		take(repos)
+		// The narrower layers the scope reaches.
+		if s.Env == "" || s.EnvRepo {
+			for _, k := range slices.Sorted(maps.Keys(c.EnvRepos)) {
+				if s.EnvRepo && k != key {
+					continue
+				}
+				if er := c.EnvRepos[k]; len(er.Repos) > 0 {
+					take(er.Repos)
+					c.setEnvRepo(k, er)
+				}
+			}
+			for _, e := range c.scopeEnvs(s) {
+				take(c.Envs[e].Repos)
+			}
+		}
+		repos[name] = mine
+		return nil
+	})
+	return merged, err
 }
 
 // ScopeRepoURL is the address a repository has where s says - the layer,

@@ -92,6 +92,13 @@ Ready for sbx 0.55.
 
 ### Fixes
 
+- **A checkout of a repository named by its address is mounted, not
+  named twice.** `unibox repo add` of a directory whose origin the index
+  names by address recorded it as a second repository, its name prefixed
+  with its group; it now records the checkout on that repository (the
+  `checkout` of your config.yaml), which tasks mount from then on, and
+  takes an entry that named the checkout before into it. Run
+  `unibox repo add -g <checkout>` once to merge one named twice.
 - **task new and unibox repo keep each repository to one line.** A
   description of several paragraphs broke the tables across lines; ABOUT
   is now one line, cut to what the terminal's width leaves it, and `e`

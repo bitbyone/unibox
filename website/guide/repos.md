@@ -73,6 +73,17 @@ unibox repo add https://gitlab.example.com/ng/fe-my2n.git -e work --json   # {"r
 unibox repo describe https://gitlab.example.com/ng/fe-my2n.git --ai --json
 ```
 
+A checkout of yours of a repository named by its address, added unnamed,
+is recorded as that repository's checkout rather than named a second
+time: tasks mount it from then on, and `m` in `unibox task new` clones
+it from the forge instead. An entry that named the checkout before is
+taken into it - what it said kept - and forgotten; a checkout no longer
+there is as if never said, the repository cloned again.
+
+```sh
+unibox repo add -g ~/code/fe-my2n    # repository fe-my2n is mounted from ~/code/fe-my2n, your checkout of it, for every env
+```
+
 ```term
 $ unibox repo
 [blue]repositories of env dev[/]

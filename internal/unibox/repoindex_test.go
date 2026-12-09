@@ -270,3 +270,50 @@ func TestARepositoryIsLocatedWhereverItIsNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestACheckoutOfARepositoryNamedByItsAddressIsMountedNotNamedAgain: the
+// person's checkout of a repository the index names by its forge's
+// address is that one's, mounted from then on; an entry naming the
+// checkout a second time is taken into it, and one gone is as if unsaid.
+func TestACheckoutOfARepositoryNamedByItsAddressIsMountedNotNamedAgain(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	_, host := remoteFixture(t)
+	gitTest(t, host, "remote", "set-url", "origin", "git@gitlab.example.com:ng/fe-my2n.git")
+	ctx := context.Background()
+	if err := m.SetRepo(Scope{}, "fe-my2n", IndexedRepo{URL: "https://gitlab.example.com/ng/fe-my2n.git"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetRepo(Scope{Env: "dev"}, "ng-fe-my2n", IndexedRepo{URL: host, Default: RepoOn, Description: "the ng frontend"}); err != nil {
+		t.Fatal(err)
+	}
+
+	name, ok := m.CheckoutOf(ctx, Scope{}, host)
+	if !ok || name != "fe-my2n" {
+		t.Fatalf("%q %v", name, ok)
+	}
+	merged, err := m.RecordCheckout(Scope{}, name, host)
+	if err != nil || len(merged) != 1 || merged[0] != "ng-fe-my2n" {
+		t.Fatalf("%v %v", merged, err)
+	}
+	env, err := m.Config.LoadEnv("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, named := env.Repos["fe-my2n"]
+	if _, twice := env.Repos["ng-fe-my2n"]; twice || !named || r.LocalPath() == "" || r.Default != RepoOn || r.Description != "the ng frontend" {
+		t.Fatalf("%+v", env.Repos)
+	}
+	if got, err := env.FindRepo(ctx, "https://gitlab.example.com/ng/fe-my2n"); err != nil || got != "fe-my2n" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := env.FindRepo(ctx, host); err != nil || got != "fe-my2n" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if err := os.RemoveAll(host); err != nil {
+		t.Fatal(err)
+	}
+	if r.LocalPath() != "" {
+		t.Fatal("a checkout gone is still mounted")
+	}
+}

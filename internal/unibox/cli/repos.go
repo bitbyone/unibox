@@ -27,6 +27,15 @@ func repoFrom(from string) string {
 	return map[string]string{unibox.FromRepo: "the repository's", unibox.FromEnv: "the env's", unibox.FromYoursAll: "yours, every env", unibox.FromYoursEnvRepo: "yours, this env repo", unibox.FromYours: "yours"}[from]
 }
 
+// repoCheckoutText says, after a forge's address, where the person's checkout of
+// it is, which a task mounts.
+func repoCheckoutText(r unibox.IndexedRepo) string {
+	if r.Checkout == "" || r.LocalPath() == "" {
+		return ""
+	}
+	return " · mounted from " + r.Checkout
+}
+
 // repoRole says whether a task works in a repository or reads it.
 func repoRole(r unibox.IndexedRepo) string {
 	if r.IsContext() {
@@ -82,7 +91,7 @@ task with one.`, Example: "  unibox repo ls\n  unibox repo add adrs https://gitl
 		fmt.Fprintln(w, "REPO\tROLE\tREF\tDEFAULT\tFROM\tURL\tDESCRIPTION")
 		for _, name := range sorted(env.Repos) {
 			r := env.Repos[name]
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, repoRole(r), cmp.Or(r.Ref, "-"), repoDefaultText(r), repoFrom(r.From), r.URL, oneLine(r.Description))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, repoRole(r), cmp.Or(r.Ref, "-"), repoDefaultText(r), repoFrom(r.From), r.URL+repoCheckoutText(r), oneLine(r.Description))
 		}
 		return w.Flush()
 	}}
@@ -119,6 +128,21 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		}
 		if add.URL, err = o.repoSource(cmd, source); err != nil {
 			return err
+		}
+		// A checkout of a repository named by its forge's address is that
+		// one's, which a task mounts from now on rather than cloning:
+		// added unnamed with nothing more said of it, it is recorded as
+		// the checkout rather than named a second time.
+		if name == "" && add == (unibox.IndexedRepo{URL: add.URL}) {
+			if p := add.LocalPath(); p != "" {
+				if n, ok := o.manager.CheckoutOf(cmd.Context(), scope, p); ok {
+					merged, err := o.manager.RecordCheckout(scope, n, add.URL)
+					if err != nil {
+						return err
+					}
+					return o.repoCheckout(scope, n, add.URL, merged)
+				}
+			}
 		}
 		// A repository the layer names already - by this address, or for
 		// one env as a checkout of it - added again unnamed is that one, so
@@ -428,6 +452,9 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 				role = portOff.Render(role)
 			}
 			about := cmp.Or(strings.TrimSpace(r.Description), r.URL)
+			if m := repoCheckoutText(r); m != "" {
+				about = strings.TrimPrefix(m, " · ") + " · " + about
+			}
 			m.rows = append(m.rows, []string{name, role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), oneLine(about)})
 			m.long = append(m.long, about)
 			m.ids = append(m.ids, name)
@@ -807,6 +834,20 @@ func repoItems(repos map[string]unibox.IndexedRepo) []pickItem {
 // oneLine is a description of paragraphs as one line, for a row of a
 // list, which cuts it to the terminal.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// repoCheckout says a checkout of a repository is recorded as its own.
+// One that named the checkout a second time is said to be gone into it.
+func (o *options) repoCheckout(scope unibox.Scope, name, dir string, merged []string) error {
+	message := fmt.Sprintf("repository %s is mounted from %s, your checkout of it, %s", name, dir, o.scopeText(scope))
+	if len(merged) > 0 {
+		message += fmt.Sprintf("; %s, which named it again, is forgotten", strings.Join(merged, ", "))
+	}
+	if o.json {
+		return o.write(map[string]any{"api_version": api.Version, "ok": true, "message": message, "env": scope.Env, "repo": name, "checkout": dir, "merged": merged, "added": false})
+	}
+	fmt.Fprintln(o.output, message)
+	return nil
+}
 
 // repoAdded says which name a repository added has, as a tool reads it
 // with --json to name it after.
