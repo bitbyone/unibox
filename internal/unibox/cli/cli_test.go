@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -784,5 +785,28 @@ func TestAnAgentIndexesARepositoryNamedByItsAddress(t *testing.T) {
 	}
 	if _, err := o.indexRepo(ctx, "dev", unibox.IndexRequest{URL: root}); err == nil {
 		t.Fatal("indexed a directory")
+	}
+}
+
+// TestASocketsWorkWritesNothingOnTheAgentsTerminal: what unibox would say
+// while a session's socket works - a port switched - goes nowhere, the
+// terminal being the agent's; after, it writes as before.
+func TestASocketsWorkWritesNothingOnTheAgentsTerminal(t *testing.T) {
+	var said bytes.Buffer
+	o := &options{manager: &unibox.Manager{Log: &said, Progress: func(string) { said.WriteString("spinner") }}}
+	br := &unibox.Broker{Unasked: func(context.Context, unibox.Plan) ([]string, error) {
+		fmt.Fprintln(o.manager.Log, "ports of sandbox dev: + vite")
+		if o.manager.Progress != nil {
+			o.manager.Progress("publishing")
+		}
+		return []string{"vite: on"}, nil
+	}, Catalog: func() (unibox.Catalog, error) { return unibox.Catalog{}, nil }}
+	o.quieten(br)
+	if got, err := br.Unasked(context.Background(), unibox.Plan{}); err != nil || len(got) != 1 || said.Len() != 0 {
+		t.Fatalf("%v %v %q", got, err, said.String())
+	}
+	fmt.Fprint(o.manager.Log, "after")
+	if said.String() != "after" || o.manager.Progress == nil {
+		t.Fatalf("%q", said.String())
 	}
 }

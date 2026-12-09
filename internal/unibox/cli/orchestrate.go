@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -102,6 +103,7 @@ func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandb
 		}
 		o.repoCalls(br, b.Env)
 		br.Unasked = o.unasked
+		o.quieten(br)
 		dir, err := br.Start()
 		if err != nil {
 			fmt.Fprintf(o.manager.Log, "unibox: the agent cannot start other tasks: %v\n", err)
@@ -488,6 +490,57 @@ func (o *options) carryOut(ctx context.Context, p unibox.Plan) error {
 		return o.runHere(ctx, *here)
 	}
 	return nil
+}
+
+// quieten has what a session's socket asks done writing nothing on the
+// terminal, which is its agent's: what unibox would say of switching a
+// port, or its spinner, would be drawn under the agent's cursor.
+func (o *options) quieten(br *unibox.Broker) {
+	catalog, check, validate, resolve, index, unasked := br.Catalog, br.Check, br.Validate, br.Resolve, br.Index, br.Unasked
+	br.Catalog = func() (c unibox.Catalog, err error) {
+		o.quietly(func() { c, err = catalog() })
+		return
+	}
+	br.Check = func(ctx context.Context, p unibox.Plan) (err error) {
+		o.quietly(func() { err = check(ctx, p) })
+		return
+	}
+	br.Validate = func(ctx context.Context, data []byte) (v unibox.SpecValidation, err error) {
+		o.quietly(func() { v, err = validate(ctx, data) })
+		return
+	}
+	br.Resolve = func(ctx context.Context, source string) (r unibox.Resolution, err error) {
+		o.quietly(func() { r, err = resolve(ctx, source) })
+		return
+	}
+	br.Index = func(ctx context.Context, r unibox.IndexRequest) (i unibox.Indexed, err error) {
+		o.quietly(func() { i, err = index(ctx, r) })
+		return
+	}
+	br.Unasked = func(ctx context.Context, p unibox.Plan) (said []string, err error) {
+		o.quietly(func() { said, err = unasked(ctx, p) })
+		return
+	}
+}
+
+// quietly runs work with unibox's log and progress silenced, the first of
+// several at once silencing them and the last giving them back.
+func (o *options) quietly(work func()) {
+	o.quiet.Lock()
+	if o.quietDepth == 0 {
+		o.saved.log, o.saved.progress = o.manager.Log, o.manager.Progress
+		o.manager.Log, o.manager.Progress = io.Discard, nil
+	}
+	o.quietDepth++
+	o.quiet.Unlock()
+	defer func() {
+		o.quiet.Lock()
+		if o.quietDepth--; o.quietDepth == 0 {
+			o.manager.Log, o.manager.Progress = o.saved.log, o.saved.progress
+		}
+		o.quiet.Unlock()
+	}()
+	work()
 }
 
 // unasked does a plan put through a socket that asks nothing - ports the

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -32,6 +33,15 @@ type options struct {
 	output, log io.Writer
 	manager     *unibox.Manager
 	interactive bool
+	// quiet counts the socket's calls under way, while which unibox
+	// writes nothing on the terminal, the agent's; saved is what it wrote
+	// to before.
+	quiet      sync.Mutex
+	quietDepth int
+	saved      struct {
+		log      io.Writer
+		progress func(string)
+	}
 }
 
 func New(paths unibox.Paths, in io.Reader, out, errout io.Writer) *cobra.Command {
