@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -146,13 +145,13 @@ you pick is put to you. Started, each task opens as unibox do opens them.`, RunE
 			}
 			if !o.canAsk() {
 				for _, p := range pending {
-					fmt.Fprintf(o.output, "%s  from %s  %d task(s)  %s\n", p.ID, p.From, len(p.Tasks), ago(p.Created))
+					fmt.Fprintf(o.output, "%s  from %s  %d task(s)  %s\n", p.ID, p.From, len(p.Specs()), ago(p.Created))
 				}
 				return nil
 			}
 			picks := []pick{}
 			for _, p := range pending {
-				picks = append(picks, pick{p.ID, fmt.Sprintf("%s: %s (%d task(s), %s)", p.From, cmp.Or(p.Summary, p.Title), len(p.Tasks), ago(p.Created))})
+				picks = append(picks, pick{p.ID, fmt.Sprintf("%s: %s (%d task(s), %s)", p.From, p.Summary, len(p.Specs()), ago(p.Created))})
 			}
 			if id, err = o.askPick("Plans waiting", "", picks, picks[0].value); err != nil {
 				return err
@@ -184,7 +183,7 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 		return fmt.Errorf("plan %s is %s already", id, sp.Status)
 	}
 	fmt.Fprintf(o.output, "from task %s\n", sp.From)
-	fmt.Fprint(o.output, planText(sp.Plan, false))
+	fmt.Fprint(o.output, planText(sp.Plan))
 	if !o.canAsk() {
 		return fmt.Errorf("plan %s is decided at a terminal: unibox plan %s", id, id)
 	}
@@ -220,126 +219,34 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 	return nil
 }
 
-// askPlan asks whether to start a plan, or - one whose tasks are for the
-// person to choose from - which of them to start, which the plan then
-// holds alone. "start" is either; extra are the other answers.
+// askPlan asks whether to start a plan - or, with a choice, which of its
+// blocks - and with concerns offers no start at all. "start" is either;
+// extra are the other answers.
 func (o *options) askPlan(p *unibox.Plan, extra []pick) (string, error) {
-	if !p.Choose || len(p.Tasks) < 2 {
-		return o.askPick("Start it?", "", append([]pick{{"start", "Start"}}, extra...), "start")
-	}
-	picks := []pick{}
-	for i, t := range p.Tasks {
-		label := "Resume " + t.Name
-		if t.Agent != "" {
-			label += " with " + t.Agent
+	starts := []pick{}
+	title := "Start it?"
+	switch choice := p.Choice(); {
+	case len(p.Concerns) > 0:
+		title = "It has concerns - what now?"
+	case choice != nil:
+		title = "Which one?"
+		for i, c := range choice.Children {
+			starts = append(starts, pick{fmt.Sprintf("pick:%d", i), "Start " + choiceLabel(c)})
 		}
-		picks = append(picks, pick{fmt.Sprintf("task:%d", i), label})
+	default:
+		starts = append(starts, pick{"start", "Start"})
 	}
-	choice, err := o.askPick("Which task?", "", append(picks, extra...), picks[0].value)
+	picks := append(starts, extra...)
+	answer, err := o.askPick(title, "", picks, picks[0].value)
 	if err != nil {
 		return "", err
 	}
-	if i, ok := strings.CutPrefix(choice, "task:"); ok {
+	if i, ok := strings.CutPrefix(answer, "pick:"); ok {
 		n, _ := strconv.Atoi(i)
-		p.Tasks, p.Choose = []unibox.PlannedTask{p.Tasks[n]}, false
+		p.Choose(n)
 		return "start", nil
 	}
-	return choice, nil
-}
-
-// planText is a plan as the person reads it before approving: each task,
-// where it goes, what it holds and what its agent is told.
-// planText is a plan as the person reads it before approving; inPlace
-// says its one task takes over the terminal it is read in.
-func planText(p unibox.Plan, inPlace bool) string {
-	var b strings.Builder
-	title := "Plan"
-	if p.Summary != "" {
-		title += ": " + p.Summary
-	}
-	fmt.Fprintln(&b, listTitle.Render(title))
-	if p.Choose && len(p.Tasks) > 1 {
-		fmt.Fprintln(&b, portHelp.Render("one of these, as you pick"))
-	}
-	for _, t := range p.Tasks {
-		fmt.Fprintf(&b, "\n%s  env %s", portOn.Render(t.Name), t.Env)
-		if t.Sandbox != "" {
-			fmt.Fprintf(&b, ", sandbox %s", t.Sandbox)
-		}
-		if t.Agent != "" {
-			fmt.Fprintf(&b, ", %s", t.Agent)
-		}
-		fmt.Fprintln(&b)
-		if t.Resume {
-			fmt.Fprint(&b, "  resumed: the task there is, as it holds")
-			if t.Rm {
-				fmt.Fprint(&b, "  removed when it ends")
-			}
-			fmt.Fprintln(&b)
-			if strings.TrimSpace(t.Prompt) == "" {
-				fmt.Fprintln(&b, portHelp.Render("  no first message: it goes on where it was"))
-			}
-		}
-		if !t.Resume {
-			repos := []string{}
-			for _, r := range t.Repos {
-				repo := r.Repo + branchSuffix(r.Branch)
-				if t.Cloned(r) {
-					repo += " (cloned)"
-				}
-				repos = append(repos, repo)
-			}
-			if len(repos) == 0 {
-				repos = append(repos, "no repository")
-			}
-			fmt.Fprintf(&b, "  repos: %s", strings.Join(repos, ", "))
-			if t.Branch != "" {
-				fmt.Fprintf(&b, "  branch %s", t.Branch)
-			}
-			if t.Rm {
-				fmt.Fprint(&b, "  removed when it ends")
-			}
-			fmt.Fprintln(&b)
-			if strings.TrimSpace(t.Prompt) == "" {
-				fmt.Fprintln(&b, portHelp.Render("  no first message: the agent waits for you"))
-			}
-		}
-		for _, line := range strings.Split(strings.TrimSpace(t.Prompt), "\n") {
-			if line != "" {
-				fmt.Fprintln(&b, "  │ "+line)
-			}
-		}
-		// What runs, exactly, beside what it means.
-		command := []string{"unibox"}
-		for _, a := range t.Command() {
-			command = append(command, shellWord(a))
-		}
-		fmt.Fprintln(&b, portHelp.Render("  $ "+strings.Join(command, " ")))
-	}
-	switch {
-	case p.Session != "":
-		fmt.Fprintf(&b, "\nin a new session %s", p.Session)
-	case !p.Here():
-		fmt.Fprint(&b, "\nin a new tab of this session")
-	case inPlace:
-		fmt.Fprint(&b, "\nhere, in this terminal\n\n")
-		return b.String()
-	default:
-		fmt.Fprint(&b, "\nhere, split from your terminal")
-	}
-	switch p.Layout {
-	case "columns":
-		fmt.Fprintf(&b, "\nopened side by side in window %s\n", cmp.Or(p.Title, p.Tasks[0].Name))
-	case "rows":
-		fmt.Fprintf(&b, "\nopened one above another in window %s\n", cmp.Or(p.Title, p.Tasks[0].Name))
-	case "grid":
-		cols, rows := unibox.GridSize(len(p.Tasks))
-		fmt.Fprintf(&b, "\nopened in a grid of %d by %d in window %s\n", cols, rows, cmp.Or(p.Title, p.Tasks[0].Name))
-	default:
-		fmt.Fprintln(&b, "\nopened each in a window of its own")
-	}
-	fmt.Fprintln(&b)
-	return b.String()
+	return answer, nil
 }
 
 // askedText is what the person asked, verbatim and unindented to copy,
@@ -451,7 +358,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			continue
 		}
 		fmt.Fprint(o.output, askedText(said))
-		fmt.Fprint(o.output, planText(plan, plan.InPlace()))
+		fmt.Fprint(o.output, planText(plan))
 		if refused != nil {
 			fmt.Fprintf(o.log, "%s\n\n", refused)
 		}
@@ -461,7 +368,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			if !o.canAsk() {
 				return o.printPlanCommands(plan)
 			}
-			extra := []pick{{"change", "Change something"}, {"cancel", "Leave it"}}
+			extra := []pick{{"redefine", "Redefine what you asked"}, {"change", "Change something"}, {"cancel", "Leave it"}}
 			if choice, err = o.askPlan(&plan, extra); err != nil {
 				return err
 			}
@@ -469,6 +376,18 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		switch choice {
 		case "cancel":
 			return nil
+		case "redefine":
+			again, err := o.askEdit("What do you need?", "what you asked, to edit; the agent plans it anew", request)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(again) == "" {
+				return nil
+			}
+			request, replans = again, 0
+			req.Request, req.Before, req.Change = again, nil, ""
+			said = []string{strings.TrimSpace(again)}
+			continue
 		case "change":
 			change, err := o.askText("What to change?", "in a word or a sentence; the agent plans again", "", nil)
 			if err != nil {
@@ -486,14 +405,16 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			req.Before, req.Change = &before, err.Error()
 			continue
 		}
-		if plan.InPlace() {
-			return o.runHere(ctx, plan.Tasks[0])
+		if plan.Opens() {
+			if launcher == nil {
+				return o.printPlanCommands(plan)
+			}
+			for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir()}, plan) {
+				fmt.Fprintln(o.output, r)
+			}
 		}
-		if launcher == nil {
-			return o.printPlanCommands(plan)
-		}
-		for _, r := range unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir()}, plan) {
-			fmt.Fprintln(o.output, r)
+		if here := plan.InPlace(); here != nil {
+			return o.runHere(ctx, *here)
 		}
 		return nil
 	}
@@ -502,7 +423,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 // runHere starts a plan's one task in the terminal unibox do was asked
 // in, which it takes over until the task's session ends; the interrupt
 // the person presses there is the task's.
-func (o *options) runHere(ctx context.Context, t unibox.PlannedTask) error {
+func (o *options) runHere(ctx context.Context, t unibox.RunSpec) error {
 	c := exec.CommandContext(ctx, o.exe(), t.RunArgs()...)
 	c.Dir, c.Stdin, c.Stdout, c.Stderr = o.paths.PlanDir(), os.Stdin, os.Stdout, os.Stderr
 	signal.Ignore(os.Interrupt)
@@ -520,49 +441,35 @@ func (o *options) runHere(ctx context.Context, t unibox.PlannedTask) error {
 // rather than a plan's mistakes.
 var asked = map[string]bool{"arg_missing": true, "author_missing": true, "network_policy": true, "uncommitted": true, "local_commits": true}
 
-// checkPlanned checks each new task of a plan as unibox task check would, so
-// what would refuse it once started - a branch it cannot have, a checkout
-// it cannot clone - is said before the person approves it.
+// checkPlanned checks each task of a plan as unibox validate would, so
+// what would refuse it once started - a branch there is or is not, a
+// checkout it cannot mount - is said before the person approves it.
 func (o *options) checkPlanned(ctx context.Context, p unibox.Plan) error {
-	for _, t := range p.Tasks {
-		args := t.CheckArgs()
-		if args == nil {
-			continue
-		}
-		c := exec.CommandContext(ctx, o.exe(), append(args, "--json")...)
-		c.Dir = o.paths.PlanDir()
-		out, err := c.Output()
-		// Ready and needs, or what failed, as check --json writes either.
-		var said struct {
-			api.Check
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		}
-		switch {
-		case json.Unmarshal(out, &said) != nil:
-			return fmt.Errorf("task %s: unibox task check said nothing it reads: %v", t.Name, err)
-		case said.Message != "":
-			if !asked[said.Code] {
-				return fmt.Errorf("task %s: %s", t.Name, said.Message)
+	for _, s := range p.Specs() {
+		_, needs, err := o.checkSpec(ctx, s)
+		if err != nil {
+			var failed *unibox.Failure
+			if errors.As(err, &failed) && asked[failed.Code] {
+				continue
 			}
-		default:
-			for _, n := range said.Needs {
-				if !n.Warning && !asked[n.Code] {
-					return fmt.Errorf("task %s: %s: %s", t.Name, cmp.Or(n.Repository, n.Code), n.Message)
-				}
+			return fmt.Errorf("task %s: %v", s.TaskName(), err)
+		}
+		for _, n := range needs {
+			if !n.Warning && !asked[n.Code] {
+				return fmt.Errorf("task %s: %s: %s", s.TaskName(), cmp.Or(n.Repository, n.Code), n.Message)
 			}
 		}
 	}
 	return nil
 }
 
-// printPlanCommands says the commands that start a plan, where unibox
-// cannot open terminals for them.
+// printPlanCommands says the commands that start a plan's tasks, where
+// unibox cannot open terminals for them.
 func (o *options) printPlanCommands(p unibox.Plan) error {
 	fmt.Fprintln(o.output, "unibox opens tasks in Rex; elsewhere, start each in a terminal of its own:")
-	for _, t := range p.Tasks {
+	for _, s := range p.Specs() {
 		line := []string{"unibox"}
-		for _, a := range t.RunArgs() {
+		for _, a := range s.RunArgs() {
 			line = append(line, shellWord(a))
 		}
 		fmt.Fprintln(o.output, "  "+strings.Join(line, " "))

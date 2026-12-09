@@ -42,38 +42,44 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    the repositories of each env's index and those its tasks held lately,
    the tasks there are - is in what it is asked, so it looks nothing up.
    A spinner says what it does.
-2. The plan is shown: each task, where it goes, what it holds and what
-   its agent is told, the exact `unibox run` it starts it with, and how
-   they open. **Start** it, **Change
-   something** - say what in a sentence and it plans again - or leave it.
-   Before it is shown, each task is checked as `unibox task check` would
-   check it; a plan unibox refuses, or a task that would not start,
-   naming what is wrong, is asked again on its own, at most twice.
-   Each repository a task changes gets a branch of its own, shown beside
-   it - `ledger @ feat/refunds` - and those it only reads keep theirs;
-   one branch for all of them only when you ask for one. A new branch is
-   made on the forge too: a mounted checkout's from the branch it is on,
-   a cloned one's from the forge's default. Each repository is mounted or
-   cloned on its own - `notification-hub (cloned)` - so one task can
-   clone one and mount another.
-3. Started, each task opens in Rex as
-   `unibox run --task <name> -e <env> --repo ... --branch ... --prompt "..."`
-   would, where you are: a lone task runs right in the terminal you typed
-   `unibox do` in; several split beside it, or as you ask - "open them
-   side by side" - in columns or rows, at most six, sharing it alike;
-   "in a new tab" opens them in tabs of this session instead. Each
-   terminal is labelled with its task, and a window named by its task,
-   or the plan's title for columns or rows - as you name them, or by the
-   work. The terminal nearest you is focused when they open: the split
-   beside you, the first new tab, or the new session, shown.
+2. The plan is shown, under what you asked, word for word, to copy and
+   ask again: where each terminal opens, each task's repositories - each
+   cloned or mounted, on its branch, and whether that branch is made and
+   from where: `ledger @ feat/refunds · new from main · cloned` - and
+   what its agent is told. **Start** it, **Redefine what you asked** -
+   edit your words and it plans anew - **Change something** - say what
+   in a sentence - or leave it.
+   The agent checks that what you ask holds: a branch that is not there,
+   a new one that is, a checkout another task holds on another branch.
+   What does not hold it says as concerns, above the plan, which then
+   cannot be started: redefine or change what you asked.
+   Before it is shown, each task is checked as `unibox validate` checks
+   it - against the forge and your checkouts, and as `unibox task check`;
+   a plan that does not hold is asked again on its own, at most twice.
+   Each repository is cloned, unless you ask for your checkout, mounted;
+   each one a task changes gets a branch of its own, made on the forge
+   too - a mounted checkout's from the branch it is on - and those it
+   only reads stay on theirs; one branch for all only when you ask.
+3. Started, each task opens in Rex as its plan lays it out, by
+   `unibox run --spec`: a lone task runs right in the terminal you
+   typed `unibox do` in; several split it - the first there, the rest
+   beside it - or as you ask, in new tabs or a new session, in columns,
+   rows or any tree of them. Each terminal is labelled with its task, a
+   tab named by its title. Rex goes to the first terminal it opens,
+   unless one runs where you are.
 
-Ask in your words: "in a new session", "in a new tab", "side by side" or "vsplits", "one
-above another" or "hsplits", "a grid" or "2x2" - rows of equal columns,
-as square as they go, at most nine - "each in its own tab", "removed
-when done", "empty" for a
-task whose agent waits for you rather than starting on work. The plan
-says each as a field - session, layout, rm, a task with no first
-message - never in what the task's agent is told.
+The plan is a [`unibox.plan/v1` spec](/reference/specs#a-plan-unibox-plan-v1):
+a tree of blocks - your terminal (origin), panes, splits, tabs and
+sessions - each task in it a `unibox.run/v1` spec, as `unibox run --spec`
+takes it.
+
+Ask in your words: "in a new session", "in a new tab", "side by side" or
+"vsplits", "one above another" or "hsplits", "a grid" or "2x2", "two
+beside each other and two stacked next to them", "keep my terminal",
+"each in its own tab", "removed when done", "empty" for a task whose
+agent waits for you rather than starting on work. The plan says each in
+its blocks and its tasks' fields, never in what the task's agent is
+told.
 
 unibox opens tasks in [Rex](https://www.superlogical.com/rex/), the one
 terminal it supports so far. Run in another terminal with Rex installed,

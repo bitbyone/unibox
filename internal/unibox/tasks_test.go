@@ -1527,3 +1527,43 @@ func TestALockedTaskIsKeptFromEveryRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestASpecsBranchesAreCheckedAsTheForgeAndCheckoutHaveThem: a new branch
+// is one there is not; one taken is there; a mounted checkout's new
+// branch starts from the branch it is on.
+func TestASpecsBranchesAreCheckedAsTheForgeAndCheckoutHaveThem(t *testing.T) {
+	t.Parallel()
+	remote, host := remoteFixture(t)
+	url := "https://forge.invalid/team/payments.git"
+	gitTest(t, host, "remote", "set-url", "origin", url)
+	gitTest(t, host, "config", "url.file://"+remote+".insteadOf", url)
+	from := func(b string) *string { return &b }
+	repo := func(source, branch string, create bool, base *string) SpecRepo {
+		return SpecRepo{Repo: host, Source: source, Branch: SpecBranch{Name: branch, Create: create, From: base}}
+	}
+	for want, r := range map[string]SpecRepo{
+		"":                  repo(SourceMount, "feat/new", true, from("main")),
+		"branch_exists":     repo(SourceMount, "feat/refunds", true, from("main")),
+		"base_mismatch":     repo(SourceMount, "feat/new", true, from("develop")),
+		"branch_missing":    repo(SourceMount, "feat/gone", false, nil),
+		"branch_exists ":    repo(SourceClone, "feat/refunds", true, from("main")),
+		"base_missing":      repo(SourceClone, "feat/new", true, from("develop")),
+		"branch_missing ":   repo(SourceClone, "feat/gone", false, nil),
+		"  ":                repo(SourceClone, "feat/refunds", false, nil),
+		"   ":               repo(SourceClone, "feat/new", true, from("main")),
+		"mount_unavailable": {Repo: url, Source: SourceMount, Branch: SpecBranch{Name: "main"}},
+	} {
+		s := RunSpec{Kind: RunSpecKind, Env: "dev", Repos: []SpecRepo{r}}
+		needs, err := SpecNeeds(context.Background(), s.Request(), s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if len(needs) > 0 {
+			got = needs[0].Code
+		}
+		if got != strings.TrimSpace(want) {
+			t.Errorf("%+v: %+v, want %q", r, needs, want)
+		}
+	}
+}

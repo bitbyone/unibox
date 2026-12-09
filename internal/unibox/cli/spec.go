@@ -1,0 +1,346 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/charmbracelet/huh"
+	"github.com/spf13/cobra"
+	"github.com/tobola/unibox/internal/unibox"
+	"github.com/tobola/unibox/internal/unibox/api"
+)
+
+// readSpec reads a spec as --spec gives it: the JSON itself, - for the
+// standard input, or a file's path.
+func (o *options) readSpec(value string) ([]byte, error) {
+	switch v := strings.TrimSpace(value); {
+	case v == "-":
+		return io.ReadAll(o.input)
+	case strings.HasPrefix(v, "{"):
+		return []byte(v), nil
+	default:
+		return os.ReadFile(v)
+	}
+}
+
+// specRequest is the task a spec says, as unibox run's flags would ask
+// it: an env's repository by name is its index's, said as the spec says.
+func (o *options) specRequest(s unibox.RunSpec) (unibox.Request, error) {
+	req := s.Request()
+	if s.Resume {
+		return req, nil
+	}
+	if err := o.withIndexedRepos(&req, false, false); err != nil {
+		return req, err
+	}
+	s.Settle(&req)
+	if req.Bare && req.Task == "" {
+		req.Task = unibox.FreshTaskName(func(n string) bool { return o.taskNames()[n] })
+	}
+	return req, nil
+}
+
+// checkSpec says what a task's spec would be refused for once started:
+// its branches as the forge and checkouts have them, and what unibox task
+// check says; with all, everything a task's start asks of the person too.
+func (o *options) checkSpec(ctx context.Context, s unibox.RunSpec) (unibox.Request, []api.Need, error) {
+	req, err := o.specRequest(s)
+	if err != nil {
+		return req, nil, err
+	}
+	needs, err := unibox.SpecNeeds(ctx, req, s)
+	if err != nil {
+		return req, nil, err
+	}
+	check, err := o.manager.Check(ctx, req)
+	if err != nil {
+		return req, nil, err
+	}
+	return req, append(needs, check.Needs...), nil
+}
+
+// specValidation is what unibox validate says of a spec: each task's
+// needs, and whether all are ready.
+type specValidation struct {
+	APIVersion int              `json:"api_version"`
+	Kind       string           `json:"kind"`
+	Ready      bool             `json:"ready"`
+	Tasks      []taskValidation `json:"tasks"`
+}
+
+type taskValidation struct {
+	Name  string     `json:"name"`
+	Ready bool       `json:"ready"`
+	Needs []api.Need `json:"needs"`
+}
+
+func (o *options) validateCommand() *cobra.Command {
+	var spec string
+	c := &cobra.Command{Use: "validate --spec <json|file|->", Args: cobra.NoArgs, Short: "Check a task's or a plan's spec as unibox run and unibox do would, starting nothing", Long: `Checks a spec - ` + unibox.RunSpecKind + `, a task as unibox run --spec
+starts it, or ` + unibox.PlanSpecKind + `, a plan of tasks laid out in
+terminals - as unibox would before starting it: every field said, what
+it names there, each new branch absent and each branch taken present on
+the forge or in the checkout, and what unibox task check says of each
+task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE: func(cmd *cobra.Command, args []string) error {
+		if spec == "" {
+			return fmt.Errorf("--spec gives the spec: its JSON, a file, or - for the standard input")
+		}
+		data, err := o.readSpec(spec)
+		if err != nil {
+			return err
+		}
+		kind, err := unibox.SpecKind(data)
+		if err != nil {
+			return unibox.Fail(4, "spec_invalid", "%v", err)
+		}
+		result := specValidation{APIVersion: api.Version, Kind: kind, Ready: true, Tasks: []taskValidation{}}
+		specs := []unibox.RunSpec{}
+		if kind == unibox.RunSpecKind {
+			s, err := unibox.ReadRunSpec(data)
+			if err != nil {
+				return unibox.Fail(4, "spec_invalid", "%v", err)
+			}
+			c, err := o.manager.Catalog(s.Env, "", "")
+			if err != nil {
+				return err
+			}
+			if err := c.CheckSpec(s); err != nil {
+				return unibox.Fail(4, "spec_invalid", "%v", err)
+			}
+			specs = append(specs, s)
+		} else {
+			p, err := unibox.ReadPlan(data)
+			if err != nil {
+				return unibox.Fail(4, "spec_invalid", "%v", err)
+			}
+			var target unibox.Request
+			o.defaultTarget(&target)
+			c, err := o.manager.Catalog(target.Env, target.Sandbox, "")
+			if err != nil {
+				return err
+			}
+			if err := c.CheckPlan(&p); err != nil {
+				return unibox.Fail(4, "spec_invalid", "%v", err)
+			}
+			specs = p.Specs()
+		}
+		for _, s := range specs {
+			req, needs, err := o.checkSpec(cmd.Context(), s)
+			if err != nil {
+				return err
+			}
+			t := taskValidation{Name: cmpOr(req.Task, s.TaskName(), "(named by unibox)"), Ready: needsStatus(needs) == 0, Needs: needs}
+			result.Ready = result.Ready && t.Ready
+			result.Tasks = append(result.Tasks, t)
+		}
+		if o.json {
+			if err := o.write(result); err != nil {
+				return err
+			}
+		} else {
+			for _, t := range result.Tasks {
+				state := "ready"
+				if !t.Ready {
+					state = "not ready"
+				}
+				fmt.Fprintf(o.output, "%s: %s\n", t.Name, state)
+				for _, n := range t.Needs {
+					fmt.Fprintf(o.output, "  %s: %s %s\n", n.Code, n.Repository, n.Message)
+				}
+			}
+		}
+		if !result.Ready {
+			return &reportedError{4}
+		}
+		return nil
+	}}
+	c.Flags().StringVar(&spec, "spec", "", "The spec: its JSON, a file holding it, or - to read it from the standard input")
+	return c
+}
+
+func cmpOr(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// runSpec is unibox run --spec: the task the spec says, checked as
+// validate checks it, then started as unibox run starts one.
+func (o *options) runSpec(cmd *cobra.Command, value string) error {
+	data, err := o.readSpec(value)
+	if err != nil {
+		return err
+	}
+	s, err := unibox.ReadRunSpec(data)
+	if err != nil {
+		return unibox.Fail(4, "spec_invalid", "%v", err)
+	}
+	c, err := o.manager.Catalog(s.Env, "", "")
+	if err != nil {
+		return err
+	}
+	if err := c.CheckSpec(s); err != nil {
+		return unibox.Fail(4, "spec_invalid", "%v", err)
+	}
+	req, err := o.specRequest(s)
+	if err != nil {
+		return err
+	}
+	needs, err := unibox.SpecNeeds(cmd.Context(), req, s)
+	if err != nil {
+		return err
+	}
+	for _, n := range needs {
+		if !n.Warning {
+			return unibox.Fail(4, n.Code, "%s: %s", n.Repository, n.Message)
+		}
+	}
+	if err := o.preflight(cmd, &req); err != nil {
+		return err
+	}
+	return o.runTask(cmd.Context(), req, nil)
+}
+
+// askEdit has the person edit a text, which it starts as.
+func (o *options) askEdit(title, description, value string) (string, error) {
+	err := o.runField(huh.NewText().Title(title).Description(description).Value(&value))
+	return value, err
+}
+
+// planText is a plan as the person reads it before approving: its
+// concerns, then where each terminal opens and the task it runs.
+func planText(p unibox.Plan) string {
+	var b strings.Builder
+	fmt.Fprintln(&b, listTitle.Render("Plan: "+p.Summary))
+	for _, c := range p.Concerns {
+		fmt.Fprintln(&b, portErr.Render("! "+c))
+	}
+	if len(p.Concerns) > 0 {
+		fmt.Fprintln(&b, portHelp.Render("  it cannot start with concerns: redefine what you asked, or change it"))
+	}
+	for _, blk := range p.Blocks {
+		fmt.Fprintln(&b)
+		writeBlock(&b, blk, "", true)
+	}
+	fmt.Fprintln(&b)
+	return b.String()
+}
+
+func writeBlock(b *strings.Builder, blk unibox.Block, indent string, root bool) {
+	in := indent + "  "
+	switch blk.Type {
+	case unibox.BlockSession:
+		fmt.Fprintf(b, "%snew session %s\n", indent, portOn.Render(blk.Name))
+		for _, c := range blk.Children {
+			writeBlock(b, c, in, false)
+		}
+	case unibox.BlockTab:
+		what := "new tab"
+		if !root {
+			what = "tab"
+		}
+		fmt.Fprintf(b, "%s%s %s\n", indent, what, portOn.Render(blk.Title))
+		writeBlock(b, blk.Children[0], in, false)
+	case unibox.BlockSplit:
+		if root {
+			fmt.Fprintf(b, "%shere, split from this terminal:\n", indent)
+			indent, in = in, in+"  "
+		}
+		fmt.Fprintf(b, "%s%s %s\n", indent, map[string]string{"columns": "side by side", "rows": "one above another"}[blk.Direction], portHelp.Render(unibox.Percents(blk.Sizes)))
+		for _, c := range blk.Children {
+			writeBlock(b, c, in, false)
+		}
+	case unibox.BlockChoice:
+		fmt.Fprintf(b, "%sone of these, as you pick:\n", indent)
+		for i, c := range blk.Children {
+			fmt.Fprintf(b, "%s[%d]\n", in, i+1)
+			writeBlock(b, c, in+"  ", root)
+		}
+	case unibox.BlockOrigin:
+		if blk.Spec == nil {
+			fmt.Fprintf(b, "%sthis terminal, as it is\n", indent)
+			return
+		}
+		writeTask(b, *blk.Spec, indent, "here, in this terminal")
+	case unibox.BlockPane:
+		writeTask(b, *blk.Spec, indent, "")
+	}
+}
+
+func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string) {
+	head := portOn.Render(s.TaskName()) + "  env " + s.Env
+	if s.Sandbox != nil && *s.Sandbox != "" {
+		head += ", sandbox " + *s.Sandbox
+	}
+	for _, v := range []*string{s.Agent, s.Model, s.Effort} {
+		if v != nil && *v != "" {
+			head += ", " + *v
+		}
+	}
+	if s.Rm {
+		head += ", removed when it ends"
+	}
+	if where != "" {
+		head += "  " + portHelp.Render(where)
+	}
+	fmt.Fprintf(b, "%s▸ %s\n", indent, head)
+	in := indent + "    "
+	if s.Resume {
+		fmt.Fprintf(b, "%sresumed: the task there is, as it holds\n", in)
+	} else if len(s.Repos) == 0 {
+		fmt.Fprintf(b, "%sno repository\n", in)
+	}
+	for _, r := range s.Repos {
+		line := r.Repo + " @ " + r.Branch.Name
+		if r.Branch.Create {
+			from := "the branch it is on"
+			if r.Branch.From != nil {
+				from = *r.Branch.From
+			} else if r.Source == unibox.SourceClone {
+				from = "the forge's default"
+			}
+			line += " · new from " + from
+		}
+		line += " · " + map[string]string{unibox.SourceClone: "cloned", unibox.SourceMount: "mounted"}[r.Source]
+		fmt.Fprintf(b, "%s%s\n", in, line)
+	}
+	if strings.TrimSpace(s.Prompt) == "" {
+		if s.Resume {
+			fmt.Fprintln(b, portHelp.Render(in+"no first message: it goes on where it was"))
+		} else {
+			fmt.Fprintln(b, portHelp.Render(in+"no first message: the agent waits for you"))
+		}
+	}
+	for _, line := range strings.Split(strings.TrimSpace(s.Prompt), "\n") {
+		if line != "" {
+			fmt.Fprintln(b, in+"│ "+line)
+		}
+	}
+}
+
+// choiceLabel names a block of a choice by its first task.
+func choiceLabel(blk unibox.Block) string {
+	p := unibox.Plan{Blocks: []unibox.Block{blk}}
+	specs := p.Specs()
+	if len(specs) == 0 {
+		return "this terminal as it is"
+	}
+	s := specs[0]
+	label := s.TaskName()
+	if s.Resume {
+		label = "resume " + label
+	}
+	if s.Agent != nil && *s.Agent != "" {
+		label += " with " + *s.Agent
+	}
+	if len(specs) > 1 {
+		label += fmt.Sprintf(" and %d more", len(specs)-1)
+	}
+	return label
+}

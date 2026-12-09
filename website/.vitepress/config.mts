@@ -51,6 +51,7 @@ const referenceSidebar = [
     text: 'Reference',
     items: [
       { text: 'Command Line', link: '/reference/cli' },
+      { text: 'Specs: run and plan', link: '/reference/specs' },
       { text: 'Files on Disk', link: '/reference/files' },
       { text: 'Security', link: '/reference/security' },
       { text: 'What unibox Asks of sbx', link: '/reference/sbx' },

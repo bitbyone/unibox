@@ -478,8 +478,8 @@ func remoteRefs(ctx context.Context, dir, url, branch string) (string, string, e
 	return defaultBranch, tip, nil
 }
 
-// createRemoteBranch starts the chosen branch on the forge from its default
-// tip: --push with a URL repository means exactly that, since there is no
+// createRemoteBranch starts the chosen branch on the forge from its Base,
+// else its default tip: --push with a URL repository means exactly that, since there is no
 // host checkout to publish. A branch already on the forge is left alone.
 func createRemoteBranch(ctx context.Context, r api.Repository) error {
 	defaultBranch, tip, err := remoteRefs(ctx, ".", r.URL, r.Branch)
@@ -488,6 +488,10 @@ func createRemoteBranch(ctx context.Context, r api.Repository) error {
 	}
 	if tip != "" {
 		return nil
+	}
+	// A base said is where it starts, as a spec's from says.
+	if r.Base != "" && r.Base != "HEAD" {
+		defaultBranch = r.Base
 	}
 	if defaultBranch == "" {
 		return fmt.Errorf("cannot determine the default branch of %s; create branch %s on the forge yourself", r.Name, r.Branch)

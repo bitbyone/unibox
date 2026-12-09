@@ -148,11 +148,9 @@ func readPlan(answer string) (Plan, error) {
 	if start < 0 || end < start {
 		return Plan{}, fmt.Errorf("the agent answered no plan: %s", firstLine(answer))
 	}
-	var p Plan
-	d := json.NewDecoder(bytes.NewReader([]byte(answer[start : end+1])))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&p); err != nil {
-		return Plan{}, fmt.Errorf("the agent's plan is no JSON unibox reads: %w", err)
+	p, err := ReadPlan([]byte(answer[start : end+1]))
+	if err != nil {
+		return Plan{}, fmt.Errorf("the agent's plan does not hold: %w", err)
 	}
 	p.ID, p.Status, p.Results = "", "", nil
 	return p, nil
@@ -189,8 +187,10 @@ func planPrompt(c Catalog, req PlanRequest, refused error) string {
 	var b strings.Builder
 	b.WriteString(`You plan the person's work as tasks for unibox, which starts each as a
 session of its own: an agent in a sandbox with the repositories it needs,
-started on a prompt you write. Answer with the plan alone, as JSON, and
-nothing else: no question, no commentary. Choose from the catalog only.
+started on a prompt you write. You also check that what they ask holds,
+as below. Answer with the plan alone, as JSON, and nothing else: no
+question, no commentary - what you would ask goes into concerns. Choose
+from the catalog only.
 
 `)
 	b.WriteString(PlanFormat)
@@ -306,23 +306,36 @@ func nextEffort(effort string) string {
 	return Efforts[i+1]
 }
 
-// LaunchPlan opens an approved plan's tasks as it lays them out, from
-// where at says - the directory they start in, the terminal that asked -
-// and says of each whether it started.
+// LaunchPlan opens an approved plan's terminals as its blocks lay them
+// out, from where at says, and says of each task it opens whether it
+// started; origin's task is the caller's to run, in the terminal it is.
 func LaunchPlan(ctx context.Context, l Launcher, unibox string, at Opening, p Plan) []string {
-	terminals := []Terminal{}
-	for _, t := range p.Tasks {
-		terminals = append(terminals, Terminal{t.Name, append([]string{unibox}, t.Command()...)})
+	specs := []RunSpec{}
+	var node func(b Block) Node
+	node = func(b Block) Node {
+		n := Node{Type: b.Type, Name: b.Name, Title: b.Title, Direction: b.Direction, Sizes: b.Sizes}
+		if b.Type == BlockPane && b.Spec != nil {
+			specs = append(specs, *b.Spec)
+			n.Terminal = &Terminal{b.Spec.TaskName(), append([]string{unibox}, b.Spec.Command()...)}
+		}
+		for _, c := range b.Children {
+			n.Children = append(n.Children, node(c))
+		}
+		return n
 	}
-	at.Layout, at.Session, at.Window, at.Here = p.Layout, p.Session, cmpOr(p.Title, p.Tasks[0].Name), p.Here()
-	errs := l.Open(ctx, at, terminals)
+	nodes := []Node{}
+	for _, b := range p.Blocks {
+		nodes = append(nodes, node(b))
+	}
+	at.Busy = p.InPlace() != nil
+	errs := l.Open(ctx, at, nodes)
 	results := []string{}
-	for i, t := range p.Tasks {
+	for i, s := range specs {
 		if i < len(errs) && errs[i] != nil {
-			results = append(results, fmt.Sprintf("%s: not started: %v", t.Name, errs[i]))
+			results = append(results, fmt.Sprintf("%s: not started: %v", s.TaskName(), errs[i]))
 			continue
 		}
-		results = append(results, fmt.Sprintf("%s: started in %s", t.Name, l.Name()))
+		results = append(results, fmt.Sprintf("%s: started in %s", s.TaskName(), l.Name()))
 	}
 	return results
 }

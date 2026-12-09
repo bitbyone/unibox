@@ -30,111 +30,211 @@ func catalogFixture() Catalog {
 	return c
 }
 
+func ptr(s string) *string { return &s }
+
+// sp is a planned task's spec in env dev, holding repos.
+func sp(name string, repos ...SpecRepo) *RunSpec {
+	return &RunSpec{Kind: RunSpecKind, Name: ptr(name), Env: "dev", Sandbox: ptr("dev"), Agent: ptr("claude"), Prompt: "x", Repos: append([]SpecRepo{}, repos...)}
+}
+
+func taken(repo, source, branch string) SpecRepo {
+	return SpecRepo{Repo: repo, Source: source, Branch: SpecBranch{Name: branch}}
+}
+
+func made(repo, source, branch, from string) SpecRepo {
+	return SpecRepo{Repo: repo, Source: source, Branch: SpecBranch{Name: branch, Create: true, From: ptr(from)}}
+}
+
+func paneOf(s *RunSpec) Block   { return Block{Type: BlockPane, Spec: s} }
+func originOf(s *RunSpec) Block { return Block{Type: BlockOrigin, Spec: s} }
+func tabOf(title string, b Block) Block {
+	return Block{Type: BlockTab, Title: title, Children: []Block{b}}
+}
+func splitOf(direction string, sizes []int, children ...Block) Block {
+	return Block{Type: BlockSplit, Direction: direction, Sizes: sizes, Children: children}
+}
+func planOf(blocks ...Block) Plan {
+	return Plan{Kind: PlanSpecKind, Summary: "the work", Concerns: []string{}, Blocks: blocks}
+}
+
 func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 	t.Parallel()
 	c := catalogFixture()
-	good := Plan{Tasks: []PlannedTask{
-		{Name: "refunds-api", Repos: []PlannedRepo{{Repo: "payments"}, {Repo: "/home/me/tools", Branch: "main"}}, Branch: "feat/refunds", Prompt: "do it"},
-		{Name: "infra-dns", Sandbox: "ops-box", Repos: []PlannedRepo{{Repo: "infra"}}, Prompt: "do that"},
-	}}
+	ops := sp("infra-dns", taken("infra", SourceClone, "main"))
+	ops.Env, ops.Sandbox = "ops", ptr("ops-box")
+	good := planOf(originOf(sp("refunds-api", made("payments", SourceClone, "feat/refunds", "main"), taken("/home/me/tools", SourceMount, "main"))), tabOf("dns", paneOf(ops)))
 	if err := c.CheckPlan(&good); err != nil {
 		t.Fatal(err)
 	}
-	// The env is the context's, or the sandbox's.
-	if good.Tasks[0].Env != "dev" || good.Tasks[1].Env != "ops" {
-		t.Fatalf("%+v", good.Tasks)
-	}
-	for want, task := range map[string]PlannedTask{
-		"is taken":           {Name: "refunds", Prompt: "x"},
-		"lower case":         {Name: "Refunds API", Prompt: "x"},
-		"no env":             {Name: "a", Env: "prod", Prompt: "x"},
-		"no repository":      {Name: "a", Repos: []PlannedRepo{{Repo: "infra"}}, Prompt: "x"},
-		"is no branch name":  {Name: "a", Branch: "--force", Prompt: "x"},
-		"not env dev's":      {Name: "a", Env: "dev", Sandbox: "ops-box", Prompt: "x"},
-		"no agent's name":    {Name: "a", Agent: "rm -rf", Prompt: "x"},
-		"has no agent codex": {Name: "a", Agent: "codex", Prompt: "x"},
+	for want, change := range map[string]func(s *RunSpec){
+		"is taken":                 func(s *RunSpec) { s.Name = ptr("refunds") },
+		"lower case":               func(s *RunSpec) { s.Name = ptr("Refunds API") },
+		"no env":                   func(s *RunSpec) { s.Env = "prod" },
+		"no repository":            func(s *RunSpec) { s.Repos = []SpecRepo{taken("infra", SourceClone, "main")} },
+		"is no branch name":        func(s *RunSpec) { s.Repos = []SpecRepo{taken("payments", SourceClone, "--force")} },
+		"not env dev's":            func(s *RunSpec) { s.Sandbox = ptr("ops-box") },
+		"no agent's name":          func(s *RunSpec) { s.Agent = ptr("rm -rf") },
+		"has no agent codex":       func(s *RunSpec) { s.Agent = ptr("codex") },
+		"says its agent":           func(s *RunSpec) { s.Agent = nil },
+		"the branch it starts":     func(s *RunSpec) { s.Repos[0].Branch.From = nil },
+		"takes null":               func(s *RunSpec) { s.Repos[0].Branch.Create = false },
+		"only the forge's":         func(s *RunSpec) { s.Repos[0].Source = SourceMount },
+		"source is clone or mount": func(s *RunSpec) { s.Repos[0].Source = "copy" },
+		"held twice":               func(s *RunSpec) { s.Repos = append(s.Repos, s.Repos[0]) },
 	} {
-		p := Plan{Tasks: []PlannedTask{task}}
+		s := sp("a", made("payments", SourceClone, "feat/x", "main"))
+		change(s)
+		p := planOf(originOf(s))
 		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%+v: %v, want %q", task, err, want)
+			t.Errorf("%s: %v", want, err)
 		}
 	}
-	for where, want := range map[*Plan]string{
-		{Where: "there", Tasks: []PlannedTask{{Name: "a"}}}:                "where is here",
-		{Where: "here", Session: "new", Tasks: []PlannedTask{{Name: "a"}}}: "leave where out",
-		{Where: "tab", Session: "new", Tasks: []PlannedTask{{Name: "a"}}}:  "leave where out",
-	} {
-		if err := where.check(c); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%+v: %v", where, err)
-		}
-	}
-	if err := (&Plan{Layout: "spiral", Tasks: []PlannedTask{{Name: "a", Prompt: "x"}}}).check(c); err == nil || !strings.Contains(err.Error(), "layout") {
-		t.Errorf("an unknown layout: %v", err)
-	}
-	seven := Plan{Layout: "columns"}
-	for i := range 7 {
-		seven.Tasks = append(seven.Tasks, PlannedTask{Name: fmt.Sprintf("t%d", i), Prompt: "x"})
-	}
-	if err := seven.check(c); err == nil || !strings.Contains(err.Error(), "too many") {
-		t.Errorf("seven columns: %v", err)
-	}
-	// The person's checkout a task mounts stays on its branch.
+	// The person's checkout a task mounts stays on its branch; cloned, it
+	// takes any.
 	shared := catalogFixture()
 	shared.Tasks[0].Repos = []CatalogTaskRepo{{Name: "tools", Source: "/home/me/tools", Branch: "main", Mounted: true}}
-	if err := (&Plan{Tasks: []PlannedTask{{Name: "a", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/x", Prompt: "x"}}}).check(shared); err == nil || !strings.Contains(err.Error(), "clone true") {
+	switched := planOf(originOf(sp("a", made("/home/me/tools", SourceMount, "feat/x", "main"))))
+	if err := shared.CheckPlan(&switched); err == nil || !strings.Contains(err.Error(), "mounted by task refunds") {
 		t.Errorf("a shared checkout switched: %v", err)
 	}
-	for _, ok := range []PlannedTask{
-		{Name: "b", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "main", Prompt: "x"},
-		{Name: "c", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/x", Clone: true, Prompt: "x"},
-		{Name: "d", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Prompt: "x"},
+	for _, ok := range []*RunSpec{
+		sp("b", taken("/home/me/tools", SourceMount, "main")),
+		sp("c", made("/home/me/tools", SourceClone, "feat/x", "main")),
 	} {
-		if err := (&Plan{Tasks: []PlannedTask{ok}}).check(shared); err != nil {
-			t.Errorf("%s: %v", ok.Name, err)
+		p := planOf(originOf(ok))
+		if err := shared.CheckPlan(&p); err != nil {
+			t.Errorf("%s: %v", ok.TaskName(), err)
 		}
 	}
 	// Two tasks of a plan on one checkout share its branch, or clone.
-	both := Plan{Tasks: []PlannedTask{
-		{Name: "one", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/a", Prompt: "x"},
-		{Name: "two", Repos: []PlannedRepo{{Repo: "/home/me/tools"}}, Branch: "feat/b", Prompt: "x"},
-	}}
-	if err := both.check(c); err == nil || !strings.Contains(err.Error(), "mounted by task one") {
+	both := planOf(splitOf("columns", []int{50, 50}, originOf(sp("one", made("/home/me/tools", SourceMount, "feat/a", "main"))), paneOf(sp("two", made("/home/me/tools", SourceMount, "feat/b", "main")))))
+	if err := c.CheckPlan(&both); err == nil || !strings.Contains(err.Error(), "mounted by task one") {
 		t.Errorf("two branches of one checkout: %v", err)
 	}
-	both.Tasks[1].Clone = true
-	if err := both.check(c); err != nil {
+	both.Blocks[0].Children[1].Spec.Repos[0].Source = SourceClone
+	if err := c.CheckPlan(&both); err != nil {
 		t.Errorf("the second cloned: %v", err)
 	}
-	twice := Plan{Tasks: []PlannedTask{{Name: "a", Prompt: "x"}, {Name: "a", Prompt: "y"}}}
-	if err := twice.check(c); err == nil {
+	twice := planOf(splitOf("columns", []int{50, 50}, originOf(sp("a")), paneOf(sp("a"))))
+	if err := c.CheckPlan(&twice); err == nil {
 		t.Error("a name twice in a plan was taken")
 	}
 }
 
-func (p *Plan) check(c Catalog) error { return c.CheckPlan(p) }
-
-func TestAPlannedTaskStartsAsUniboxRunWould(t *testing.T) {
+// TestAPlanIsATreeOfWhereTerminalsOpen: origin, the terminal asked in, is
+// said once and never in what is new; a split splits origin or is in a
+// tab; sizes add up; a session holds tabs.
+func TestAPlanIsATreeOfWhereTerminalsOpen(t *testing.T) {
 	t.Parallel()
-	task := PlannedTask{Name: "refunds-api", Env: "dev", Repos: []PlannedRepo{{Repo: "payments"}, {Repo: "ledger", Branch: "main"}}, Branch: "feat/refunds", Agent: "codex", Prompt: "do it"}
-	// Each branch is made on the forge where the forge lacks it.
-	want := []string{"run", "--task", "refunds-api", "-e", "dev", "--branch", "feat/refunds", "--repo", "payments", "--push", "--repo", "ledger", "--branch", "main", "--push", "--agent", "codex", "--prompt", "do it"}
-	if got := task.RunArgs(); !slices.Equal(got, want) {
-		t.Fatalf("%q", got)
+	ten := []Block{}
+	for i := range 10 {
+		ten = append(ten, paneOf(sp(fmt.Sprintf("t%d", i))))
 	}
-	// Cloned and mounted in one task, each said after its repository;
-	// one only read takes no branch, so none is made.
-	clone, mount := true, false
-	mixed := PlannedTask{Name: "mixed", Env: "dev", Clone: true, Repos: []PlannedRepo{{Repo: "api", Branch: "feat/x"}, {Repo: "/home/me/web", Clone: &mount}, {Repo: "docs", Clone: &clone}}}
-	want = []string{"run", "--task", "mixed", "-e", "dev", "--mount", "--repo", "api", "--branch", "feat/x", "--clone", "--push", "--repo", "/home/me/web", "--repo", "docs", "--clone"}
-	if got := mixed.RunArgs(); !slices.Equal(got, want) {
-		t.Fatalf("%q", got)
+	sizes := []int{10, 10, 10, 10, 10, 10, 10, 10, 10, 10}
+	choice := func(children ...Block) Block { return Block{Type: BlockChoice, Children: children} }
+	for want, p := range map[string]Plan{
+		"nowhere to open":       planOf(paneOf(sp("a"))),
+		"splits origin":         planOf(splitOf("columns", []int{50, 50}, paneOf(sp("a")), paneOf(sp("b")))),
+		"never in a new tab":    planOf(tabOf("t", originOf(nil))),
+		"said once":             planOf(originOf(sp("a")), splitOf("columns", []int{50, 50}, originOf(nil), paneOf(sp("b")))),
+		"add up to 100":         planOf(splitOf("columns", []int{60, 30}, originOf(nil), paneOf(sp("a")))),
+		"columns or rows":       planOf(splitOf("diagonal", []int{50, 50}, originOf(nil), paneOf(sp("a")))),
+		"at most 9":             planOf(tabOf("t", splitOf("columns", sizes, ten...))),
+		"two blocks or more":    planOf(choice(originOf(sp("a")))),
+		"holds origin, or none": planOf(choice(originOf(sp("a")), tabOf("t", paneOf(sp("b"))))),
+		"tabs alone":            planOf(Block{Type: BlockSession, Name: "s", Children: []Block{paneOf(sp("a"))}}),
+		"concerns[0]":           {Kind: PlanSpecKind, Summary: "s", Concerns: []string{""}, Blocks: []Block{originOf(sp("a"))}},
+		"open nothing":          planOf(),
+	} {
+		if err := p.CheckTree(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
 	}
-	if got := mixed.CheckArgs(); !slices.Equal(got, append([]string{"task", "check"}, want[1:]...)) {
-		t.Fatalf("%q", got)
+	// Two beside each other here, and two stacked next to them; a tab;
+	// a session.
+	good := planOf(
+		splitOf("columns", []int{34, 33, 33}, originOf(sp("a")), paneOf(sp("b")), splitOf("rows", []int{50, 50}, paneOf(sp("c")), paneOf(sp("d")))),
+		tabOf("docs", paneOf(sp("e"))),
+		Block{Type: BlockSession, Name: "spike", Children: []Block{tabOf("spike", paneOf(sp("f")))}},
+	)
+	if err := good.CheckTree(); err != nil {
+		t.Fatal(err)
 	}
-	// An empty task: removed when it ends, its agent told nothing.
-	bare := PlannedTask{Name: "notes", Env: "dev", Sandbox: "dev", Rm: true}
-	if got := bare.RunArgs(); !slices.Equal(got, []string{"run", "--task", "notes", "-e", "dev", "-s", "dev", "--bare", "--rm"}) {
+	if len(good.Specs()) != 6 || good.InPlace().TaskName() != "a" || !good.Opens() {
+		t.Fatalf("%v", good.Specs())
+	}
+	// Picked, a choice is the block of it the person picked.
+	picked := planOf(choice(originOf(sp("a")), originOf(sp("b"))))
+	if err := picked.CheckTree(); err != nil {
+		t.Fatal(err)
+	}
+	picked.Choose(1)
+	if picked.Choice() != nil || picked.InPlace().TaskName() != "b" || picked.Opens() {
+		t.Fatalf("%+v", picked.Blocks)
+	}
+}
+
+// TestASpecSaysEveryField: a spec lacking a field, saying one there is
+// not, or null where null is no value, is refused; one unibox writes
+// reads back as it was.
+func TestASpecSaysEveryField(t *testing.T) {
+	t.Parallel()
+	s := sp("refunds", made("payments", SourceClone, "feat/refunds", "main"))
+	if got, err := ReadRunSpec([]byte(s.JSON())); err != nil || got.JSON() != s.JSON() {
+		t.Fatalf("%v %s", err, got.JSON())
+	}
+	var full map[string]any
+	_ = json.Unmarshal([]byte(s.JSON()), &full)
+	for want, change := range map[string]func(m map[string]any){
+		"model is missing": func(m map[string]any) { delete(m, "model") },
+		"env is null":      func(m map[string]any) { m["env"] = nil },
+		"run is no field":  func(m map[string]any) { m["run"] = "rm -rf /" },
+		"from is missing": func(m map[string]any) {
+			delete(m["repos"].([]any)[0].(map[string]any)["branch"].(map[string]any), "from")
+		},
+		"kind is unibox.run": func(m map[string]any) { m["kind"] = "unibox.run/v0" },
+	} {
+		var m map[string]any
+		_ = json.Unmarshal([]byte(s.JSON()), &m)
+		change(m)
+		data, _ := json.Marshal(m)
+		if _, err := ReadRunSpec(data); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	p := planOf(splitOf("columns", []int{50, 50}, originOf(nil), paneOf(s)))
+	data, _ := json.Marshal(p)
+	if got, err := ReadPlan(data); err != nil || len(got.Specs()) != 1 || got.Origin() == nil || got.InPlace() != nil {
+		t.Fatalf("%v %s", err, data)
+	}
+	if _, err := ReadPlan([]byte(strings.Replace(string(data), `"spec":{`, `"spec":null,"x":{`, 1))); err == nil {
+		t.Fatal("a pane of no task")
+	}
+	if _, err := ReadPlan([]byte(`{"kind":"unibox.plan/v1","summary":"s","concerns":[],"blocks":[{"type":"origin"}]}`)); err == nil || !strings.Contains(err.Error(), "spec is missing") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// TestASpecIsARequestAsRunsFlagsWouldSay: each repository cloned or
+// mounted, its branch its own and made on the forge from where it starts;
+// a task resumed is found by its name.
+func TestASpecIsARequestAsRunsFlagsWouldSay(t *testing.T) {
+	t.Parallel()
+	s := sp("mixed", made("api", SourceClone, "feat/x", "develop"), taken("/home/me/web", SourceMount, "main"))
+	req := s.Request()
+	want := []RepoInput{{Source: "api", Branch: "feat/x", Clone: true, Push: true, Base: "develop"}, {Source: "/home/me/web", Branch: "main"}}
+	if req.Task != "mixed" || req.Env != "dev" || req.Sandbox != "dev" || req.Agent != "claude" || !req.Mount || req.Prompt != "x" || !slices.Equal(req.Repositories, want) {
+		t.Fatalf("%+v", req)
+	}
+	if req := sp("notes").Request(); !req.Bare {
+		t.Fatalf("no repository is a bare task: %+v", req)
+	}
+	resumed := sp("refunds")
+	resumed.Resume = true
+	if req := resumed.Request(); req.Task != "refunds" || req.Env != "" || req.Agent != "claude" || len(req.Repositories) != 0 {
+		t.Fatalf("%+v", req)
+	}
+	if got := s.Command(); !slices.Equal(got, []string{"run", "--spec", s.JSON(), "--hold"}) {
 		t.Fatalf("%q", got)
 	}
 }
@@ -142,20 +242,27 @@ func TestAPlannedTaskStartsAsUniboxRunWould(t *testing.T) {
 type fakeLauncher struct {
 	mu             sync.Mutex
 	opened, beside [][]string
-	layouts        []string
 }
 
 func (f *fakeLauncher) Name() string { return "fake" }
 func (f *fakeLauncher) Here() string { return "terminal:asker" }
 
-func (f *fakeLauncher) Open(_ context.Context, o Opening, terminals []Terminal) []error {
+func (f *fakeLauncher) Open(_ context.Context, o Opening, nodes []Node) []error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.layouts = append(f.layouts, o.Layout)
-	for _, t := range terminals {
-		f.opened = append(f.opened, t.Command)
+	n := 0
+	var walk func(nodes []Node)
+	walk = func(nodes []Node) {
+		for _, node := range nodes {
+			if node.Terminal != nil {
+				f.opened = append(f.opened, node.Terminal.Command)
+				n++
+			}
+			walk(node.Children)
+		}
 	}
-	return make([]error, len(terminals))
+	walk(nodes)
+	return make([]error, n)
 }
 func (f *fakeLauncher) Dialog(_ context.Context, command []string) error {
 	f.mu.Lock()
@@ -197,13 +304,21 @@ func TestAnAgentProposesAndOnlyThePersonDecides(t *testing.T) {
 	if !strings.Contains(buf.String(), `"payments"`) {
 		t.Fatal(buf.String())
 	}
-	if status, _ := call(http.MethodPost, "/plans", `{"tasks":[{"name":"a","repos":[{"repo":"infra"}],"prompt":"x"}]}`); status != http.StatusUnprocessableEntity {
+	body := func(p Plan) string {
+		data, _ := json.Marshal(p)
+		return string(data)
+	}
+	if status, _ := call(http.MethodPost, "/plans", body(planOf(tabOf("a", paneOf(sp("a", taken("infra", SourceClone, "main"))))))); status != http.StatusUnprocessableEntity {
 		t.Fatalf("a plan of another env's repository: %d", status)
 	}
-	if status, _ := call(http.MethodPost, "/plans", `{"tasks":[{"name":"a","prompt":"x","run":"rm -rf /"}]}`); status != http.StatusBadRequest {
+	if status, _ := call(http.MethodPost, "/plans", strings.Replace(body(planOf(tabOf("a", paneOf(sp("a"))))), `"summary"`, `"run":"rm -rf /","summary"`, 1)); status != http.StatusUnprocessableEntity {
 		t.Fatalf("a field unibox does not know: %d", status)
 	}
-	status, p := call(http.MethodPost, "/plans", `{"summary":"refunds","layout":"columns","tasks":[{"name":"refunds-api","repos":[{"repo":"payments"}],"prompt":"do it"}]}`)
+	// Origin is the asking session's terminal, where its agent runs.
+	if status, _ := call(http.MethodPost, "/plans", body(planOf(originOf(sp("a"))))); status != http.StatusUnprocessableEntity {
+		t.Fatalf("a task in the agent's own terminal: %d", status)
+	}
+	status, p := call(http.MethodPost, "/plans", body(planOf(tabOf("refunds", paneOf(sp("refunds-api", taken("payments", SourceClone, "main")))))))
 	if status != http.StatusAccepted || p.Status != "pending" || p.ID == "" {
 		t.Fatalf("%d %+v", status, p)
 	}
@@ -308,7 +423,7 @@ func TestASessionIsToldMoreAndStartsOnAPrompt(t *testing.T) {
 	}
 }
 
-func TestRexSplitsAPlansTerminalsAlike(t *testing.T) {
+func TestRexOpensAPlansTree(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
 	// rex answers each block it makes by a number of its own.
@@ -320,53 +435,69 @@ run) echo "{\"window_id\":\"window:$n\",\"block_ids\":[\"block:$n\"]}" ;;
 new) echo "{\"session_id\":\"session:s\",\"initial_windows\":[{\"window_id\":\"window:$n\",\"block_ids\":[\"block:$n\"]}]}" ;;
 esac
 `))
-	r := rexLauncher{rex: filepath.Join(dir, "rex")}
-	terminals := []Terminal{{"a", []string{"u", "run", "a"}}, {"b", []string{"u", "run", "b"}}, {"c", []string{"u", "run", "c"}}}
-	open := func(layout, session string, terms []Terminal) string {
+	pane := func(name string) Node {
+		return Node{Type: BlockPane, Terminal: &Terminal{name, []string{"u", name}}}
+	}
+	split := func(direction string, sizes []int, children ...Node) Node {
+		return Node{Type: BlockSplit, Direction: direction, Sizes: sizes, Children: children}
+	}
+	origin := Node{Type: BlockOrigin}
+	r := rexLauncher{rex: filepath.Join(dir, "rex"), block: "block:me"}
+	open := func(r rexLauncher, o Opening, nodes ...Node) string {
 		t.Helper()
 		_ = os.Remove(log)
-		if errs := r.Open(context.Background(), Opening{Layout: layout, Session: session, Window: "refunds"}, terms); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
+		if errs := r.Open(context.Background(), o, nodes); slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
 			t.Fatal(errs)
 		}
 		got, _ := os.ReadFile(log)
 		return string(got)
 	}
-	// Rex goes to the first as it makes it; the others open behind it.
-	if got := open("columns", "", terminals); got != "run --shell=none --json --label a -- u run a\n"+
-		"window rename window:1 refunds\n"+
-		"run --shell=none --json --label b -b block:1 --split=right --ratio 66 --focus=false -- u run b\n"+
-		"run --shell=none --json --label c -b block:2 --split=right --ratio 50 --focus=false -- u run c\n" {
-		t.Fatalf("columns: %s", got)
+	// Beside the person's terminal, and two stacked next to it: Rex goes
+	// to the first as it makes it, the others open behind it.
+	if got := open(r, Opening{Dir: "/start"}, split("columns", []int{50, 50}, origin, split("rows", []int{50, 50}, pane("b"), pane("c")))); got != ""+
+		"run --shell=none --json --label b --cwd /start -b block:me --split=right --ratio 50 -- u b\n"+
+		"run --shell=none --json --label c --cwd /start -b block:1 --split=below --ratio 50 --focus=false -- u c\n" {
+		t.Fatalf("beside origin: %s", got)
 	}
-	// A window of its own is named by its task.
-	if got := open("", "", terminals[:2]); got != "run --shell=none --json --label a -- u run a\n"+
-		"window rename window:1 a\n"+
-		"run --shell=none --json --label b --focus=false -- u run b\n"+
-		"window rename window:2 b\n" {
-		t.Fatalf("windows: %s", got)
+	// Origin in the middle: what is after it splits right of the whole,
+	// what is before left of what remains; running a task, origin keeps
+	// the person's eyes. Asked from another terminal, origin is that one.
+	if got := open(r, Opening{Busy: true, Terminal: "block:asker"}, split("columns", []int{25, 50, 25}, pane("a"), origin, pane("c"))); got != ""+
+		"run --shell=none --json --label c -b block:asker --split=right --ratio 25 --focus=false -- u c\n"+
+		"run --shell=none --json --label a -b block:asker --split=left --ratio 33 --focus=false -- u a\n" {
+		t.Fatalf("origin in the middle: %s", got)
 	}
-	// Here, split from the person's terminal, which shares the window
-	// alike; each starts in the directory given.
-	_ = os.Remove(log)
-	mine := rexLauncher{rex: r.rex, block: "block:me"}
-	mine.Open(context.Background(), Opening{Here: true, Window: "refunds", Dir: "/start"}, terminals[:2])
-	if got, _ := os.ReadFile(log); string(got) != "run --shell=none --json --label a --cwd /start -b block:me --split=right --ratio 66 -- u run a\n"+
-		"run --shell=none --json --label b --cwd /start -b block:1 --split=right --ratio 50 --focus=false -- u run b\n" {
-		t.Fatalf("here: %s", got)
+	// A tab named by its title, its three columns alike.
+	if got := open(r, Opening{}, Node{Type: BlockTab, Title: "docs", Children: []Node{split("columns", []int{34, 33, 33}, pane("a"), pane("b"), pane("c"))}}); got != ""+
+		"run --shell=none --json --label a -- u a\n"+
+		"window rename window:1 docs\n"+
+		"run --shell=none --json --label b -b block:1 --split=right --ratio 66 --focus=false -- u b\n"+
+		"run --shell=none --json --label c -b block:2 --split=right --ratio 50 --focus=false -- u c\n" {
+		t.Fatalf("a tab: %s", got)
 	}
-	// Asked from another terminal, here is that one.
-	_ = os.Remove(log)
-	mine.Open(context.Background(), Opening{Here: true, Terminal: "block:asker"}, terminals[:1])
-	if got, _ := os.ReadFile(log); !strings.Contains(string(got), "-b block:asker --split=right --ratio 50") {
-		t.Fatalf("here of the asker: %s", got)
-	}
-	// In a new session, its first window holds the first.
-	if got := open("columns", "work", terminals[:2]); got != "new work --window refunds --json --shell=none -- u run a\n"+
+	// A new session, its first tab holding the first, shown.
+	if got := open(r, Opening{}, Node{Type: BlockSession, Name: "work", Children: []Node{
+		{Type: BlockTab, Title: "one", Children: []Node{pane("a")}},
+		{Type: BlockTab, Title: "two", Children: []Node{pane("b")}},
+	}}); got != ""+
+		"new work --window one --json --shell=none -- u a\n"+
 		"api call -s session:s session.set_block_label {\"block_id\":\"block:1\",\"label\":\"a\"}\n"+
-		"run --shell=none --json --label b -s session:s -b block:1 --split=right --ratio 50 --focus=false -- u run b\n"+
+		"run --shell=none --json --label b -s session:s --focus=false -- u b\n"+
+		"window rename window:2 two\n"+
 		"do session.select session_id=session:s\n"+
 		"focus -s session:s block:1\n" {
 		t.Fatalf("a new session: %s", got)
+	}
+	// Outside Rex there is no terminal of the person's to split, and tabs
+	// open in a session of their own.
+	outside := rexLauncher{rex: r.rex, outside: true}
+	_ = os.Remove(log)
+	errs := outside.Open(context.Background(), Opening{}, []Node{split("columns", []int{50, 50}, origin, pane("a")), {Type: BlockTab, Title: "docs", Children: []Node{pane("b")}}})
+	if errs[0] == nil || errs[1] != nil {
+		t.Fatalf("%v", errs)
+	}
+	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "new docs --window docs ") {
+		t.Fatalf("outside: %s", got)
 	}
 }
 
@@ -405,29 +536,6 @@ func TestWhatAnAgentIsToldNamesNoTerminal(t *testing.T) {
 	}
 }
 
-func TestAGridOpensRowsOfEqualColumns(t *testing.T) {
-	t.Parallel()
-	for n, want := range map[int][]Placement{
-		// 2x2: the second row below the first, then each row split right.
-		4: {{0, -1, "", 0}, {2, 0, "below", 50}, {1, 0, "right", 50}, {3, 2, "right", 50}},
-		// 3 by 2, the last row shorter.
-		5: {{0, -1, "", 0}, {3, 0, "below", 50}, {1, 0, "right", 66}, {2, 1, "right", 50}, {4, 3, "right", 50}},
-		1: {{0, -1, "", 0}},
-	} {
-		if got := Placements("grid", n); !slices.Equal(got, want) {
-			t.Errorf("%d: %v", n, got)
-		}
-	}
-	for n, want := range map[int][2]int{1: {1, 1}, 2: {2, 1}, 3: {2, 2}, 4: {2, 2}, 6: {3, 2}, 9: {3, 3}} {
-		if cols, rows := GridSize(n); cols != want[0] || rows != want[1] {
-			t.Errorf("%d: %d by %d", n, cols, rows)
-		}
-	}
-	if err := (&Plan{Layout: "grid", Tasks: []PlannedTask{{Name: "a"}, {Name: "b"}}}).check(catalogFixture()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestRexIsFoundInItOrBesideIt(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
@@ -446,7 +554,8 @@ func TestRexIsFoundInItOrBesideIt(t *testing.T) {
 	if err := l.Dialog(context.Background(), []string{"u"}); err == nil {
 		t.Fatal("a dialog outside Rex")
 	}
-	l.Open(context.Background(), Opening{Window: "refunds"}, []Terminal{{"a", []string{"u"}}})
+	tab := []Node{{Type: BlockTab, Title: "refunds", Children: []Node{{Type: BlockPane, Terminal: &Terminal{"a", []string{"u"}}}}}}
+	l.Open(context.Background(), Opening{}, tab)
 	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "new refunds ") {
 		t.Fatalf("%s", got)
 	}
@@ -454,7 +563,7 @@ func TestRexIsFoundInItOrBesideIt(t *testing.T) {
 	t.Setenv("REX_SERVER", "unix:///x")
 	t.Setenv("REX_BLOCK", "block:me")
 	_ = os.Remove(log)
-	FindLauncher().Open(context.Background(), Opening{Window: "refunds"}, []Terminal{{"a", []string{"u"}}})
+	FindLauncher().Open(context.Background(), Opening{}, tab)
 	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "run ") {
 		t.Fatalf("%s", got)
 	}
@@ -464,13 +573,15 @@ func TestACheckoutIsMountedInAnyEnvButClonedInItsOwn(t *testing.T) {
 	t.Parallel()
 	c := catalogFixture()
 	c.Checkouts = []string{"/home/me/unagit"}
-	mounted := Plan{Tasks: []PlannedTask{{Name: "tooling", Env: "ops", Repos: []PlannedRepo{{Repo: "/home/me/unagit"}, {Repo: "infra"}}}}}
+	tooling := sp("tooling", taken("/home/me/unagit", SourceMount, "main"), taken("infra", SourceClone, "main"))
+	tooling.Env, tooling.Sandbox = "ops", ptr("ops-box")
+	mounted := planOf(originOf(tooling))
 	if err := mounted.check(c); err != nil {
 		t.Fatal(err)
 	}
 	// Cloned, it is the forge's, which env ops may not reach.
-	cloned := Plan{Tasks: []PlannedTask{{Name: "tooling", Env: "ops", Clone: true, Repos: []PlannedRepo{{Repo: "/home/me/unagit"}}}}}
-	if err := cloned.check(c); err == nil || !strings.Contains(err.Error(), "no repository") {
+	tooling.Repos[0].Source = SourceClone
+	if err := mounted.check(c); err == nil || !strings.Contains(err.Error(), "no repository") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -536,25 +647,4 @@ func TestTheCatalogMarksTheTasksOfHere(t *testing.T) {
 	}
 }
 
-// TestAPlanOpensWhereThePersonIsUnlessToldOtherwise: a lone task takes
-// over the terminal it was asked in; several split beside it; a tab or a
-// session only when said.
-func TestAPlanOpensWhereThePersonIsUnlessToldOtherwise(t *testing.T) {
-	t.Parallel()
-	one, two := []PlannedTask{{Name: "a"}}, []PlannedTask{{Name: "a"}, {Name: "b"}}
-	for _, tc := range []struct {
-		plan          Plan
-		here, inPlace bool
-	}{
-		{Plan{Tasks: one}, true, true},
-		{Plan{Where: "here", Tasks: one}, true, true},
-		{Plan{Tasks: two}, true, false},
-		{Plan{Layout: "columns", Tasks: one}, true, false},
-		{Plan{Where: "tab", Tasks: one}, false, false},
-		{Plan{Session: "s", Tasks: one}, false, false},
-	} {
-		if tc.plan.Here() != tc.here || tc.plan.InPlace() != tc.inPlace {
-			t.Errorf("%+v: here %v, in place %v", tc.plan, tc.plan.Here(), tc.plan.InPlace())
-		}
-	}
-}
+func (p *Plan) check(c Catalog) error { return c.CheckPlan(p) }

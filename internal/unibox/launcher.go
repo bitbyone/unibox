@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -40,122 +41,256 @@ type rexLauncher struct {
 
 func (r rexLauncher) Name() string { return "Rex" }
 
-// Open starts the commands behind the window in use, where the person
-// goes when they are ready; split from the person's own terminal, in the
-// window they are in, when it is to open here; or in a new session. A
-// terminal is labelled with its title; a window of its own is named by it,
-// one of several by the opening's Window.
 func (r rexLauncher) Here() string { return r.block }
 
-func (r rexLauncher) Open(ctx context.Context, o Opening, terminals []Terminal) []error {
-	mine := cmpOr(o.Terminal, r.block)
-	here := o.Here && !r.outside && mine != ""
-	session := o.Session
-	if r.outside && session == "" {
-		session = cmpOr(o.Window, "unibox")
-	}
-	layout := o.Layout
-	if here && (layout == "" || layout == "windows") {
-		layout = "columns"
-	}
-	steps := Placements(layout, len(terminals))
-	if here {
-		// The person's terminal is the first of the layout, made already.
-		steps = nil
-		for _, s := range Placements(layout, len(terminals)+1) {
-			if s.Index > 0 {
-				s.Index, s.Anchor = s.Index-1, s.Anchor-1
-				steps = append(steps, s)
-			}
-		}
-	}
-	errs := make([]error, len(terminals))
-	blocks := make([]string, len(terminals))
-	start := []string{}
+// Open opens a plan's blocks: a split around the person's own terminal,
+// origin; a tab of the session in use, named by its title; a session of
+// its own, shown. Each pane's terminal is labelled with its task. Outside
+// Rex, with no session in use, the tabs open in a session of their own
+// and nothing splits origin. The first terminal opened is gone to, unless
+// origin runs a task.
+func (r rexLauncher) Open(ctx context.Context, o Opening, nodes []Node) []error {
+	op := &rexOpening{r: r, ctx: ctx, focused: o.Busy, index: map[*Terminal]int{}}
 	if o.Dir != "" {
-		start = []string{"--cwd", o.Dir}
+		op.start = []string{"--cwd", o.Dir}
 	}
-	sessionID := ""
-	for n, step := range steps {
-		t := terminals[step.Index]
-		name := t.Title
-		if layout != "" && layout != "windows" {
-			name = o.Window
+	var number func(n Node)
+	number = func(n Node) {
+		if n.Terminal != nil {
+			op.index[n.Terminal] = len(op.index)
 		}
-		if n == 0 && session != "" {
-			// A new session's first window holds the first terminal.
-			args := append(append([]string{"new", session, "--window", name, "--json", "--shell=none"}, start...), "--")
-			out, err := r.output(ctx, append(args, t.Command...))
-			var made struct {
-				Session string `json:"session_id"`
-				Windows []struct {
-					Blocks []string `json:"block_ids"`
-				} `json:"initial_windows"`
-			}
-			if errs[step.Index] = err; err != nil {
-				continue
-			}
-			if err := json.Unmarshal([]byte(out), &made); err != nil || len(made.Windows) == 0 || len(made.Windows[0].Blocks) == 0 {
-				errs[step.Index] = fmt.Errorf("rex said nothing of the session it made: %s", strings.TrimSpace(out))
-				continue
-			}
-			sessionID, blocks[step.Index] = made.Session, made.Windows[0].Blocks[0]
-			label := fmt.Sprintf(`{"block_id":%q,"label":%q}`, blocks[step.Index], t.Title)
-			_ = r.run(ctx, []string{"api", "call", "-s", sessionID, "session.set_block_label", label})
-			continue
-		}
-		args := append([]string{"run", "--shell=none", "--json", "--label", t.Title}, start...)
-		if sessionID != "" {
-			args = append(args, "-s", sessionID)
-		}
-		anchor := ""
-		switch {
-		case step.Anchor >= 0:
-			if anchor = blocks[step.Anchor]; anchor == "" {
-				errs[step.Index] = fmt.Errorf("the terminal it splits from did not start")
-				continue
-			}
-		case here:
-			anchor = mine
-		}
-		if anchor != "" {
-			args = append(args, "-b", anchor, "--split="+step.Split, "--ratio", strconv.Itoa(step.Ratio))
-		}
-		if sessionID != "" || n > 0 {
-			// Rex goes to the first terminal in the session in use as it
-			// makes it; the others open behind it.
-			args = append(args, "--focus=false")
-		}
-		out, err := r.output(ctx, append(append(args, "--"), t.Command...))
-		if errs[step.Index] = err; err != nil {
-			continue
-		}
-		var made struct {
-			Window string   `json:"window_id"`
-			Blocks []string `json:"block_ids"`
-		}
-		_ = json.Unmarshal([]byte(out), &made)
-		if anchor == "" && made.Window != "" && name != "" {
-			_ = r.run(ctx, []string{"window", "rename", made.Window, name})
-		}
-		if len(made.Blocks) > 0 {
-			blocks[step.Index] = made.Blocks[0]
+		for _, c := range n.Children {
+			number(c)
 		}
 	}
-	if sessionID != "" {
-		r.focus(ctx, sessionID, blocks, steps)
+	for _, n := range nodes {
+		number(n)
 	}
-	return errs
+	op.errs = make([]error, len(op.index))
+	mine := cmpOr(o.Terminal, r.block)
+	tabs := []Node{}
+	for _, n := range nodes {
+		switch n.Type {
+		case BlockSplit:
+			if r.outside || mine == "" {
+				op.fail(n, fmt.Errorf("unibox runs outside Rex, where it has no terminal of yours to split"))
+				continue
+			}
+			op.fill(mine, n, "")
+		case BlockTab:
+			if r.outside {
+				tabs = append(tabs, n)
+				continue
+			}
+			op.tab(n, "")
+		case BlockSession:
+			op.session(n)
+		case BlockOrigin:
+		default:
+			op.fail(n, fmt.Errorf("a %s opens nowhere at the root of a plan", n.Type))
+		}
+	}
+	if len(tabs) > 0 {
+		op.session(Node{Type: BlockSession, Name: cmpOr(tabs[0].Title, "unibox"), Children: tabs})
+	}
+	return op.errs
 }
 
-// focus shows a new session and goes to its first terminal.
-func (r rexLauncher) focus(ctx context.Context, sessionID string, blocks []string, steps []Placement) {
-	for _, step := range steps {
-		if block := blocks[step.Index]; block != "" {
-			_ = r.run(ctx, []string{"do", "session.select", "session_id=" + sessionID})
-			_ = r.run(ctx, []string{"focus", "-s", sessionID, block})
-			return
+// rexOpening is a plan being opened: each pane's error by its index, and
+// whether a terminal was gone to yet.
+type rexOpening struct {
+	r       rexLauncher
+	ctx     context.Context
+	start   []string
+	index   map[*Terminal]int
+	errs    []error
+	focused bool
+}
+
+// fail says of every pane of n that it did not start, and why.
+func (op *rexOpening) fail(n Node, err error) {
+	if n.Terminal != nil {
+		op.errs[op.index[n.Terminal]] = err
+	}
+	for _, c := range n.Children {
+		op.fail(c, err)
+	}
+}
+
+// firstPane is the pane a block's terminal runs as it opens, the first of
+// it.
+func firstPane(n Node) *Node {
+	if n.Terminal != nil {
+		return &n
+	}
+	for _, c := range n.Children {
+		if p := firstPane(c); p != nil {
+			return p
 		}
+	}
+	return nil
+}
+
+func holdsOrigin(n Node) bool {
+	if n.Type == BlockOrigin {
+		return true
+	}
+	return slices.ContainsFunc(n.Children, holdsOrigin)
+}
+
+// open starts a pane's terminal: split from anchor towards side, taking
+// ratio percent of it, or in a new window with no anchor; in session sid,
+// or the session in use. It says the terminal's block and window.
+func (op *rexOpening) open(pane *Node, anchor, side string, ratio int, sid string) (string, string, error) {
+	if pane == nil {
+		return "", "", fmt.Errorf("it holds no task")
+	}
+	t := pane.Terminal
+	args := append([]string{"run", "--shell=none", "--json", "--label", t.Title}, op.start...)
+	if sid != "" {
+		args = append(args, "-s", sid)
+	}
+	if anchor != "" {
+		args = append(args, "-b", anchor, "--split="+side, "--ratio", strconv.Itoa(clampRatio(ratio)))
+	}
+	if op.focused || sid != "" {
+		// Rex goes to the first terminal in the session in use as it
+		// makes it; the others open behind it.
+		args = append(args, "--focus=false")
+	} else {
+		op.focused = true
+	}
+	out, err := op.r.output(op.ctx, append(append(args, "--"), t.Command...))
+	if err != nil {
+		return "", "", err
+	}
+	var made struct {
+		Window string   `json:"window_id"`
+		Blocks []string `json:"block_ids"`
+	}
+	_ = json.Unmarshal([]byte(out), &made)
+	if len(made.Blocks) == 0 {
+		return "", made.Window, fmt.Errorf("rex said nothing of the terminal it made: %s", strings.TrimSpace(out))
+	}
+	return made.Blocks[0], made.Window, nil
+}
+
+// fill lays out a block in the terminal anchor, which runs its first pane
+// already - or is origin, which a split at the root holds somewhere:
+// those before it split from it left or above, those after right or
+// below, each its size of the whole.
+func (op *rexOpening) fill(anchor string, n Node, sid string) {
+	if n.Type != BlockSplit {
+		if n.Type == BlockChoice {
+			op.fail(n, fmt.Errorf("the plan's choice was not made"))
+		}
+		return
+	}
+	k := max(slices.IndexFunc(n.Children, holdsOrigin), 0)
+	after, before := "right", "left"
+	if n.Direction == "rows" {
+		after, before = "below", "above"
+	}
+	sum := func(sizes []int) int {
+		t := 0
+		for _, s := range sizes {
+			t += s
+		}
+		return t
+	}
+	blocks := make([]string, len(n.Children))
+	blocks[k] = anchor
+	cur := anchor
+	for i := k + 1; i < len(n.Children); i++ {
+		// The anchor holds the whole at first, the blocks before it too.
+		whole := sum(n.Sizes[i-1:])
+		if i == k+1 {
+			whole = sum(n.Sizes)
+		}
+		b, _, err := op.open(firstPane(n.Children[i]), cur, after, 100*sum(n.Sizes[i:])/whole, sid)
+		if err != nil {
+			for _, c := range n.Children[i:] {
+				op.fail(c, err)
+			}
+			break
+		}
+		blocks[i], cur = b, b
+	}
+	cur = anchor
+	for i := k - 1; i >= 0; i-- {
+		b, _, err := op.open(firstPane(n.Children[i]), cur, before, 100*sum(n.Sizes[:i+1])/sum(n.Sizes[:i+2]), sid)
+		if err != nil {
+			for _, c := range n.Children[:i+1] {
+				op.fail(c, err)
+			}
+			break
+		}
+		blocks[i], cur = b, b
+	}
+	for i, c := range n.Children {
+		if blocks[i] != "" {
+			op.fill(blocks[i], c, sid)
+		}
+	}
+}
+
+// tab opens a tab of its title in session sid, or the session in use.
+func (op *rexOpening) tab(n Node, sid string) {
+	if len(n.Children) != 1 {
+		op.fail(n, fmt.Errorf("a tab holds one block"))
+		return
+	}
+	block, window, err := op.open(firstPane(n.Children[0]), "", "", 0, sid)
+	if err != nil {
+		op.fail(n, err)
+		return
+	}
+	if window != "" && n.Title != "" {
+		_ = op.r.run(op.ctx, []string{"window", "rename", window, n.Title})
+	}
+	op.fill(block, n.Children[0], sid)
+}
+
+// session opens a session of its name, its tabs in it, and shows it when
+// nothing was gone to yet.
+func (op *rexOpening) session(n Node) {
+	if len(n.Children) == 0 || len(n.Children[0].Children) != 1 {
+		op.fail(n, fmt.Errorf("a session holds its tabs, each one block"))
+		return
+	}
+	first := n.Children[0]
+	pane := firstPane(first.Children[0])
+	if pane == nil {
+		op.fail(n, fmt.Errorf("it holds no task"))
+		return
+	}
+	args := append(append([]string{"new", n.Name, "--window", first.Title, "--json", "--shell=none"}, op.start...), "--")
+	out, err := op.r.output(op.ctx, append(args, pane.Terminal.Command...))
+	if err != nil {
+		op.fail(n, err)
+		return
+	}
+	var made struct {
+		Session string `json:"session_id"`
+		Windows []struct {
+			Blocks []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	if err := json.Unmarshal([]byte(out), &made); err != nil || len(made.Windows) == 0 || len(made.Windows[0].Blocks) == 0 {
+		op.fail(n, fmt.Errorf("rex said nothing of the session it made: %s", strings.TrimSpace(out)))
+		return
+	}
+	sid, block := made.Session, made.Windows[0].Blocks[0]
+	label := fmt.Sprintf(`{"block_id":%q,"label":%q}`, block, pane.Terminal.Title)
+	_ = op.r.run(op.ctx, []string{"api", "call", "-s", sid, "session.set_block_label", label})
+	op.fill(block, first.Children[0], sid)
+	for _, t := range n.Children[1:] {
+		op.tab(t, sid)
+	}
+	if !op.focused {
+		op.focused = true
+		_ = op.r.run(op.ctx, []string{"do", "session.select", "session_id=" + sid})
+		_ = op.r.run(op.ctx, []string{"focus", "-s", sid, block})
 	}
 }
 

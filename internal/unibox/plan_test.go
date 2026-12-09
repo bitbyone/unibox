@@ -2,6 +2,7 @@ package unibox
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -35,11 +36,11 @@ func TestAHeadlessAgentsAnswerIsReadFromItsEvents(t *testing.T) {
 			t.Errorf("%s: %q %v", name, answer, err)
 		}
 	}
-	p, err := readPlan("```json\n{\"title\":\"x\",\"tasks\":[{\"name\":\"a\",\"prompt\":\"p\"}]}\n```")
-	if err != nil || p.Title != "x" || len(p.Tasks) != 1 {
+	p, err := readPlan("```json\n" + planJSON(planOf(originOf(sp("a")))) + "\n```")
+	if err != nil || p.Summary != "the work" || len(p.Specs()) != 1 {
 		t.Fatalf("%+v %v", p, err)
 	}
-	if _, err := readPlan(`{"tasks":[],"run":"rm -rf /"}`); err == nil {
+	if _, err := readPlan(strings.Replace(planJSON(planOf(originOf(sp("a")))), `"summary"`, `"run":"rm -rf /","summary"`, 1)); err == nil {
 		t.Fatal("a field unibox does not know was read")
 	}
 	if _, err := readPlan("I need to know more."); err == nil || !strings.Contains(err.Error(), "no plan") {
@@ -70,8 +71,8 @@ func TestAPlanIsAskedOfTheSandboxsAgentAndAskedAgainOnceRefused(t *testing.T) {
 	mustWriteExecutable(t, filepath.Join(bin, "claude"), []byte(`#!/bin/sh
 echo x >> `+Quote(count)+`
 case "$*" in
-*"refused your last answer"*) plan='{"title":"refunds","tasks":[{"name":"refunds-api","prompt":"do it"}]}' ;;
-*) plan='{"tasks":[{"name":"refunds-api","repos":[{"repo":"nope"}],"prompt":"do it"}]}' ;;
+*"refused your last answer"*) plan='`+planJSON(planOf(originOf(sp("refunds-api"))))+`' ;;
+*) plan='`+planJSON(planOf(originOf(sp("refunds-api", taken("nope", SourceClone, "main")))))+`' ;;
 esac
 printf '{"type":"system"}\n'
 printf '%s\n' "$(printf '{"type":"result","is_error":false,"result":%s}' "$(printf '%s' "$plan" | sed 's/"/\\"/g; s/^/"/; s/$/"/')")"
@@ -90,7 +91,7 @@ printf '%s\n' "$(printf '{"type":"result","is_error":false,"result":%s}' "$(prin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Title != "refunds" || len(p.Tasks) != 1 || p.Tasks[0].Env != "dev" {
+	if len(p.Specs()) != 1 || p.Specs()[0].TaskName() != "refunds-api" {
 		t.Fatalf("%+v", p)
 	}
 	if b, _ := os.ReadFile(count); strings.Count(string(b), "x") != 2 {
@@ -229,7 +230,7 @@ case "$*" in
 *"--effort none"*|*"--effort minimal"*) echo 'Error: Reasoning effort "minimal" is not supported for model "opus".' >&2; exit 1 ;;
 esac
 cat <<'JSON'
-{"type":"result","is_error":false,"result":"{\"tasks\":[{\"name\":\"refunds-api\",\"prompt\":\"do it\"}]}"}
+{"type":"result","is_error":false,"result":`+resultOf(planOf(originOf(sp("refunds-api"))))+`}
 JSON
 `))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -255,4 +256,15 @@ JSON
 	if nextEffort("max") != "" || nextEffort("low") != "medium" {
 		t.Fatal(nextEffort("max"))
 	}
+}
+
+func planJSON(p Plan) string {
+	data, _ := json.Marshal(p)
+	return string(data)
+}
+
+// resultOf is a plan as an agent's result says it, a JSON string.
+func resultOf(p Plan) string {
+	data, _ := json.Marshal(planJSON(p))
+	return string(data)
 }

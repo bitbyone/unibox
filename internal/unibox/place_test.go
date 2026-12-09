@@ -43,34 +43,39 @@ func TestATaskThereIsIsResumedOrChosen(t *testing.T) {
 	t.Parallel()
 	c := catalogFixture()
 	c.Tasks = append(c.Tasks, CatalogTask{Name: "dns", Sandbox: "ops-box", Env: "ops"})
-	p := Plan{Where: "here", Choose: true, Tasks: []PlannedTask{{Name: "refunds", Resume: true, Agent: "copilot"}, {Name: "dns", Resume: true}}}
+	resumed := func(name, env, sandbox string) *RunSpec {
+		s := sp(name)
+		s.Env, s.Sandbox, s.Resume, s.Prompt = env, ptr(sandbox), true, ""
+		return s
+	}
+	refunds := resumed("refunds", "dev", "dev")
+	refunds.Agent = ptr("copilot")
+	p := planOf(Block{Type: BlockChoice, Children: []Block{originOf(refunds), originOf(resumed("dns", "ops", "ops-box"))}})
 	if err := c.CheckPlan(&p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Tasks[1].Env != "ops" || p.Tasks[1].Sandbox != "ops-box" {
-		t.Fatalf("a resumed task's env is its own: %+v", p.Tasks[1])
+	if req := refunds.Request(); req.Task != "refunds" || req.Agent != "copilot" || req.Env != "" {
+		t.Fatalf("%+v", req)
 	}
-	if got := p.Tasks[0].RunArgs(); !slices.Equal(got, []string{"resume", "refunds", "--agent", "copilot"}) {
-		t.Fatalf("%q", got)
-	}
-	if got := p.Tasks[0].Command(); got[len(got)-1] != "--hold" {
-		t.Fatalf("%q", got)
-	}
+	withRepos := resumed("refunds", "dev", "dev")
+	withRepos.Repos = []SpecRepo{taken("payments", SourceClone, "main")}
+	codex := resumed("refunds", "dev", "dev")
+	codex.Agent = ptr("codex")
 	for want, plan := range map[string]Plan{
-		"no such task":       {Tasks: []PlannedTask{{Name: "audit", Resume: true}}},
-		"holds what it held": {Tasks: []PlannedTask{{Name: "refunds", Resume: true, Repos: []PlannedRepo{{Repo: "payments"}}}}},
-		"resumed twice":      {Tasks: []PlannedTask{{Name: "refunds", Resume: true}, {Name: "refunds", Resume: true}}},
-		"every task of it":   {Choose: true, Tasks: []PlannedTask{{Name: "refunds", Resume: true}, {Name: "new-one", Prompt: "x"}}},
-		"has no agent codex": {Tasks: []PlannedTask{{Name: "refunds", Resume: true, Agent: "codex"}}},
-		"the name is taken":  {Tasks: []PlannedTask{{Name: "refunds", Prompt: "x"}}},
+		"no such task":       planOf(originOf(resumed("audit", "dev", "dev"))),
+		"holds what it held": planOf(originOf(withRepos)),
+		"resumed twice":      planOf(splitOf("columns", []int{50, 50}, originOf(resumed("refunds", "dev", "dev")), paneOf(resumed("refunds", "dev", "dev")))),
+		"has no agent codex": planOf(originOf(codex)),
+		"the name is taken":  planOf(originOf(sp("refunds"))),
+		"not dev's":          planOf(originOf(resumed("dns", "dev", "dev"))),
 	} {
 		if err := c.CheckPlan(&plan); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%+v: %v, want %q", plan, err, want)
+			t.Errorf("%s: %v", want, err)
 		}
 	}
 	// The agent is told how to resume, and that here marks the tasks.
 	prompt := planPrompt(c, PlanRequest{Request: "run the existing task for this project here"}, nil)
-	for _, want := range []string{"resume true", "choose true", "here true"} {
+	for _, want := range []string{"resume: true", "a choice of them", "here true"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the agent is not told %q", want)
 		}

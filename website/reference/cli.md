@@ -230,6 +230,7 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 | `--author "Name <email>"` | commit author |
 | `--push` | push the selected local branches first; create a missing one from local HEAD (or a URL's default tip); never forces; after a `--repo`, only that repository's branch, made on the forge when missing |
 | `--ignore-local` | use the forge's version despite local changes |
+| `--spec <json\|file\|->` | the task as a `unibox.run/v1` spec, which says all of it, so no other flag goes with it. [Specs](/reference/specs) |
 
 ### `unibox do`
 
@@ -239,14 +240,27 @@ unibox do ["what you need"] [--agent <name>] [--model <name>] [--effort <level>]
 
 Asks the agent of the sandbox you work in, once and headless, to plan
 what you need as tasks from what unibox has, and shows the plan: start
-it, change it in a sentence, or leave it. Started, each task opens in Rex
-as it asks, laid out and named. `--agent` is the agent that plans
+it, redefine what you asked, change it in a sentence, or leave it; a plan
+with concerns does not start. Started, each task opens in Rex as its
+`unibox.plan/v1` spec lays it out, the one in your terminal right there. `--agent` is the agent that plans
 (default: the team's `do_orchestrator.agent`, else the sandbox's), `--model` its model
 (default: your `do_model` for the env, else for every env, else the
 team's), `--effort` its reasoning effort (default: the team's);
 `--chat` plans in a conversation instead, approved in a dialog over it.
 `-y` starts the plan unasked. Alone at a terminal, it is a form of all
 these and what you need. [Planning Work: do](/guide/do#the-form)
+
+### `unibox validate`
+
+```
+unibox validate --spec <json|file|-> [--json]
+```
+
+Checks a `unibox.run/v1` or `unibox.plan/v1` spec as unibox would
+before starting it - every field said, what it names there, each branch
+against the forge and the checkouts, and what `task check` says of each
+task - and starts nothing. Exits 4 when a task is not ready.
+[Specs](/reference/specs#unibox-validate)
 
 ### `unibox plan`
 

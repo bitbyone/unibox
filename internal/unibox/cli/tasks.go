@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/tobola/unibox/internal/unibox"
 	"github.com/tobola/unibox/internal/unibox/api"
 )
@@ -223,6 +224,7 @@ func oneSource(req *unibox.Request, args []string) error {
 func (o *options) taskCommand(name string) *cobra.Command {
 	var req unibox.Request
 	var defaults, only, hold bool
+	var spec string
 	c := &cobra.Command{Use: name + " [directory|url] [-- agent-args...]", Short: map[string]string{"check": "Explain what a task needs before it can start", "prepare": "Prepare a task in a sandbox: its directories mounted, or cloned from the forge", "run": "Prepare a task and run its agent, or a shell, in this terminal (unibox resume runs it again)"}[name]}
 	taskFlags(c, &req)
 	c.Flags().BoolVar(&defaults, "defaults", false, "Take also the env's indexed repositories that say default: on, as task new picks them to begin with")
@@ -240,6 +242,7 @@ func (o *options) taskCommand(name string) *cobra.Command {
 		c.Flags().BoolVar(&hold, "hold", false, "Wait for enter before a failed start ends")
 		_ = c.Flags().MarkHidden("hold")
 		c.Flags().StringVar(&req.Effort, "effort", "", "The reasoning effort the agent runs with - low, medium, high and more, as its model takes - rather than its default")
+		c.Flags().StringVar(&spec, "spec", "", "The task as a "+unibox.RunSpecKind+" spec - its JSON, a file, or - for the standard input - which says all of it, so no other flag goes with it")
 	}
 	c.RunE = func(cmd *cobra.Command, args []string) (err error) {
 		if hold {
@@ -249,6 +252,18 @@ func (o *options) taskCommand(name string) *cobra.Command {
 					_, _ = bufio.NewReader(o.input).ReadString('\n')
 				}
 			}()
+		}
+		if spec != "" {
+			others := []string{}
+			cmd.LocalNonPersistentFlags().Visit(func(f *pflag.Flag) {
+				if f.Name != "spec" && f.Name != "hold" {
+					others = append(others, "--"+f.Name)
+				}
+			})
+			if len(others) > 0 || len(args) > 0 {
+				return fmt.Errorf("a spec says all of a task; leave out %s", strings.Join(append(others, args...), ", "))
+			}
+			return o.runSpec(cmd, spec)
 		}
 		extra := []string{}
 		if n := cmd.ArgsLenAtDash(); n >= 0 {

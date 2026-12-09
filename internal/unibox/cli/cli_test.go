@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -536,16 +535,28 @@ func TestAPathUnderAHomeBehindALinkIsUnderTilde(t *testing.T) {
 	}
 }
 
-func TestAPlanShowsTheCommandsItRuns(t *testing.T) {
+// TestAPlanShowsWhereEachTaskOpens: the person reads where each terminal
+// opens, each repository's branch and whether it is made, and the
+// concerns that keep the plan from starting.
+func TestAPlanShowsWhereEachTaskOpens(t *testing.T) {
 	t.Parallel()
-	p := unibox.Plan{Tasks: []unibox.PlannedTask{{Name: "tooling", Env: "my2n-dev", Repos: []unibox.PlannedRepo{{Repo: "/home/me/unagit"}}, Rm: true, Prompt: "Look at it's tests"}}}
-	got := planText(p, false)
-	want := "$ unibox run --task tooling -e my2n-dev --repo /home/me/unagit --rm --prompt " + unibox.Quote("Look at it's tests") + " --hold"
-	if !strings.Contains(got, want) {
-		t.Fatalf("%s\nwant %s", got, want)
+	str := func(s string) *string { return &s }
+	spec := func(name string, repos ...unibox.SpecRepo) *unibox.RunSpec {
+		return &unibox.RunSpec{Kind: unibox.RunSpecKind, Name: str(name), Env: "my2n-dev", Sandbox: str("my2n-dev"), Agent: str("claude"), Prompt: "Look at it's tests", Repos: repos}
 	}
-	if !slices.Equal(p.Tasks[0].Command(), append(p.Tasks[0].RunArgs(), "--hold")) {
-		t.Fatal("shown is not what runs")
+	p := unibox.Plan{Kind: unibox.PlanSpecKind, Summary: "refunds", Concerns: []string{"feat/old is no branch to start from"}, Blocks: []unibox.Block{
+		{Type: unibox.BlockSplit, Direction: "columns", Sizes: []int{50, 50}, Children: []unibox.Block{
+			{Type: unibox.BlockOrigin, Spec: spec("ledger", unibox.SpecRepo{Repo: "ledger", Source: unibox.SourceClone, Branch: unibox.SpecBranch{Name: "feat/refunds", Create: true, From: str("main")}})},
+			{Type: unibox.BlockPane, Spec: spec("audit", unibox.SpecRepo{Repo: "audit-log", Source: unibox.SourceMount, Branch: unibox.SpecBranch{Name: "main"}})},
+		}},
+		{Type: unibox.BlockTab, Title: "docs", Children: []unibox.Block{{Type: unibox.BlockPane, Spec: spec("docs")}}},
+	}}
+	got := planText(p)
+	for _, want := range []string{"! feat/old is no branch to start from", "cannot start with concerns", "here, split from this terminal:", "side by side 50 · 50",
+		"ledger  env my2n-dev", "here, in this terminal", "ledger @ feat/refunds · new from main · cloned", "audit-log @ main · mounted", "new tab docs", "no repository", "│ Look at it's tests"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s\nwant %q", got, want)
+		}
 	}
 }
 

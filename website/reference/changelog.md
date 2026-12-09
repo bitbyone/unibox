@@ -11,6 +11,18 @@ Ready for sbx 0.55.
 
 ### New
 
+- **Specs: a task, or a plan of tasks, as JSON.** `unibox run --spec`
+  starts a task a `unibox.run/v1` spec says - every field said, each
+  repository cloned or mounted on its own branch, made on the forge from
+  where it says - and `unibox validate --spec` checks a task's or a
+  plan's spec against the forge, your checkouts and `task check`,
+  starting nothing. [Specs](/reference/specs)
+- **unibox do plans in a `unibox.plan/v1` spec**: your terminal, panes,
+  splits of any shape, tabs and sessions, as a tree. The agent checks
+  that what you ask holds and says what does not as concerns, which keep
+  the plan from starting; **Redefine what you asked** edits your words,
+  shown word for word above the plan. [Planning Work: do](/guide/do)
+
 - **unibox do goes on with tasks there are.** Asked to resume or continue
   - "the existing task for this project and branch" - it plans the task
   there is to be resumed rather than a new one, knowing your checkout,
