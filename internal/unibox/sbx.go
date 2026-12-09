@@ -503,6 +503,11 @@ type Secret struct {
 	// sees and the placeholder in it, which the proxy replaces.
 	Env         string `json:"env,omitempty"`
 	Placeholder string `json:"placeholder,omitempty"`
+	// Targets are the hosts a custom secret is put in the requests to,
+	// Headers those it is put in, and Source the command sbx reads it with.
+	Targets []string `json:"targets,omitempty"`
+	Headers []string `json:"headers,omitempty"`
+	Source  string   `json:"source,omitempty"`
 }
 
 func (r *SBX) Secrets(ctx context.Context) ([]Secret, error) {
@@ -545,6 +550,60 @@ func (r *SBX) SecretSetSandbox(ctx context.Context, service, sandbox, command st
 
 func (r *SBX) SecretRemoveSandbox(ctx context.Context, service, sandbox string) error {
 	return keychainOwner(runQuiet(hostCommand(ctx, "sbx", "secret", "rm", service, "--sandbox", sandbox, "--force")), sandbox, service)
+}
+
+// customArgs are sbx's arguments for a custom secret the team declares.
+func customArgs(c CustomSecret) []string {
+	args := []string{"secret", "set-custom", "--placeholder", c.Placeholder}
+	for _, h := range c.Hosts {
+		args = append(args, "--host", h)
+	}
+	for _, h := range c.Headers {
+		args = append(args, "--header", h)
+	}
+	return args
+}
+
+// SecretSetCustomSandbox has sbx keep a custom secret as one sandbox's
+// own, read by a command on the host: the proxy puts the token in place of
+// the placeholder in the requests to its hosts. A sandbox made after it
+// sees no variable of it, so the team's kit names the placeholder itself.
+func (r *SBX) SecretSetCustomSandbox(ctx context.Context, service, sandbox string, c CustomSecret, command string) error {
+	// Removed first, as a service's token is, for a sandbox made again
+	// under its name.
+	if err := r.SecretRemoveCustomSandbox(ctx, sandbox, c.Placeholder); err != nil {
+		return fmt.Errorf("sbx could not replace the %s token of sandbox %s, which keeps the one it had: %w", service, sandbox, err)
+	}
+	args := append(customArgs(c), "--sandbox", sandbox, "--command", command)
+	if err := runQuiet(hostCommand(ctx, "sbx", args...)); err != nil {
+		return fmt.Errorf("sbx did not keep the %s token of sandbox %s; check the command in config.yaml prints it: %w", service, sandbox, err)
+	}
+	return nil
+}
+
+// SecretRemoveCustomSandbox has sbx forget a sandbox's custom secret by its
+// placeholder; one it has not is no failure.
+func (r *SBX) SecretRemoveCustomSandbox(ctx context.Context, sandbox, placeholder string) error {
+	return runQuiet(hostCommand(ctx, "sbx", "secret", "rm", "--placeholder", placeholder, "--sandbox", sandbox, "--force"))
+}
+
+// SecretSetCustom has sbx keep a custom secret for every sandbox, asking
+// for the token on the person's terminal as SecretSet does, or with a
+// command, running that.
+func (r *SBX) SecretSetCustom(ctx context.Context, service string, c CustomSecret, command string, in io.Reader, out, errout io.Writer) error {
+	args := customArgs(c)
+	if command != "" {
+		args = append(args, "--command", command)
+	}
+	cmd := hostCommand(ctx, "sbx", args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errout
+	if err := cmd.Run(); err != nil {
+		if _, exited := errors.AsType[*exec.ExitError](err); exited {
+			return fmt.Errorf("sbx did not store the %s token", service)
+		}
+		return fmt.Errorf("sbx did not store the %s token: %w", service, err)
+	}
+	return nil
 }
 
 // keychainOwner says what to do when macOS's keychain refuses sbx a change

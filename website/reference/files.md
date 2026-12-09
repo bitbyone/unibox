@@ -40,6 +40,10 @@ envs:
         keychain: env/dev/github
     instructions: |               # yours for this env's tasks' agents
       Use the staging database.
+secrets:                          # your global tokens, typed into the keychain by unibox secret set
+  gitlab-2n:
+    command: security find-generic-password -s 'unibox' -a 'global/gitlab-2n' -w
+    keychain: global/gitlab-2n
 ports:                            # yours, for every env
   devtools: {port: '19222:9222', default: off}
 repos:                            # yours, for every env
@@ -151,6 +155,11 @@ secrets:                        # where a service's token is made, for unibox se
   jira:
     optional: true                # bound, but the sandboxes work without it: init offers it with Skip first
     page: https://id.atlassian.com/manage-profile/security/api-tokens
+  gitlab-acme:
+    custom:                       # sbx's custom secret, not a kit's credential (see Secrets)
+      hosts: [gitlab.acme.com]
+      placeholder: unibox-gitlab-acme-token   # what the kit puts where the token goes
+      headers: [Authorization, Private-Token] # those it is replaced in (default: sbx's)
 resources:                      # what the env's sandboxes start from
   cpus: 50%
   memory: 16g

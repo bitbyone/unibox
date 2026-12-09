@@ -13,9 +13,10 @@ import (
 	"strings"
 )
 
-// The system's keychain keeps a token unibox gives one env or one sandbox,
-// as sbx keeps its own: sbx forgets a sandbox's tokens at every recreate,
-// so what it is given is a command that reads the keychain. Each system's
+// The system's keychain keeps a token unibox gives every env, one env or
+// one sandbox, as sbx keeps its own: sbx forgets a sandbox's tokens at
+// every recreate, and all of them when it is reinstalled, so what it is
+// given is a command that reads the keychain. Each system's
 // own program asks for the value on the person's terminal and stores it,
 // and another reads it for sbx: the value never passes through unibox.
 // macOS has security and its login keychain, Linux secret-tool and the
@@ -28,10 +29,13 @@ const keychainService = "unibox"
 // KeychainItem names the item a scope's token of a service is: its scope
 // and service, for a person to find it in their keychain's own tool.
 func KeychainItem(s SecretScope, service string) string {
-	if s.Sandbox != "" {
+	switch {
+	case s.Sandbox != "":
 		return "sandbox/" + s.Sandbox + "/" + service
+	case s.Env != "":
+		return "env/" + s.Env + "/" + service
 	}
-	return "env/" + s.Env + "/" + service
+	return "global/" + service
 }
 
 // KeychainName is what the person knows the system's keychain as.

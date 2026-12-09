@@ -86,9 +86,12 @@ type Sandbox struct {
 	Ports map[string]string `json:"ports,omitempty"`
 	// Secrets are the commands unibox had sbx keep as this sandbox's own
 	// tokens, by service, as its env's config.yaml said them.
-	Secrets      map[string]string `json:"secrets,omitempty"`
-	PortSwitches map[string]bool   `json:"port_switches,omitempty"`
-	PortMaps     map[string]string `json:"port_maps,omitempty"`
+	Secrets map[string]string `json:"secrets,omitempty"`
+	// CustomSecrets are the placeholders of the tokens unibox had sbx keep
+	// as this sandbox's custom secrets, by service, as its team declares.
+	CustomSecrets map[string]string `json:"custom_secrets,omitempty"`
+	PortSwitches  map[string]bool   `json:"port_switches,omitempty"`
+	PortMaps      map[string]string `json:"port_maps,omitempty"`
 }
 
 // PublishedPort is a sandbox port published on the host, as the runtime

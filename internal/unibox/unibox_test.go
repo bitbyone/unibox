@@ -462,6 +462,157 @@ func TestAnEnvsOwnTokenIsKeptForEachOfItsSandboxes(t *testing.T) {
 	}
 }
 
+func TestATokenTheTeamDeclaresCustomIsNeededWithoutAKitAndKeptByItsPlaceholder(t *testing.T) {
+	t.Parallel()
+	m, f := managerFixture(t)
+	file := m.Config.Envs["dev"].Files[0]
+	write(t, TeamFile(file), "secrets:\n  gitlab:\n    custom: {hosts: [gitlab.acme.com], placeholder: unibox-gitlab-token}\n")
+	// A service's token of the same name is not it.
+	f.secrets = []Secret{{Scope: "global", Name: "gitlab"}}
+	logins, err := m.NeededSecrets(context.Background(), mustEnv(t, m), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(logins, func(l NeededSecret) bool { return l.Service == "gitlab" })
+	if i < 0 || logins[i].Optional || logins[i].Stored || logins[i].Placeholder != "unibox-gitlab-token" || !slices.Equal(logins[i].Domains, []string{"gitlab.acme.com"}) {
+		t.Fatalf("%+v", logins)
+	}
+	f.mu.Lock()
+	f.secrets = []Secret{{Scope: "global", Type: "custom", Placeholder: "unibox-gitlab-token"}}
+	f.mu.Unlock()
+	logins, _ = m.NeededSecrets(context.Background(), mustEnv(t, m), "dev")
+	if i = slices.IndexFunc(logins, func(l NeededSecret) bool { return l.Service == "gitlab" }); !logins[i].Stored || logins[i].Scope != "global" {
+		t.Fatalf("%+v", logins[i])
+	}
+	write(t, TeamFile(file), "secrets:\n  gitlab:\n    custom: {hosts: [gitlab.acme.com], placeholder: short}\n")
+	if _, err := m.NeededSecrets(context.Background(), mustEnv(t, m), "dev"); err == nil || !strings.Contains(err.Error(), "placeholder") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestAnEnvsOwnCustomTokenIsKeptForItsSandboxesAsSBXsCustomSecret(t *testing.T) {
+	m, f := managerFixture(t)
+	called := func(want string) bool { return len(f.called(want)) > 0 }
+	ctx := context.Background()
+	file := m.Config.Envs["dev"].Files[0]
+	write(t, TeamFile(file), "secrets:\n  gitlab:\n    custom: {hosts: [gitlab.acme.com], placeholder: unibox-gitlab-token}\n")
+	ec := m.Config.Envs["dev"]
+	ec.Secrets = map[string]EnvSecret{"gitlab": {Command: "pass gitlab"}}
+	m.Config.Envs["dev"] = ec
+	// One unibox kept as a service's token before goes.
+	f.secrets = []Secret{{Scope: "dev", Type: "service", Name: "gitlab"}}
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if !called("secret set-custom unibox-gitlab-token --host gitlab.acme.com --sandbox dev --command pass gitlab") || called("secret set gitlab --sandbox dev --command pass gitlab") || !called("secret rm gitlab --sandbox dev") {
+		t.Fatalf("%v", f.calls)
+	}
+	b, _ := m.sandbox("dev")
+	if b.CustomSecrets["gitlab"] != "unibox-gitlab-token" || len(b.Secrets) != 0 {
+		t.Fatalf("%+v", b)
+	}
+	// Kept as said, it is not set again.
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+	if err := m.SyncOwnSecrets(ctx, "dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	if called("secret set-custom unibox-gitlab-token --host gitlab.acme.com --sandbox dev --command pass gitlab") {
+		t.Fatalf("%v", f.calls)
+	}
+	// Taken out of config.yaml, sbx forgets it by its placeholder.
+	ec.Secrets = nil
+	m.Config.Envs["dev"] = ec
+	if err := m.SyncOwnSecrets(ctx, "dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !called("secret rm --placeholder unibox-gitlab-token --sandbox dev") {
+		t.Fatalf("%v", f.calls)
+	}
+	if b, _ := m.sandbox("dev"); len(b.CustomSecrets) != 0 {
+		t.Fatalf("%+v", b.CustomSecrets)
+	}
+}
+
+func TestAGlobalTokenOfYourOwnIsGivenToSBXAgainWhenItLacksIt(t *testing.T) {
+	m, f := managerFixture(t)
+	called := func(want string) bool { return len(f.called(want)) > 0 }
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetOwnSecret(ctx, SecretScope{}, "dev", "copilot", EnvSecret{Command: "pass copilot"}); err != nil {
+		t.Fatal(err)
+	}
+	// sbx keeps it for every sandbox, not each its own.
+	if !called("secret set copilot --command pass copilot") || called("secret set copilot --sandbox dev --command pass copilot") {
+		t.Fatalf("%v", f.calls)
+	}
+	// Kept as given, it is not set again; forgotten, as by a reinstalled
+	// sbx, it is at the next start.
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+	if err := m.SyncOwnSecrets(ctx, "dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	if called("secret set copilot --command pass copilot") {
+		t.Fatalf("%v", f.calls)
+	}
+	f.mu.Lock()
+	f.secrets = nil
+	f.mu.Unlock()
+	if err := m.SyncOwnSecrets(ctx, "dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !called("secret set copilot --command pass copilot") {
+		t.Fatalf("%v", f.calls)
+	}
+	if err := m.RemoveOwnSecret(ctx, SecretScope{}, "", "copilot"); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := m.Paths.ReadState()
+	if !called("secret rm copilot") || len(state.GlobalSecrets) != 0 || len(m.Config.Secrets) != 0 {
+		t.Fatalf("%v %v %v", f.calls, state.GlobalSecrets, m.Config.Secrets)
+	}
+}
+
+func TestAGlobalTokenTheTeamDeclaresCustomIsEachSandboxsUnderItsEnvsOwn(t *testing.T) {
+	m, f := managerFixture(t)
+	called := func(want string) bool { return len(f.called(want)) > 0 }
+	ctx := context.Background()
+	write(t, TeamFile(m.Config.Envs["dev"].Files[0]), "secrets:\n  gitlab:\n    custom: {hosts: [gitlab.acme.com], placeholder: unibox-gitlab-token}\n")
+	// sbx's own global one, which the person's replaces.
+	f.secrets = []Secret{{Scope: "global", Type: "custom", Placeholder: "unibox-gitlab-token"}}
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetOwnSecret(ctx, SecretScope{}, "dev", "gitlab", EnvSecret{Command: "pass gitlab"}); err != nil {
+		t.Fatal(err)
+	}
+	if !called("secret rm unibox-gitlab-token") || !called("secret set-custom unibox-gitlab-token --host gitlab.acme.com --sandbox dev --command pass gitlab") || called("secret set gitlab --command pass gitlab") {
+		t.Fatalf("%v", f.calls)
+	}
+	needed, err := m.NeededSecrets(ctx, mustEnv(t, m), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(needed, func(l NeededSecret) bool { return l.Service == "gitlab" }); i < 0 || !needed[i].Stored || needed[i].Scope != "global" || needed[i].Own != "command" {
+		t.Fatalf("%+v", needed)
+	}
+	// The env's own stands before it, and is said to.
+	if err := m.SetOwnSecret(ctx, SecretScope{Env: "dev"}, "dev", "gitlab", EnvSecret{Command: "pass gitlab-dev"}); err != nil {
+		t.Fatal(err)
+	}
+	if !called("secret set-custom unibox-gitlab-token --host gitlab.acme.com --sandbox dev --command pass gitlab-dev") {
+		t.Fatalf("%v", f.calls)
+	}
+	if got := m.ShadowingSecrets(SecretScope{}, "gitlab"); !slices.Equal(got, []SecretScope{{Env: "dev"}}) {
+		t.Fatalf("%v", got)
+	}
+}
+
 func TestSBXSettingsInConfigAreSetBeforeASandboxStarts(t *testing.T) {
 	m, f := managerFixture(t)
 	on := true

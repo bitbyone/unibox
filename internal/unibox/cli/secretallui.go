@@ -201,6 +201,8 @@ func (o *options) forgetUse(cmd *cobra.Command, u unibox.SecretUse) (string, err
 	switch {
 	case u.Scope == "":
 		return u.Service + " is kept nowhere; enter stores it", nil
+	case u.Scope == "global" && (u.Kept == "keychain" || u.Kept == "command"):
+		err = o.manager.RemoveOwnSecret(ctx, unibox.SecretScope{}, "", u.Service)
 	case u.Scope == "global" && u.Kept == "variable":
 		err = o.manager.SBX.SecretRemove(ctx, "", u.Placeholder)
 	case u.Scope == "global":

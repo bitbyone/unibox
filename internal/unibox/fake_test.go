@@ -253,6 +253,39 @@ func (f *fakeRuntime) SecretRemove(_ context.Context, service, placeholder strin
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.record("secret rm " + service + placeholder)
+	if placeholder != "" {
+		f.secrets = slices.DeleteFunc(f.secrets, func(s Secret) bool { return s.Type == "custom" && s.Scope == "global" && s.Placeholder == placeholder })
+	} else {
+		f.secrets = slices.DeleteFunc(f.secrets, func(s Secret) bool { return s.Type != "custom" && s.Scope == "global" && s.Name == service })
+	}
+	return nil
+}
+
+func (f *fakeRuntime) SecretSetCustom(_ context.Context, service string, c CustomSecret, command string, _ io.Reader, _, _ io.Writer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("secret set-custom " + c.Placeholder + " --host " + strings.Join(c.Hosts, ",") + " --command " + command)
+	f.secrets = slices.DeleteFunc(f.secrets, func(s Secret) bool {
+		return s.Type == "custom" && s.Scope == "global" && s.Placeholder == c.Placeholder
+	})
+	f.secrets = append(f.secrets, Secret{Scope: "global", Type: "custom", Placeholder: c.Placeholder, Targets: c.Hosts, Headers: c.Headers, Source: command})
+	return nil
+}
+
+func (f *fakeRuntime) SecretSetCustomSandbox(_ context.Context, service, sandbox string, c CustomSecret, command string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("secret set-custom " + c.Placeholder + " --host " + strings.Join(c.Hosts, ",") + " --sandbox " + sandbox + " --command " + command)
+	f.secrets = slices.DeleteFunc(f.secrets, func(s Secret) bool { return s.Type == "custom" && s.Scope == sandbox && s.Placeholder == c.Placeholder })
+	f.secrets = append(f.secrets, Secret{Scope: sandbox, Type: "custom", Placeholder: c.Placeholder, Targets: c.Hosts, Headers: c.Headers, Source: command})
+	return nil
+}
+
+func (f *fakeRuntime) SecretRemoveCustomSandbox(_ context.Context, sandbox, placeholder string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.record("secret rm --placeholder " + placeholder + " --sandbox " + sandbox)
+	f.secrets = slices.DeleteFunc(f.secrets, func(s Secret) bool { return s.Type == "custom" && s.Scope == sandbox && s.Placeholder == placeholder })
 	return nil
 }
 
@@ -263,7 +296,12 @@ func (f *fakeRuntime) SecretSignIn(ctx context.Context, service string, in io.Re
 func (f *fakeRuntime) SecretSet(_ context.Context, service, command string, _ io.Reader, _, _ io.Writer) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.record("secret set " + service)
+	if command != "" {
+		f.record("secret set " + service + " --command " + command)
+	} else {
+		f.record("secret set " + service)
+	}
+	f.secrets = slices.DeleteFunc(f.secrets, func(s Secret) bool { return s.Type != "custom" && s.Scope == "global" && s.Name == service })
 	f.secrets = append(f.secrets, Secret{Scope: "global", Type: "service", Name: service})
 	return nil
 }

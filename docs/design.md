@@ -466,7 +466,15 @@ replaces.
   sandbox would be lost at the first recreation. A token of an env's or
   a sandbox's own is therefore a command in config.yaml, which unibox has
   sbx keep for each sandbox again at every start; the sandbox's wins over
-  the env's, the env's over the global one. A value typed for one goes to
+  the env's, the env's over the global one. A global token typed in is
+  kept the same way (`config.yaml` `secrets:`, keychain item
+  `global/<service>`): sbx's own keychain item does not survive a
+  reinstall of sbx and cannot be read to be offered for another scope.
+  sbx is given the command as its global secret, and since `sbx secret
+  ls` does not show a global secret's source, unibox records the command
+  it gave in state (`global_secrets`) and gives it again when sbx lacks
+  the secret or it changed. A service the team declares `custom` gets it
+  instead as each sandbox's own custom secret. A value typed for one goes to
   the system's keychain by its own program, asked on the terminal -
   `security add-generic-password -w` on macOS, `secret-tool store` on
   Linux, `Read-Host -AsSecureString` into a DPAPI-encrypted file on
@@ -1165,6 +1173,36 @@ to the team's kits and bindings; what sbx does stays true.
   selects an identity by the remote's URL (git 2.36 or later; checked with
   a host and a path of one forge); unibox 1 used it for clones an agent
   made itself.
+
+### One credential a host, and the team's custom secrets (sbx 0.55)
+
+Checked on throwaway sandboxes against GitLab (gitlab.2n.cz), 2026-12-09;
+sbx-releases issue 596.
+
+- **A kit's credential is one header a host.** Of a credential's
+  `inject` rules on one domain only the first is applied, and of two
+  services' credentials on one domain only one; whatever Authorization
+  the client sent is dropped either way. GitLab's git takes the token as a
+  Basic password alone, its API and npm registry as `PRIVATE-TOKEN` or a
+  Bearer token alone, so no kit credential serves both, and a project's
+  own registry token is overwritten.
+- **A custom secret serves both.** Its placeholder is replaced where the
+  client puts it, inside Basic auth as well (git with a credential helper
+  answering the placeholder as its password, and `curl -u
+  oauth2:<placeholder>`, both answered 200), and the kit injecting
+  nothing, other clients' headers pass untouched. `--header` takes local
+  secrets now; without it the `secret.custom.defaultHeaders` setting's
+  headers are used, Authorization and Private-Token among them.
+- **Set after the sandbox is made, it is replaced all the same**, running
+  and after a restart; only its variable is missing, set at create alone.
+  So unibox sets it with the sandbox's other tokens, after create, and the
+  team's kit names the fixed placeholder itself. `sbx secret ls --json`
+  lists a custom secret's `targets`, `headers` and `source`, which unibox
+  compares to set one again only when it changed; `secret rm
+  --placeholder --sandbox` exits 0 for one it has not.
+- sbx asks for a custom secret's value on the terminal, as for a
+  service's, when given no `--value` or `--command`, and refuses one
+  shorter than eight characters.
 
 ### Network rules and ports (unibox 1, sbx 0.47)
 

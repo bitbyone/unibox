@@ -1678,7 +1678,7 @@ func TestAGitHubTokenComesFromTheGhLoginWhereGhIsSignedIn(t *testing.T) {
 	}
 }
 
-func TestInitKeepsEachEnvsTokensForItAlone(t *testing.T) {
+func TestInitKeepsTheTokensForEveryEnvInTheKeychain(t *testing.T) {
 	log := fakeSBX(t)
 	t.Setenv("ACCESSIBLE", "1")
 	// The system's keychain is a stand-in that keeps what it is given to
@@ -1707,18 +1707,19 @@ func TestInitKeepsEachEnvsTokensForItAlone(t *testing.T) {
 	// SSH agent: no; editors: yes; the arg; store the secrets: Claude signs
 	// in itself, gitlab's is typed into the keychain; no sandbox yet.
 	out, said, err := runAt(t, paths, "1\n1\n1\n1\n1\nperson\ny\n1\ngitlab-token\nn\n", "init", repo)
-	if err != nil || !strings.Contains(said, "each is kept for its env alone") || !strings.Contains(out+said, "nothing is stored for anthropic") {
+	if err != nil || !strings.Contains(said, "each is kept for every env") || !strings.Contains(out+said, "nothing is stored for anthropic") {
 		t.Fatalf("%v\n%s\n%s", err, out, said)
 	}
 	cfg, _ := paths.LoadConfig()
-	if own := cfg.Envs["team"].Secrets["gitlab"]; own.Keychain != "env/team/gitlab" {
-		t.Fatalf("%+v", cfg.Envs["team"].Secrets)
+	own := cfg.Secrets["gitlab"]
+	if own.Keychain != "global/gitlab" || len(cfg.Envs["team"].Secrets) != 0 {
+		t.Fatalf("%+v %+v", cfg.Secrets, cfg.Envs["team"].Secrets)
 	}
 	if b, _ := os.ReadFile(kept); string(b) != "gitlab-token\n" {
 		t.Fatalf("%q", b)
 	}
-	// sbx was given no token for every sandbox.
-	if c := calls(t, log); strings.Contains(c, "secret set gitlab") || strings.Contains(c, "secret set anthropic") {
+	// sbx reads it from the keychain, never given the value.
+	if c := calls(t, log); !strings.Contains(c, "secret set gitlab --command "+own.Command+"\n") || strings.Contains(c, "secret set anthropic") {
 		t.Fatalf("%s", c)
 	}
 }
@@ -1871,5 +1872,69 @@ func TestRunTakesATaskOfNoRepository(t *testing.T) {
 	// Without a name it gets one made up, and goes on to the sandbox.
 	if _, _, err := run(t, paths, "", "task", "prepare", "--bare", "-e", "team"); err == nil || !strings.Contains(err.Error(), "sbx did not list the new sandbox team") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestAGlobalTokenIsKeptInTheKeychainAndOffersToDropAnEnvsOwnUnderIt(t *testing.T) {
+	log := fakeSBX(t)
+	t.Setenv("ACCESSIBLE", "1")
+	// The keychain is a stand-in that keeps what it is given and says what
+	// it was asked to delete.
+	dir := t.TempDir()
+	kept, deleted := filepath.Join(dir, "kept"), filepath.Join(dir, "deleted")
+	bin := t.TempDir()
+	for _, name := range []string{"security", "secret-tool"} {
+		if err := testenv.WriteExecutable(filepath.Join(bin, name), []byte("#!/bin/sh\ncase \"$*\" in *unibox/probe*) exit ;; esac\ncase \"$1\" in delete-generic-password|clear) echo \"$*\" >> "+unibox.Quote(deleted)+" ;; *) read -r v && echo \"$v\" >> "+unibox.Quote(kept)+" ;; esac\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	paths := unibox.Paths{Config: t.TempDir(), Cache: t.TempDir()}
+	if _, _, err := run(t, paths, "", "env", "add", "team", teamEnv(t)); err != nil {
+		t.Fatal(err)
+	}
+	// env team keeps the token init gave it before.
+	cfg, _ := paths.LoadConfig()
+	ec := cfg.Envs["team"]
+	ec.Secrets = map[string]unibox.EnvSecret{"gitlab": {Command: "read gitlab", Keychain: "env/team/gitlab"}}
+	cfg.Envs["team"] = ec
+	if err := paths.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	// I have a token; typed in; env team's own dropped.
+	out, said, err := runAt(t, paths, "1\nnew-token\ny\n", "secret", "set", "gitlab")
+	if err != nil || !strings.Contains(said, "env team has its own gitlab token, which overrides the global one you just set. Remove env team's own token, so its sandboxes use the global one?") || !strings.Contains(out, "every env's sandboxes take the gitlab token") {
+		t.Fatalf("%v\n%s\n%s", err, out, said)
+	}
+	cfg, _ = paths.LoadConfig()
+	own := cfg.Secrets["gitlab"]
+	if own.Keychain != "global/gitlab" || len(cfg.Envs["team"].Secrets) != 0 {
+		t.Fatalf("%+v %+v", cfg.Secrets, cfg.Envs["team"].Secrets)
+	}
+	if b, _ := os.ReadFile(kept); string(b) != "new-token\n" {
+		t.Fatalf("%q", b)
+	}
+	if b, _ := os.ReadFile(deleted); !strings.Contains(string(b), "env/team/gitlab") {
+		t.Fatalf("%q", b)
+	}
+	if c := calls(t, log); !strings.Contains(c, "secret set gitlab --command "+own.Command+"\n") {
+		t.Fatalf("%s", c)
+	}
+	if out, _, err := run(t, paths, "", "secret", "ls"); err != nil || !strings.Contains(out, "global, keychain") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	// Removed, it goes from the keychain and from sbx.
+	if _, _, err := run(t, paths, "", "secret", "rm", "gitlab"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ = paths.LoadConfig()
+	if len(cfg.Secrets) != 0 {
+		t.Fatalf("%+v", cfg.Secrets)
+	}
+	if b, _ := os.ReadFile(deleted); !strings.Contains(string(b), "global/gitlab") {
+		t.Fatalf("%q", b)
+	}
+	if c := calls(t, log); !strings.Contains(c, "secret rm gitlab") {
+		t.Fatalf("%s", c)
 	}
 }

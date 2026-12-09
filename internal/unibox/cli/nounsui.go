@@ -390,7 +390,7 @@ func (o *options) moveSecret(cmd *cobra.Command, env unibox.Env, sandbox, servic
 		if err != nil {
 			return "", err
 		}
-		if slices.ContainsFunc(secrets, func(s unibox.Secret) bool { return s.Scope == "global" && s.Name == service }) {
+		if _, own := cfg.OwnSecret(unibox.SecretScope{}, service); own || slices.ContainsFunc(secrets, func(s unibox.Secret) bool { return s.Scope == "global" && s.Name == service }) {
 			return "sandbox " + sandbox + " takes the global " + service + " token", nil
 		}
 		// None to fall back on: sbx asks for it now.

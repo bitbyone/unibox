@@ -89,6 +89,11 @@ type Config struct {
 	EnvRepos map[string]EnvRepoConfig `yaml:"env_repos,omitempty" json:"env_repos,omitempty"`
 	// Sandboxes are what the person keeps for one sandbox, by its name.
 	Sandboxes map[string]SandboxConfig `yaml:"sandboxes,omitempty" json:"sandboxes,omitempty"`
+	// Secrets are the person's global tokens, for every env's sandboxes
+	// under each env's and sandbox's own: kept in the keychain, or read by
+	// a command of theirs, so unibox can give them to sbx again whenever
+	// it lacks them, as a reinstalled sbx does.
+	Secrets map[string]EnvSecret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
 
 	// What unibox 1 kept here is read so an old file still loads, and
 	// dropped when the file is next written.
@@ -311,6 +316,9 @@ type State struct {
 	// Ensured is when each sandbox was last brought to its env, and to
 	// what: tasks prepared moments after need not check it again.
 	Ensured map[string]Ensured `json:"ensured,omitempty"`
+	// GlobalSecrets are the global tokens of the person's own unibox had
+	// sbx keep as its global secrets, each by the command sbx was given.
+	GlobalSecrets map[string]string `json:"global_secrets,omitempty"`
 }
 
 // Ensured is a sandbox brought to its env at At, by the env's fingerprint.

@@ -41,7 +41,10 @@ sandboxes one of their own, sandbox one sandbox (-s) its own over its
 env's. Typed in, unibox has the system's keychain ask for it and keep it -
 security on macOS, secret-tool on Linux, PowerShell on Windows - and sbx
 reads it from there at every start; --command gives a command of yours
-instead. rm --scope gives the scope the token over it again. Alone at a
+instead. A global token is kept so too, and unibox gives it to sbx again
+whenever sbx lacks it, as a reinstalled sbx does; without a keychain, or
+piped in, sbx keeps it itself. Set where an env or a sandbox keeps one of
+its own, which its sandboxes take over it, set offers to drop that one. rm --scope gives the scope the token over it again. Alone at a
 terminal, s in the list moves a token between the scopes.`, Example: `  unibox secret ls -e dev
   unibox secret set -e dev
   unibox secret set github -s personal --scope sandbox
@@ -124,17 +127,22 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 		if err != nil {
 			return err
 		}
+		// -e picks the env whose kits say what a service is, not whose the
+		// token is; said so, as it reads otherwise.
+		if scope == (unibox.SecretScope{}) && cmd.Flags().Changed("env") {
+			fmt.Fprintf(o.log, "kept globally, for every env; --scope env keeps it for env %s alone\n", env.Name)
+		}
+		if sameAs != "" {
+			if len(args) != 1 {
+				return fmt.Errorf("--same-as keeps one service's token; name the service")
+			}
+			return o.keepSameAs(cmd, env, scope, args[0], sameAs)
+		}
 		if scope != (unibox.SecretScope{}) {
 			if len(args) != 1 {
 				return fmt.Errorf("--scope %s keeps one service's token; name the service", scopeFlag)
 			}
-			if sameAs != "" {
-				return o.keepSameAs(cmd, env, scope, args[0], sameAs)
-			}
 			return o.setOwnSecret(cmd, env, scope, args[0], command, generate, typed)
-		}
-		if sameAs != "" {
-			return fmt.Errorf("--same-as keeps a token for an env or a sandbox; say which with --scope")
 		}
 		if command != "" && len(services) != 1 {
 			return fmt.Errorf("--command stores one service's token; name the service")
@@ -149,6 +157,23 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 		}
 		if generate && !o.canAsk() {
 			return fmt.Errorf("--generate opens the page where the token is made, then sbx asks for it; run this at a terminal, or pipe the token in without --generate")
+		}
+		// A global token typed in is kept in the keychain, as an env's is,
+		// and one read by a command in config.yaml: unibox gives either to
+		// sbx again whenever sbx lacks it. Without a keychain, or piped in,
+		// sbx keeps it itself.
+		if command != "" || o.canAsk() && o.paths.KeychainWorks(cmd.Context()) == nil {
+			for _, service := range services {
+				if i := slices.IndexFunc(list, func(l unibox.NeededSecret) bool { return l.Service == service }); i < 0 {
+					fmt.Fprintf(o.log, "env %s does not ask for %s; it is kept all the same\n", env.Name, service)
+				} else if command == "" {
+					fmt.Fprintf(o.log, "%s: %s\n", service, cmp.Or(list[i].Description, "the token for "+service))
+				}
+				if err := o.setOwnSecret(cmd, env, scope, service, command, generate, typed); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		guides, err := unibox.TokenGuides(env.Config.Files)
 		if err != nil {
@@ -181,6 +206,12 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 				return o.manager.SBX.SecretSet(cmd.Context(), service, run, o.input, o.output, o.log)
 			}
 			switch {
+			case guide.Custom != nil:
+				// Kept for every sandbox, a custom secret the team declares
+				// is sbx's own, which it asks for as for a service's.
+				set = func() error {
+					return o.manager.SBX.SecretSetCustom(cmd.Context(), service, *guide.Custom, run, o.input, o.output, o.log)
+				}
 			case way.SignIn:
 				set = func() error { return o.manager.SBX.SecretSignIn(cmd.Context(), service, o.input, o.output, o.log) }
 			}
@@ -232,13 +263,37 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 			}
 			return o.success(fmt.Sprintf("%s takes the %s %s token again", scope, over, strings.Join(args, ", ")))
 		}
+		// The person's own global token goes from the keychain, and from
+		// sbx and every sandbox; then whatever sbx keeps of its own.
+		removed := []string{}
+		for _, service := range args {
+			if _, ok := o.manager.Config.OwnSecret(scope, service); ok {
+				if err := o.manager.RemoveOwnSecret(cmd.Context(), scope, env.Name, service); err != nil {
+					return err
+				}
+				removed = append(removed, service)
+			}
+		}
 		secrets, err := o.manager.SBX.Secrets(cmd.Context())
 		if err != nil {
 			return err
 		}
-		removed := []string{}
+		guides, err := unibox.TokenGuides(env.Config.Files)
+		if err != nil {
+			return err
+		}
 		for _, service := range args {
 			for _, s := range secrets {
+				if c := guides[service].Custom; c != nil {
+					if s.Scope != "global" || s.Type != "custom" || s.Placeholder != c.Placeholder {
+						continue
+					}
+					if err := o.manager.SBX.SecretRemove(cmd.Context(), "", c.Placeholder); err != nil {
+						return err
+					}
+					removed = append(removed, service)
+					continue
+				}
 				if s.Scope != "global" || s.Type == "custom" || s.Name != service {
 					continue
 				}
@@ -497,9 +552,13 @@ func (o *options) setOwnSecret(cmd *cobra.Command, env unibox.Env, scope unibox.
 			return err
 		}
 		item := o.manager.Config.FreeKeychainItem(scope, service)
-		fmt.Fprintf(o.log, "%s asks for the %s token of %s; it goes there, not through unibox\n", unibox.KeychainName(), service, scope)
-		if err := o.paths.KeychainStore(ctx, item, "unibox: the "+service+" token of "+scope.String(), o.input, o.output, o.log); err != nil {
-			return err
+		whose := "the " + service + " token of " + scope.String()
+		if scope == (unibox.SecretScope{}) {
+			whose = "the global " + service + " token, for every env"
+		}
+		fmt.Fprintf(o.log, "%s asks for %s; it goes there, not through unibox\n", unibox.KeychainName(), whose)
+		if err := o.paths.KeychainStore(ctx, item, "unibox: the "+service+" token of "+ownerText(scope), o.input, o.output, o.log); err != nil {
+			return tokenNotStored{err}
 		}
 		v = unibox.EnvSecret{Command: o.paths.KeychainCommand(item), Keychain: item}
 	}
@@ -510,6 +569,13 @@ func (o *options) setOwnSecret(cmd *cobra.Command, env unibox.Env, scope unibox.
 // sandbox's, named as env:<name> or sandbox:<name>, or as another
 // service's token it keeps, named by the service.
 func (o *options) keepSameAs(cmd *cobra.Command, env unibox.Env, scope unibox.SecretScope, service, from string) error {
+	if from == "global" {
+		v, ok := o.manager.Config.OwnSecret(unibox.SecretScope{}, service)
+		if !ok || scope == (unibox.SecretScope{}) {
+			return fmt.Errorf("there is no global %s token of your own to take the same as", service)
+		}
+		return o.keepOwnSecret(cmd.Context(), env, scope, service, v)
+	}
 	kind, name, found := strings.Cut(from, ":")
 	if !found {
 		for _, w := range o.manager.Config.SameServiceWays(scope, service) {
@@ -532,10 +598,59 @@ func (o *options) keepOwnSecret(ctx context.Context, env unibox.Env, scope unibo
 	if err := o.manager.SetOwnSecret(ctx, scope, env.Name, service, v); err != nil {
 		return err
 	}
-	if v.Keychain != "" {
-		return o.success(fmt.Sprintf("%s takes its own %s token, kept in %s", scope, service, unibox.KeychainName()))
+	if err := o.dropShadows(ctx, scope, service); err != nil {
+		return err
 	}
-	return o.success(fmt.Sprintf("%s takes its own %s token, which sbx reads with %s", scope, service, v.Command))
+	who := scope.String() + " takes its own"
+	if scope == (unibox.SecretScope{}) {
+		who = "every env's sandboxes take the"
+	}
+	if v.Keychain != "" {
+		return o.success(fmt.Sprintf("%s %s token, kept in %s", who, service, unibox.KeychainName()))
+	}
+	return o.success(fmt.Sprintf("%s %s token, which sbx reads with %s", who, service, v.Command))
+}
+
+// ownerText is whose a scope's token is, as the keychain and the person
+// are told it.
+func ownerText(s unibox.SecretScope) string {
+	if s == (unibox.SecretScope{}) {
+		return "every env"
+	}
+	return s.String()
+}
+
+// dropShadows says which scopes under the one a token was just kept for
+// keep one of their own, which their sandboxes take over the new one - an
+// env init gave its token, under a global one set anew - and at a terminal
+// offers to drop each.
+func (o *options) dropShadows(ctx context.Context, scope unibox.SecretScope, service string) error {
+	for _, under := range o.manager.ShadowingSecrets(scope, service) {
+		over := map[bool]string{true: "global", false: scope.String() + "'s"}[scope == (unibox.SecretScope{})]
+		what := fmt.Sprintf("%s has its own %s token, which overrides the %s one you just set", under, service, over)
+		rm := "--scope env -e " + under.Env
+		envName := under.Env
+		if under.Sandbox != "" {
+			rm = "--scope sandbox -s " + under.Sandbox
+			envName, _ = o.secretEnv("", under.Sandbox)
+		}
+		if !o.canAsk() {
+			fmt.Fprintf(o.log, "%s; unibox secret rm %s %s removes it\n", what, service, rm)
+			continue
+		}
+		drop, err := o.askYes(fmt.Sprintf("%s. Remove %s's own token, so its sandboxes use the %s one?", what, under, over), true)
+		if err != nil {
+			return err
+		}
+		if !drop {
+			continue
+		}
+		if err := o.manager.RemoveOwnSecret(ctx, under, envName, service); err != nil {
+			return err
+		}
+		fmt.Fprintf(o.log, "%s's own %s token removed; its sandboxes use the %s one\n", under, service, over)
+	}
+	return nil
 }
 
 // secretOverview lists every token kept, and every one a sandbox needs

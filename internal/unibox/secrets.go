@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tobola/unibox/internal/unibox/api"
+	"io"
 	"io/fs"
 	"maps"
 	"net/url"
@@ -47,6 +48,9 @@ type NeededSecret struct {
 	Stored bool     `json:"stored"`
 	// Domains are the hosts the kits have the token sent to.
 	Domains []string `json:"domains,omitempty"`
+	// Placeholder is the custom secret's the team declares the token as,
+	// which sbx's proxy replaces; "" for a kit's credential.
+	Placeholder string `json:"placeholder,omitempty"`
 	// Scope is where the token is stored: global, a sandbox's name, or
 	// the env or the sandbox config.yaml keeps it for, as "env dev" or
 	// "sandbox dev"; Own says how those keep it, by a command or in the
@@ -80,7 +84,32 @@ type TokenGuide struct {
 	// (one made on the page), gh (the person's gh login) or another
 	// service's token the same, such as copilot for github.
 	Recommended string `yaml:"recommended"`
+	// Custom has the token reach the sandboxes as sbx's custom secret
+	// rather than a kit's credential.
+	Custom *CustomSecret `yaml:"custom"`
 }
+
+// CustomSecret is a token the team has sbx's proxy put in place of a
+// placeholder, in the requests to its hosts, rather than a kit inject it.
+// A kit's credential sets one header of each request to a host, whatever
+// the client sent, and sbx applies one per host alone; a placeholder lands
+// where the client puts it, as a password in git's Basic auth and as a
+// token in an API's header alike. The sandboxes need it as their kits
+// need a credential, though none declares it; it is kept for an env or a
+// sandbox, which sbx reads by a command, as sbx keeps no sandbox's custom
+// secret but one it runs a command for. A sandbox sees no variable of it
+// once made, so the team's kit names the placeholder itself.
+type CustomSecret struct {
+	Hosts       []string `yaml:"hosts" json:"hosts"`
+	Placeholder string   `yaml:"placeholder" json:"placeholder"`
+	// Headers are those the placeholder is replaced in; none, those of
+	// sbx's secret.custom.defaultHeaders setting.
+	Headers []string `yaml:"headers" json:"headers,omitempty"`
+}
+
+// placeholderPattern is a placeholder sbx takes and the proxy can tell
+// from ordinary text: eight characters or more.
+var placeholderPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{7,}$`)
 
 // TokenWay is one way a token is made: a subscription's token a command
 // prints, or an API key made on a page.
@@ -228,14 +257,22 @@ func TokenGuides(sbxenvFiles []string) (map[string]TokenGuide, error) {
 					return fmt.Errorf("%s: secret %s: each of its ways needs a name", name, service)
 				}
 			}
+			if c := g.Custom; c != nil {
+				if len(c.Hosts) == 0 || slices.Contains(c.Hosts, "") {
+					return fmt.Errorf("%s: secret %s: custom needs the hosts its token is sent to", name, service)
+				}
+				if !placeholderPattern.MatchString(c.Placeholder) {
+					return fmt.Errorf("%s: secret %s: custom placeholder %q is no placeholder sbx takes; give 8 or more letters, digits, dots, dashes or underscores", name, service, c.Placeholder)
+				}
+			}
 			was := out[service]
 			if len(g.Ways) > 0 {
 				// Ways the team names replace what was said before, and
 				// which of the old ways it recommended.
-				out[service] = TokenGuide{Hint: cmp.Or(g.Hint, was.Hint), Ways: g.Ways, Recommended: g.Recommended, Optional: g.Optional || was.Optional}
+				out[service] = TokenGuide{Hint: cmp.Or(g.Hint, was.Hint), Ways: g.Ways, Recommended: g.Recommended, Optional: g.Optional || was.Optional, Custom: cmp.Or(g.Custom, was.Custom)}
 				continue
 			}
-			out[service] = TokenGuide{Page: cmp.Or(g.Page, was.Page), Hint: cmp.Or(g.Hint, was.Hint), Command: cmp.Or(g.Command, was.Command), Recommended: cmp.Or(g.Recommended, was.Recommended), Optional: g.Optional || was.Optional}
+			out[service] = TokenGuide{Page: cmp.Or(g.Page, was.Page), Hint: cmp.Or(g.Hint, was.Hint), Command: cmp.Or(g.Command, was.Command), Recommended: cmp.Or(g.Recommended, was.Recommended), Optional: g.Optional || was.Optional, Custom: cmp.Or(g.Custom, was.Custom)}
 		}
 		for service, g := range doc.Secrets {
 			if g.Recommended == "" {
@@ -311,6 +348,24 @@ func (m *Manager) NeededSecrets(ctx context.Context, env Env, sandbox string) ([
 	if err != nil {
 		return nil, err
 	}
+	// A custom secret the team declares no kit does, and the sandboxes
+	// need it all the same.
+	for _, service := range sortedKeys(guides) {
+		c := guides[service].Custom
+		if c == nil {
+			continue
+		}
+		l := add(service)
+		l.Optional, l.Placeholder = false, c.Placeholder
+		if l.Description == "" {
+			l.Description = "the token sbx's proxy sends to " + strings.Join(c.Hosts, ", ")
+		}
+		for _, d := range c.Hosts {
+			if !slices.Contains(l.Domains, d) {
+				l.Domains = append(l.Domains, d)
+			}
+		}
+	}
 	// A token that can be kept the same as another service's is asked
 	// for after it, so that one is there to take: github after copilot.
 	for service, others := range sameTokens {
@@ -332,13 +387,23 @@ func (m *Manager) NeededSecrets(ctx context.Context, env Env, sandbox string) ([
 			if s.Scope != "global" && (sandbox == "" || s.Scope != sandbox) {
 				continue
 			}
+			// A custom secret's is sbx's of its placeholder alone.
+			if l.Placeholder != "" {
+				if s.Type == "custom" && s.Placeholder == l.Placeholder {
+					l.Stored, l.Scope = true, s.Scope
+				}
+				continue
+			}
 			if s.Type != "custom" && s.Name == service {
 				l.Stored, l.Scope = true, s.Scope
 			}
 		}
-		// The env's own, which unibox has sbx keep for each of its
-		// sandboxes, stands before a global one, and the sandbox's own
-		// before the env's.
+		// The person's global one stands before sbx's, the env's own,
+		// which unibox has sbx keep for each of its sandboxes, before a
+		// global one, and the sandbox's own before the env's.
+		if c, ok := m.Config.Secrets[service]; ok && c.Command != "" {
+			l.Stored, l.Scope, l.Own, l.Command = true, "global", ownText(c), ownCommand(c)
+		}
 		if c, ok := env.Config.Secrets[service]; ok && c.Command != "" {
 			l.Stored, l.Scope, l.Own, l.Command = true, "env "+env.Name, ownText(c), ownCommand(c)
 		}
@@ -530,9 +595,10 @@ func (c Config) ownSecrets(env Env, sandbox string) map[string]EnvSecret {
 	return out
 }
 
-// OwnSecret is the token of a service a scope keeps, if it keeps one.
+// OwnSecret is the token of a service a scope keeps, if it keeps one: the
+// global scope's is the person's own of config.yaml, not one sbx keeps.
 func (c Config) OwnSecret(s SecretScope, service string) (EnvSecret, bool) {
-	var own map[string]EnvSecret
+	own := c.Secrets
 	switch {
 	case s.Sandbox != "":
 		own = c.Sandboxes[s.Sandbox].Secrets
@@ -543,10 +609,39 @@ func (c Config) OwnSecret(s SecretScope, service string) (EnvSecret, bool) {
 	return v, ok
 }
 
+// ShadowingSecrets are the scopes under s that keep a token of a service
+// of their own, which the sandboxes they are for take over s's: every env
+// and sandbox under the global scope, an env's sandboxes under the env.
+func (m *Manager) ShadowingSecrets(s SecretScope, service string) []SecretScope {
+	out := []SecretScope{}
+	if s.Sandbox != "" {
+		return out
+	}
+	if s.Env == "" {
+		for _, name := range sortedKeys(m.Config.Envs) {
+			if _, ok := m.Config.Envs[name].Secrets[service]; ok {
+				out = append(out, SecretScope{Env: name})
+			}
+		}
+	}
+	state, _ := m.Paths.ReadState()
+	for _, name := range sortedKeys(m.Config.Sandboxes) {
+		if _, ok := m.Config.Sandboxes[name].Secrets[service]; !ok {
+			continue
+		}
+		if s.Env == "" || state.Sandboxes[name].Env == s.Env {
+			out = append(out, SecretScope{Sandbox: name})
+		}
+	}
+	return out
+}
+
 // SetOwnSecret keeps in config.yaml the command a scope's token is read
 // by, over one it had - taking out of the keychain an item unibox stored
 // for it that the new one does not read - and has sbx keep it for the
-// sandboxes it is for. env is the env whose sandboxes those are.
+// sandboxes it is for. env is the env whose sandboxes those are; for the
+// global scope, the env whose team says whether the token is a custom
+// secret, and every env's sandboxes take it.
 func (m *Manager) SetOwnSecret(ctx context.Context, s SecretScope, env, service string, v EnvSecret) error {
 	if !ValidSecretName(service) {
 		return fmt.Errorf("%q is no service name sbx takes; use letters, digits and dashes", service)
@@ -563,7 +658,113 @@ func (m *Manager) SetOwnSecret(ctx context.Context, s SecretScope, env, service 
 			return err
 		}
 	}
+	if s == (SecretScope{}) {
+		return m.syncGlobalSecret(ctx, env, service)
+	}
 	return m.SyncOwnSecrets(ctx, env, s.Sandbox)
+}
+
+// syncGlobalSecret has sbx keep a global token of the person's own, or
+// forget it once it is gone: one the team of env declares custom each
+// sandbox of every env gets as its own custom secret, and sbx's global one
+// of its placeholder goes, as the token replaces it; any other sbx keeps
+// as its global secret, read by the command.
+func (m *Manager) syncGlobalSecret(ctx context.Context, envName, service string) error {
+	v, ok := m.Config.Secrets[service]
+	var custom *CustomSecret
+	if envName != "" {
+		e, err := m.Config.LoadEnv(envName)
+		if err != nil {
+			return err
+		}
+		guides, err := TokenGuides(e.Config.Files)
+		if err != nil {
+			return err
+		}
+		custom = guides[service].Custom
+	}
+	have, err := m.SBX.Secrets(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !ok:
+		if err := m.forgetGlobalSecret(ctx, service, have); err != nil {
+			return err
+		}
+	case custom != nil:
+		if slices.ContainsFunc(have, func(s Secret) bool {
+			return s.Type == "custom" && s.Scope == "global" && s.Placeholder == custom.Placeholder
+		}) {
+			if err := m.SBX.SecretRemove(ctx, "", custom.Placeholder); err != nil {
+				return err
+			}
+		}
+	default:
+		if err := m.keepGlobalSecret(ctx, service, v, have); err != nil {
+			return err
+		}
+	}
+	for _, name := range sortedKeys(m.Config.Envs) {
+		if _, err := m.Config.LoadEnv(name); err != nil {
+			fmt.Fprintf(m.Log, "env %s is left out: %v\n", name, err)
+			continue
+		}
+		if err := m.SyncOwnSecrets(ctx, name, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keepGlobalSecret has sbx keep a global token of the person's own as its
+// global secret, read by the command, where sbx lacks it or was given it
+// otherwise: a reinstalled sbx has forgotten it, while the keychain keeps
+// it still. What unibox gave sbx is in its state, as sbx lists no command.
+func (m *Manager) keepGlobalSecret(ctx context.Context, service string, v EnvSecret, have []Secret) error {
+	state, err := m.Paths.ReadState()
+	if err != nil {
+		return err
+	}
+	if state.GlobalSecrets[service] == v.Command && slices.ContainsFunc(have, func(s Secret) bool {
+		return s.Type != "custom" && s.Scope == "global" && s.Name == service
+	}) {
+		return nil
+	}
+	if err := m.SBX.SecretSet(ctx, service, v.Command, nil, io.Discard, io.Discard); err != nil {
+		return err
+	}
+	return m.Paths.State(func(s *State) error {
+		if s.GlobalSecrets == nil {
+			s.GlobalSecrets = map[string]string{}
+		}
+		s.GlobalSecrets[service] = v.Command
+		return nil
+	})
+}
+
+// forgetGlobalSecret has sbx forget the global secret unibox gave it for
+// a token of the person's own that is gone.
+func (m *Manager) forgetGlobalSecret(ctx context.Context, service string, have []Secret) error {
+	state, err := m.Paths.ReadState()
+	if err != nil {
+		return err
+	}
+	if _, ok := state.GlobalSecrets[service]; !ok {
+		return nil
+	}
+	if slices.ContainsFunc(have, func(s Secret) bool { return s.Type != "custom" && s.Scope == "global" && s.Name == service }) {
+		if err := m.SBX.SecretRemove(ctx, service, ""); err != nil {
+			return err
+		}
+	}
+	return m.Paths.State(func(s *State) error {
+		delete(s.GlobalSecrets, service)
+		if len(s.GlobalSecrets) == 0 {
+			s.GlobalSecrets = nil
+		}
+		return nil
+	})
 }
 
 // SharableSecrets are the scopes other than s that keep a token of a
@@ -571,6 +772,9 @@ func (m *Manager) SetOwnSecret(ctx context.Context, s SecretScope, env, service 
 // the same keychain item, kept for s apart.
 func (c Config) SharableSecrets(s SecretScope, service string) []SecretScope {
 	out := []SecretScope{}
+	if _, ok := c.Secrets[service]; ok && s != (SecretScope{}) {
+		out = append(out, SecretScope{})
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Envs)) {
 		if _, ok := c.Envs[name].Secrets[service]; ok && (SecretScope{Env: name}) != s {
 			out = append(out, SecretScope{Env: name})
@@ -591,6 +795,11 @@ func (c Config) SharableSecrets(s SecretScope, service string) []SecretScope {
 func (c Config) FreeKeychainItem(s SecretScope, service string) string {
 	// Another service's token may read it too, kept the same as this one.
 	used := map[string]bool{}
+	for other, v := range c.Secrets {
+		if s != (SecretScope{}) || other != service {
+			used[v.Keychain] = true
+		}
+	}
 	for name, e := range c.Envs {
 		for other, v := range e.Secrets {
 			if (SecretScope{Env: name}) != s || other != service {
@@ -618,6 +827,11 @@ func (m *Manager) dropKeychainItem(ctx context.Context, item string) error {
 	if item == "" {
 		return nil
 	}
+	for _, v := range m.Config.Secrets {
+		if v.Keychain == item {
+			return nil
+		}
+	}
 	for _, e := range m.Config.Envs {
 		for _, v := range e.Secrets {
 			if v.Keychain == item {
@@ -637,7 +851,8 @@ func (m *Manager) dropKeychainItem(ctx context.Context, item string) error {
 
 // RemoveOwnSecret has a scope take its token of a service from the scope
 // over it again: a sandbox its env's or the global one, an env the global
-// one. What unibox stored in the keychain for it goes too.
+// one; the global scope's goes from sbx and every sandbox. What unibox
+// stored in the keychain for it goes too.
 func (m *Manager) RemoveOwnSecret(ctx context.Context, s SecretScope, env, service string) error {
 	was, ok := m.Config.OwnSecret(s, service)
 	if !ok {
@@ -648,6 +863,9 @@ func (m *Manager) RemoveOwnSecret(ctx context.Context, s SecretScope, env, servi
 	}
 	if err := m.dropKeychainItem(ctx, was.Keychain); err != nil {
 		return err
+	}
+	if s == (SecretScope{}) {
+		return m.syncGlobalSecret(ctx, "", service)
 	}
 	return m.SyncOwnSecrets(ctx, env, s.Sandbox)
 }
@@ -678,7 +896,7 @@ func (m *Manager) updateOwnSecrets(s SecretScope, change func(map[string]EnvSecr
 	if err != nil {
 		return err
 	}
-	var own map[string]EnvSecret
+	own := c.Secrets
 	switch {
 	case s.Sandbox != "":
 		own = c.Sandboxes[s.Sandbox].Secrets
@@ -688,8 +906,6 @@ func (m *Manager) updateOwnSecrets(s SecretScope, change func(map[string]EnvSecr
 			return Fail(4, "env_not_found", "there is no env %s; unibox env ls lists them", s.Env)
 		}
 		own = ec.Secrets
-	default:
-		return fmt.Errorf("a global token is sbx's; unibox secret set stores it")
 	}
 	own = maps.Clone(own)
 	if own == nil {
@@ -701,7 +917,10 @@ func (m *Manager) updateOwnSecrets(s SecretScope, change func(map[string]EnvSecr
 	if len(own) == 0 {
 		own = nil
 	}
-	if s.Sandbox != "" {
+	switch {
+	case s == (SecretScope{}):
+		c.Secrets = own
+	case s.Sandbox != "":
 		c.Sandboxes = maps.Clone(c.Sandboxes)
 		if c.Sandboxes == nil {
 			c.Sandboxes = map[string]SandboxConfig{}
@@ -713,7 +932,7 @@ func (m *Manager) updateOwnSecrets(s SecretScope, change func(map[string]EnvSecr
 		} else {
 			c.Sandboxes[s.Sandbox] = box
 		}
-	} else {
+	default:
 		c.Envs = maps.Clone(c.Envs)
 		ec := c.Envs[s.Env]
 		ec.Secrets = own
@@ -733,20 +952,73 @@ func (m *Manager) updateOwnSecrets(s SecretScope, change func(map[string]EnvSecr
 // command by hand, so each is set again when sbx lacks it for the sandbox,
 // the command is not the one set last, or the sandbox is new (ready
 // forgets what was set).
+//
+// The person's global tokens are checked too: one the team declares custom
+// the sandbox gets as its own, under its env's and its own; any other sbx
+// keeps as its global secret, given again when sbx lacks it.
 func (m *Manager) syncSecrets(ctx context.Context, b *api.Sandbox, env Env) error {
 	want := m.Config.ownSecrets(env, b.Name)
-	if len(want) == 0 && len(b.Secrets) == 0 {
+	if len(want) == 0 && len(m.Config.Secrets) == 0 && len(b.Secrets) == 0 && len(b.CustomSecrets) == 0 {
 		return nil
+	}
+	guides, err := TokenGuides(env.Config.Files)
+	if err != nil {
+		return err
 	}
 	have, err := m.SBX.Secrets(ctx)
 	if err != nil {
 		return err
 	}
+	for _, service := range sortedKeys(m.Config.Secrets) {
+		if guides[service].Custom == nil {
+			if err := m.keepGlobalSecret(ctx, service, m.Config.Secrets[service], have); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, own := want[service]; !own {
+			want[service] = m.Config.Secrets[service]
+		}
+	}
 	kept := func(service string) bool {
 		return slices.ContainsFunc(have, func(s Secret) bool { return s.Type != "custom" && s.Name == service && s.Scope == b.Name })
 	}
+	// One the team declares custom is kept as it says now: its hosts and
+	// headers, and read by the command config.yaml says.
+	keptCustom := func(c CustomSecret, command string) bool {
+		return slices.ContainsFunc(have, func(s Secret) bool {
+			return s.Type == "custom" && s.Scope == b.Name && s.Placeholder == c.Placeholder && s.Source == command &&
+				sameSet(s.Targets, c.Hosts) && (len(c.Headers) == 0 || sameSet(lower(s.Headers), lower(c.Headers)))
+		})
+	}
 	for _, service := range slices.Sorted(maps.Keys(want)) {
 		command := want[service].Command
+		if c := guides[service].Custom; c != nil {
+			// A service's token sbx kept for the sandbox before is no
+			// longer what it takes.
+			if kept(service) {
+				if err := m.SBX.SecretRemoveSandbox(ctx, service, b.Name); err != nil {
+					return err
+				}
+				delete(b.Secrets, service)
+			}
+			if b.CustomSecrets[service] == c.Placeholder && keptCustom(*c, command) {
+				continue
+			}
+			if was := b.CustomSecrets[service]; was != "" && was != c.Placeholder {
+				if err := m.SBX.SecretRemoveCustomSandbox(ctx, b.Name, was); err != nil {
+					return err
+				}
+			}
+			if err := m.SBX.SecretSetCustomSandbox(ctx, service, b.Name, *c, command); err != nil {
+				return err
+			}
+			if b.CustomSecrets == nil {
+				b.CustomSecrets = map[string]string{}
+			}
+			b.CustomSecrets[service] = c.Placeholder
+			continue
+		}
 		if kept(service) && b.Secrets[service] == command {
 			continue
 		}
@@ -758,8 +1030,10 @@ func (m *Manager) syncSecrets(ctx context.Context, b *api.Sandbox, env Env) erro
 		}
 		b.Secrets[service] = command
 	}
+	// A service's token the team now declares custom goes as well: a kit
+	// that still injected it would overwrite what the client sends.
 	for _, service := range slices.Sorted(maps.Keys(b.Secrets)) {
-		if _, still := want[service]; still {
+		if _, still := want[service]; still && guides[service].Custom == nil {
 			continue
 		}
 		if kept(service) {
@@ -769,7 +1043,34 @@ func (m *Manager) syncSecrets(ctx context.Context, b *api.Sandbox, env Env) erro
 		}
 		delete(b.Secrets, service)
 	}
+	for _, service := range slices.Sorted(maps.Keys(b.CustomSecrets)) {
+		_, still := want[service]
+		if c := guides[service].Custom; still && c != nil && c.Placeholder == b.CustomSecrets[service] {
+			continue
+		}
+		if err := m.SBX.SecretRemoveCustomSandbox(ctx, b.Name, b.CustomSecrets[service]); err != nil {
+			return err
+		}
+		delete(b.CustomSecrets, service)
+	}
+	if len(b.CustomSecrets) == 0 {
+		b.CustomSecrets = nil
+	}
 	return nil
+}
+
+// sameSet says whether two lists hold the same strings, in any order.
+func sameSet(a, b []string) bool {
+	return slices.Equal(slices.Compact(slices.Sorted(slices.Values(a))), slices.Compact(slices.Sorted(slices.Values(b))))
+}
+
+// lower is a list of header names as HTTP compares them.
+func lower(names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = strings.ToLower(n)
+	}
+	return out
 }
 
 // SyncOwnSecrets applies an env's own tokens and its sandboxes' to every
@@ -857,19 +1158,43 @@ func (m *Manager) SecretOverview(ctx context.Context) (out []SecretUse, skipped 
 		for service := range b.Secrets {
 			ours[b.Name+"\x00"+service] = true
 		}
+		for _, placeholder := range b.CustomSecrets {
+			ours[b.Name+"\x00custom\x00"+placeholder] = true
+		}
+	}
+	// A custom secret a team declares is shown by its service.
+	teamCustom := map[string]string{}
+	for _, envName := range sortedKeys(m.Config.Envs) {
+		if env, err := m.Config.LoadEnv(envName); err == nil {
+			if guides, err := TokenGuides(env.Config.Files); err == nil {
+				for service, g := range guides {
+					if g.Custom != nil {
+						teamCustom[g.Custom.Placeholder] = service
+					}
+				}
+			}
+		}
 	}
 	for _, s := range have {
 		switch {
+		case s.Type == "custom" && ours[s.Scope+"\x00custom\x00"+s.Placeholder]:
+			// The env's or sandbox's own, below.
 		case s.Type == "custom" && s.Scope == "global":
-			row("global", s.Env, "variable").Placeholder = s.Placeholder
+			row("global", cmp.Or(teamCustom[s.Placeholder], s.Env), "variable").Placeholder = s.Placeholder
 		case s.Type == "custom":
-			row("sbx sandbox "+s.Scope, s.Env, "variable").Placeholder = s.Placeholder
+			row("sbx sandbox "+s.Scope, cmp.Or(teamCustom[s.Placeholder], s.Env), "variable").Placeholder = s.Placeholder
+		case s.Scope == "global" && m.Config.Secrets[s.Name].Command != "":
+			// The person's own, below, which unibox has sbx keep.
 		case s.Scope == "global":
 			row("global", s.Name, "sbx")
 		case !ours[s.Scope+"\x00"+s.Name]:
 			// One unibox has sbx keep is the env's or sandbox's below.
 			row("sbx sandbox "+s.Scope, s.Name, "sbx")
 		}
+	}
+	for _, service := range sortedKeys(m.Config.Secrets) {
+		c := m.Config.Secrets[service]
+		row("global", service, ownText(c)).Command = ownCommand(c)
 	}
 	for _, name := range sortedKeys(m.Config.Envs) {
 		for _, service := range sortedKeys(m.Config.Envs[name].Secrets) {
@@ -919,6 +1244,12 @@ func (m *Manager) SecretOverview(ctx context.Context) (out []SecretUse, skipped 
 				case l.Own != "":
 					r = row(l.Scope, l.Service, l.Own)
 					r.Command = cmp.Or(r.Command, l.Command)
+				case l.Placeholder != "" && l.Scope == "global":
+					r = row("global", l.Service, "variable")
+					r.Placeholder = l.Placeholder
+				case l.Placeholder != "":
+					r = row("sbx sandbox "+l.Scope, l.Service, "variable")
+					r.Placeholder = l.Placeholder
 				case l.Scope == "global":
 					r = row("global", l.Service, "sbx")
 				default:

@@ -42,6 +42,12 @@ type Runtime interface {
 	// one sandbox's own, read by a command on the host.
 	SecretSetSandbox(ctx context.Context, service, sandbox, command string) error
 	SecretRemoveSandbox(ctx context.Context, service, sandbox string) error
+	// SecretSetCustom, SecretSetCustomSandbox and SecretRemoveCustomSandbox
+	// keep and forget a token the team has sbx's proxy put in place of a
+	// placeholder, for every sandbox or one.
+	SecretSetCustom(ctx context.Context, service string, c CustomSecret, command string, in io.Reader, out, errout io.Writer) error
+	SecretSetCustomSandbox(ctx context.Context, service, sandbox string, c CustomSecret, command string) error
+	SecretRemoveCustomSandbox(ctx context.Context, sandbox, placeholder string) error
 	Mount(ctx context.Context, sandbox, host, target string) error
 	// Mounts are a sandbox's host bind mounts as host path and target,
 	// running or stopped.

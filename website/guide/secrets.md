@@ -122,9 +122,8 @@ kit manages api.anthropic.com and keeps the sign-in through sbx's proxy.
 
 ## A token of an env's or a sandbox's own
 
-`unibox init` keeps the tokens it asks for as each env's own; `unibox
-secret set` without `--scope` stores a global one, which every sandbox
-takes. A token can be one env's sandboxes' own - a second Copilot account
+`unibox init` and `unibox secret set` without `--scope` keep a global
+token, which every sandbox takes. A token can be one env's sandboxes' own - a second Copilot account
 for work - or one sandbox's own, over its env's: a personal sandbox with
 your own GitHub token beside the team's. The narrowest wins: the
 sandbox's, then the env's, then the global one.
@@ -150,15 +149,25 @@ start: a recreate takes a sandbox's own tokens away, and a changed
 command is applied. Removed with `rm --scope`, or with the sandbox, what
 unibox stored in the keychain goes too, once no other scope reads it.
 
+A global token typed in goes to the keychain the same way, under
+`secrets:` in `config.yaml`, and sbx keeps the command that reads it as
+its global token. Unibox gives it to sbx again whenever sbx lacks it - a
+reinstalled sbx, a `sbx secret rm` - at the next start or `secret set`.
+Where the team's `unibox.yaml` declares the service `custom`, the global
+token is instead each sandbox's own, as an env's would be. Set globally
+while an env or sandbox keeps a token of its own, which its sandboxes
+take over the global one, `secret set` offers to drop that one; without a
+terminal it says which `unibox secret rm` does it.
+
 One GitHub token can do both Copilot's requests and git's, so `copilot`
 is asked for before `github`, and an env or sandbox that keeps a copilot
 token of its own offers *The copilot token* for `github` too: the same
 command, so the same keychain item, kept apart as below. A fine-grained
 token can reach an organization's repositories only where the
 organization allows it, which is why the two are asked for apart; a token
-for both needs Copilot Requests and what git needs. sbx's global tokens
-cannot be read, so the global `github` token is not offered the global
-copilot one.
+for both needs Copilot Requests and what git needs. A token only sbx
+keeps globally - one stored with an older unibox, or with `sbx secret
+set` - cannot be read, so it is not offered as the same as another.
 
 The team says which way it recommends under `recommended:` in its
 `unibox.yaml`, and the question starts on it: a way's name, `token` (one
@@ -227,6 +236,37 @@ $ unibox doctor
   [warn]![/] secret gitlab  env dev sends it to gitlab.acme.com; env web sends it to gitlab.example.org; sbx keeps one token for all of them
                   [dim]→ have one team's kit name its service apart, such as gitlab-<team>[/]
 ```
+
+## A placeholder in place of a credential
+
+A kit's credential has sbx's proxy set one header of every request to its
+host, whatever the client sent, and sbx applies one credential a host.
+A server that reads the token differently by path - GitLab's git wants it
+as a Basic password, its API and package registries in `PRIVATE-TOKEN` or
+as a Bearer token - cannot be served that way, and the client's own
+header, such as a project's npm registry token, is dropped too.
+
+The team declares such a token `custom` in `unibox.yaml` instead, and the
+kit declares no credential for it:
+
+```yaml
+secrets:
+  gitlab-acme:
+    page: https://gitlab.acme.com/-/user_settings/personal_access_tokens?scopes=api,write_repository
+    custom:
+      hosts: [gitlab.acme.com]
+      placeholder: unibox-gitlab-acme-token
+```
+
+The sandboxes need it as a kit's credential, so `init` asks for it. unibox
+has sbx keep it as a custom secret of each sandbox, read from the
+keychain: the proxy puts the token in place of the placeholder wherever
+the client sends it, in the headers sbx's `secret.custom.defaultHeaders`
+setting names (Authorization and Private-Token among them) or those
+`headers` gives. The kit puts the placeholder where the token goes - git's
+credential helper, a `GITLAB_TOKEN` variable - and the sandbox never holds
+the token. Kept for every sandbox, without a keychain, it is sbx's global
+custom secret of that placeholder.
 
 ## Signing an agent in
 
