@@ -174,9 +174,12 @@ stands, and whose it is - yours, the team's, or the sandbox's agent.
 ## What the agent can do
 
 It reaches unibox through a socket mounted into its task, which answers
-three things alone: what there is to choose from, whether a plan holds -
-checked as `unibox validate` checks it, putting nothing to you - and a
-plan to put to you.
+these alone: what there is to choose from; what unibox knows of a
+repository you name by its address - indexed by which name, reachable -
+and, where the index lacks it, indexing it for you in the env, taken by
+no task unasked (`default: off`), so a task holds it by that name; whether
+a plan holds - checked as `unibox validate` checks it, putting nothing to
+you; and a plan to put to you.
 A plan is names, which unibox checks against what you have - an env of
 yours, a repository of its index or a recent one, a task name not taken -
 and from which it makes each command itself. The agent starts nothing,

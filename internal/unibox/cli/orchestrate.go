@@ -100,6 +100,7 @@ func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandb
 		br.Validate = func(ctx context.Context, data []byte) (unibox.SpecValidation, error) {
 			return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return br.Catalog() })
 		}
+		o.repoCalls(br, b.Env)
 		dir, err := br.Start()
 		if err != nil {
 			fmt.Fprintf(o.manager.Log, "unibox: the agent cannot start other tasks: %v\n", err)
@@ -327,9 +328,10 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 	}
 	// The agent checks its plan through a socket of its own while it
 	// plans, which is gone before any task starts.
-	socket, unmount := o.planSocket(ctx, sandbox, catalog)
+	fresh := func() (unibox.Catalog, error) { return o.manager.CatalogAt(box.Env, sandbox, "", here) }
+	socket, unmount := o.planSocket(ctx, sandbox, box.Env, fresh)
 	defer unmount()
-	req.Socket = socket
+	req.Socket, req.Fresh = socket, fresh
 	replans := 0
 	// What the person said, kept above every plan as they said it, to
 	// copy and ask again.
@@ -440,11 +442,12 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 // sandbox that answers the catalog and checks a plan, and says it as the
 // sandbox has it; unmount takes it away, once. Without it - its mount
 // refused, say - the agent plans all the same.
-func (o *options) planSocket(ctx context.Context, sandbox string, catalog unibox.Catalog) (string, func()) {
-	br := &unibox.Broker{Paths: o.paths, Planning: true, Catalog: func() (unibox.Catalog, error) { return catalog, nil }}
+func (o *options) planSocket(ctx context.Context, sandbox, env string, catalog func() (unibox.Catalog, error)) (string, func()) {
+	br := &unibox.Broker{Paths: o.paths, Planning: true, Catalog: catalog}
 	br.Validate = func(ctx context.Context, data []byte) (unibox.SpecValidation, error) {
-		return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return catalog, nil })
+		return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return catalog() })
 	}
+	o.repoCalls(br, env)
 	dir, err := br.Start()
 	if err != nil {
 		return "", func() {}
@@ -463,6 +466,21 @@ func (o *options) planSocket(ctx context.Context, sandbox string, catalog unibox
 			o.manager.UnmountSocket(context.WithoutCancel(ctx), sandbox, dir, target)
 			br.Close()
 		})
+	}
+}
+
+// repoCalls has a socket resolve a repository by its address and index
+// one in the person's index for env.
+func (o *options) repoCalls(br *unibox.Broker, env string) {
+	br.Resolve = func(ctx context.Context, source string) (unibox.Resolution, error) {
+		c, err := br.Catalog()
+		if err != nil {
+			return unibox.Resolution{}, err
+		}
+		return o.resolveRepo(ctx, env, c, source)
+	}
+	br.Index = func(ctx context.Context, r unibox.IndexRequest) (unibox.Indexed, error) {
+		return o.indexRepo(ctx, env, r)
 	}
 }
 

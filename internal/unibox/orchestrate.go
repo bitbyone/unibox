@@ -395,6 +395,11 @@ type Broker struct {
 	// Validate, when there is one, checks a spec as unibox validate does,
 	// for an agent to check its plan before putting it.
 	Validate func(ctx context.Context, data []byte) (SpecValidation, error)
+	// Resolve, when there is one, says what unibox knows of a repository
+	// by its address: indexed, recent, reachable. Index names one in the
+	// person's index for the env, for a task to hold it by its name.
+	Resolve func(ctx context.Context, source string) (Resolution, error)
+	Index   func(ctx context.Context, r IndexRequest) (Indexed, error)
 	// Planning is a socket of an agent planning for unibox do, which
 	// answers with its plan rather than putting it, and whose origin is
 	// the person's terminal, not its own.
@@ -542,6 +547,42 @@ func (br *Broker) mux() *http.ServeMux {
 		}
 		writeJSON(w, http.StatusOK, v)
 	})
+	mux.HandleFunc("POST /resolve", func(w http.ResponseWriter, r *http.Request) {
+		var asked struct {
+			Source string `json:"source"`
+		}
+		if br.Resolve == nil {
+			refuse(w, http.StatusNotImplemented, fmt.Errorf("unibox resolves no repository here"))
+			return
+		}
+		if err := decodeBody(w, r, &asked); err != nil || strings.TrimSpace(asked.Source) == "" {
+			refuse(w, http.StatusBadRequest, fmt.Errorf(`the body is {"source": "<address>"}`))
+			return
+		}
+		res, err := br.Resolve(r.Context(), asked.Source)
+		if err != nil {
+			refuse(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+	mux.HandleFunc("POST /repos", func(w http.ResponseWriter, r *http.Request) {
+		var asked IndexRequest
+		if br.Index == nil {
+			refuse(w, http.StatusNotImplemented, fmt.Errorf("unibox indexes no repository here"))
+			return
+		}
+		if err := decodeBody(w, r, &asked); err != nil || strings.TrimSpace(asked.URL) == "" {
+			refuse(w, http.StatusBadRequest, fmt.Errorf(`the body is {"name": "<name>" or null, "url": "<address>", "description": "<text>" or null}`))
+			return
+		}
+		got, err := br.Index(r.Context(), asked)
+		if err != nil {
+			refuse(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, got)
+	})
 	mux.HandleFunc("GET /plans/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sp, err := br.Paths.LoadPlan(r.PathValue("id"))
 		// A session reads its own plans alone.
@@ -571,6 +612,43 @@ func (br *Broker) mux() *http.ServeMux {
 		writeJSON(w, http.StatusOK, sp.Plan)
 	})
 	return mux
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) error {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPlanBytes))
+	d.DisallowUnknownFields()
+	return d.Decode(v)
+}
+
+// Resolution is what unibox knows of a repository by its address, in an
+// env: its name there when the env's index has it, whether its tasks held
+// it lately, and whether the forge answers for it, with its default
+// branch.
+type Resolution struct {
+	Source        string  `json:"source"`
+	URL           string  `json:"url"`
+	Indexed       *string `json:"indexed"`
+	Recent        bool    `json:"recent"`
+	Reachable     bool    `json:"reachable"`
+	DefaultBranch *string `json:"default_branch"`
+	Error         string  `json:"error,omitempty"`
+}
+
+// IndexRequest names a forge's repository in the person's index for an
+// env: by Name, or one made of its address; Description says what it is.
+type IndexRequest struct {
+	Name        *string `json:"name"`
+	URL         string  `json:"url"`
+	Description *string `json:"description"`
+}
+
+// Indexed is the repository as the index names it: Added false when it
+// had it already.
+type Indexed struct {
+	Name  string `json:"name"`
+	URL   string `json:"url"`
+	Env   string `json:"env"`
+	Added bool   `json:"added"`
 }
 
 // errOriginBusy refuses a plan put through a session's socket that runs a
@@ -622,6 +700,17 @@ you go on with your work here meanwhile.
 
       curl -s --unix-socket "$UNIBOX_SOCKET" http://unibox/catalog
 
+- What unibox knows of a repository by its address - indexed by which
+  name, held lately, and whether the forge answers for it, with its
+  default branch:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"source": "https://forge.example.com/team/repo.git"}' http://unibox/resolve
+
+- Index a forge's repository in the person's index for the env, taken by
+  no new task unless planned; the answer says its name:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"name": "repo", "url": "https://forge.example.com/team/repo.git", "description": null}' http://unibox/repos
+
 - Check a plan - or a task's spec - as unibox would before starting it,
   putting nothing to the person: against the catalog, the forge's
   branches and the person's checkouts. 200 says whether each task is
@@ -648,6 +737,17 @@ unibox answers you at the socket in $UNIBOX_SOCKET while you plan:
 - The catalog, as above, read afresh:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" http://unibox/catalog
+
+- What unibox knows of a repository by its address - indexed by which
+  name, held lately, and whether the forge answers for it, with its
+  default branch:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"source": "https://forge.example.com/team/repo.git"}' http://unibox/resolve
+
+- Index a forge's repository in the person's index for the env, taken by
+  no new task unless planned; the answer says its name:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"name": "repo", "url": "https://forge.example.com/team/repo.git", "description": null}' http://unibox/repos
 
 - Check your plan before you answer - written to a file, say
   /tmp/plan.json - as unibox will check it: against the catalog, the
@@ -844,6 +944,13 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
 - A checkout another task mounts (mounted in the catalog's tasks) stays
   on that task's branch: another branch of it is cloned, and the plan's
   own tasks mount one checkout on one branch.
+- A repository the person names by its address - a forge's URL - you ask
+  unibox of, at the socket: POST /resolve says whether the env's index
+  has it and by which name, and whether the forge answers for it.
+  Indexed, plan it by that name. Not indexed and reachable, index it -
+  POST /repos, with a short name of its path and a description of what
+  the person says of it, or null - and plan it by the name unibox
+  answers. Index nothing the person did not name, and no directory.
 
 `
 

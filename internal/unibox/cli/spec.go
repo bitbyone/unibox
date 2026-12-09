@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/huh"
@@ -342,4 +343,85 @@ func choiceLabel(blk unibox.Block) string {
 		label += fmt.Sprintf(" and %d more", len(specs)-1)
 	}
 	return label
+}
+
+// resolveRepo says what unibox knows of a repository by its address, for
+// an agent's socket: whether env's index has it, by which name, whether
+// its tasks held it lately, and whether the forge answers for it.
+func (o *options) resolveRepo(ctx context.Context, env string, c unibox.Catalog, source string) (unibox.Resolution, error) {
+	url, err := unibox.CloneURL(source)
+	if err != nil {
+		return unibox.Resolution{}, fmt.Errorf("%s is no forge's address: %w", source, err)
+	}
+	res := unibox.Resolution{Source: source, URL: url}
+	want := unibox.SourceURL(ctx, url)
+	for _, e := range c.Envs {
+		if e.Name != env {
+			continue
+		}
+		for _, name := range sortedKeys(e.Repos) {
+			if strings.EqualFold(unibox.SourceURL(ctx, e.Repos[name].URL), want) {
+				res.Indexed = &name
+				break
+			}
+		}
+		for _, r := range e.Recent {
+			res.Recent = res.Recent || strings.EqualFold(unibox.SourceURL(ctx, r.Source), want)
+		}
+	}
+	head, err := unibox.ForgeHead(ctx, url)
+	if err != nil {
+		res.Error = err.Error()
+		return res, nil
+	}
+	res.Reachable = true
+	if head != "" {
+		res.DefaultBranch = &head
+	}
+	return res, nil
+}
+
+// indexRepo names a forge's repository in the person's index for env, as
+// unibox repo add does, taken by no new task unasked; one the index has
+// already is answered as it is named.
+func (o *options) indexRepo(ctx context.Context, env string, r unibox.IndexRequest) (unibox.Indexed, error) {
+	url, err := unibox.CloneURL(r.URL)
+	if err != nil || strings.HasPrefix(r.URL, "/") || strings.HasPrefix(r.URL, "~") || strings.HasPrefix(r.URL, ".") {
+		return unibox.Indexed{}, fmt.Errorf("%s is no forge's address; only an address is indexed here", r.URL)
+	}
+	if _, err := unibox.ForgeHead(ctx, url); err != nil {
+		return unibox.Indexed{}, fmt.Errorf("the forge does not answer for %s, so it is not indexed: %w", url, err)
+	}
+	names := repoNamesOf(url)
+	if r.Name != nil {
+		if err := unibox.ValidName(*r.Name); err != nil {
+			return unibox.Indexed{}, fmt.Errorf("name %q: %w", *r.Name, err)
+		}
+		names = append([]string{*r.Name}, names...)
+	}
+	scope := unibox.Scope{Env: env}
+	name, known, err := o.manager.NameFor(ctx, scope, url, names)
+	if err != nil {
+		return unibox.Indexed{}, err
+	}
+	if known {
+		return unibox.Indexed{Name: name, URL: cmpOr(o.manager.Config.ScopeRepoURL(scope, name), url), Env: env}, nil
+	}
+	repo := unibox.IndexedRepo{URL: url, Default: unibox.RepoOff}
+	if r.Description != nil {
+		repo.Description = strings.TrimSpace(*r.Description)
+	}
+	if err := o.manager.SetRepo(scope, name, repo); err != nil {
+		return unibox.Indexed{}, err
+	}
+	return unibox.Indexed{Name: name, URL: url, Env: env, Added: true}, nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }

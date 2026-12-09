@@ -712,3 +712,52 @@ func TestEachAgentIsToldTheContractAsItStands(t *testing.T) {
 		}
 	}
 }
+
+// TestASocketResolvesAndIndexesARepository: an agent asks of an address,
+// and indexes one, as unibox answers; a body of anything else is refused.
+func TestASocketResolvesAndIndexesARepository(t *testing.T) {
+	t.Parallel()
+	indexed := []IndexRequest{}
+	br := &Broker{Paths: Paths{Config: t.TempDir()}, Catalog: func() (Catalog, error) { return catalogFixture(), nil },
+		Resolve: func(_ context.Context, source string) (Resolution, error) {
+			return Resolution{Source: source, URL: source, Reachable: true}, nil
+		},
+		Index: func(_ context.Context, r IndexRequest) (Indexed, error) {
+			indexed = append(indexed, r)
+			return Indexed{Name: "notes", URL: r.URL, Env: "dev", Added: true}, nil
+		}}
+	dir, err := br.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	guest := UnixClient(filepath.Join(dir, GuestSocket))
+	post := func(route, body string) (int, string) {
+		t.Helper()
+		resp, err := guest.Post("http://unibox"+route, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		got, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(got)
+	}
+	if status, got := post("/resolve", `{"source":"https://forge/team/notes.git"}`); status != http.StatusOK || !strings.Contains(got, `"reachable": true`) {
+		t.Fatalf("%d %s", status, got)
+	}
+	if status, got := post("/repos", `{"name":null,"url":"https://forge/team/notes.git","description":"notes"}`); status != http.StatusOK || !strings.Contains(got, `"name": "notes"`) || len(indexed) != 1 {
+		t.Fatalf("%d %s", status, got)
+	}
+	for route, body := range map[string]string{"/resolve": `{"url":"x"}`, "/repos": `{"url":"x","run":"rm"}`} {
+		if status, _ := post(route, body); status != http.StatusBadRequest {
+			t.Errorf("%s %s: %d", route, body, status)
+		}
+	}
+	for _, text := range []string{TaskSpawnInstructions, planPrompt(catalogFixture(), PlanRequest{Request: "x", Socket: "/tmp/s"}, nil)} {
+		for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("an agent is not told %q", want)
+			}
+		}
+	}
+}

@@ -182,6 +182,9 @@ type PlanRequest struct {
 	// Socket is unibox's socket in the sandbox while the agent plans,
 	// which answers the catalog and checks a plan; "" when there is none.
 	Socket string
+	// Fresh reads the catalog again, as the agent may index a repository
+	// while it plans; nil keeps the catalog it was asked with.
+	Fresh func() (Catalog, error)
 }
 
 // planPrompt is the whole of what the agent is told.
@@ -248,6 +251,11 @@ func (m *Manager) PlanTasks(ctx context.Context, sandbox string, c Catalog, req 
 			return Plan{}, fmt.Errorf("could not plan: %w", err)
 		}
 		tries++
+		if req.Fresh != nil {
+			if fresh, err := req.Fresh(); err == nil {
+				c = fresh
+			}
+		}
 		p, err := readPlan(answer)
 		if err == nil {
 			err = c.CheckPlan(&p)

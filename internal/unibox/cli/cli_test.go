@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -678,5 +679,74 @@ func TestAddingForEveryEnvNeverMergesTwoRepositoriesNorNamesOneTwice(t *testing.
 	}
 	if _, _, err := run(t, paths, "", "repo", "describe", "https://gitlab.example.com/nope.git", "x"); err == nil || !strings.Contains(err.Error(), "unibox repo add") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// TestAnAgentIndexesARepositoryNamedByItsAddress: asked of an address,
+// unibox says whether the env's index has it and whether the forge
+// answers; indexed, it is the person's, for the env, taken by no task
+// unasked - once, and never one the forge does not answer for.
+func TestAnAgentIndexesARepositoryNamedByItsAddress(t *testing.T) {
+	root := t.TempDir()
+	bare, work := filepath.Join(root, "notes.git"), filepath.Join(root, "work")
+	url := "https://forge.invalid/team/notes.git"
+	global := filepath.Join(root, "gitconfig")
+	if err := os.WriteFile(global, []byte("[user]\n\tname = T\n\temail = t@example.com\n[url \"file://"+bare+"\"]\n\tinsteadOf = "+url+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	for _, args := range [][]string{{"init", "-q", "--bare", "-b", "main", bare}, {"clone", "-q", bare, work}, {"-C", work, "commit", "-q", "--allow-empty", "-m", "x"}, {"-C", work, "push", "-q", "origin", "HEAD:main"}} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	paths := cliFixture(t)
+	var out, log bytes.Buffer
+	o := &options{paths: paths, input: strings.NewReader(""), output: &out, log: &log}
+	c := o.root()
+	c.SetArgs([]string{"version"})
+	if err := c.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	resolve := func(source string) unibox.Resolution {
+		t.Helper()
+		catalog, err := o.manager.Catalog("dev", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := o.resolveRepo(ctx, "dev", catalog, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := resolve(url); res.Indexed != nil || !res.Reachable || res.DefaultBranch == nil || *res.DefaultBranch != "main" {
+		t.Fatalf("%+v", res)
+	}
+	described := "the team's notes"
+	got, err := o.indexRepo(ctx, "dev", unibox.IndexRequest{URL: url, Description: &described})
+	if err != nil || !got.Added || got.Name != "notes" || got.Env != "dev" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if again, err := o.indexRepo(ctx, "dev", unibox.IndexRequest{URL: url}); err != nil || again.Added || again.Name != "notes" {
+		t.Fatalf("indexed twice: %+v %v", again, err)
+	}
+	if res := resolve(url); res.Indexed == nil || *res.Indexed != "notes" {
+		t.Fatalf("%+v", res)
+	}
+	cfg, _ := paths.LoadConfig()
+	if r := cfg.Envs["dev"].Repos["notes"]; r.URL != url || r.Description != described || r.Default != unibox.RepoOff {
+		t.Fatalf("%+v", r)
+	}
+	gone := "https://forge.invalid/team/gone.git"
+	if _, err := o.indexRepo(ctx, "dev", unibox.IndexRequest{URL: gone}); err == nil || !strings.Contains(err.Error(), "does not answer") {
+		t.Fatalf("indexed what the forge has not: %v", err)
+	}
+	if res := resolve(gone); res.Reachable || res.Error == "" {
+		t.Fatalf("%+v", res)
+	}
+	if _, err := o.indexRepo(ctx, "dev", unibox.IndexRequest{URL: root}); err == nil {
+		t.Fatal("indexed a directory")
 	}
 }

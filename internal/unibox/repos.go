@@ -458,6 +458,13 @@ func ResolveRepositories(ctx context.Context, req Request) ([]api.Repository, []
 	return repos, needs, nil
 }
 
+// ForgeHead asks the forge of url for its default branch, which says it
+// answers for it.
+func ForgeHead(ctx context.Context, url string) (string, error) {
+	head, _, err := remoteRefs(ctx, ".", url, "HEAD")
+	return head, err
+}
+
 // remoteRefs reads the forge's default branch and the chosen branch's tip in
 // one ls-remote, run from dir so a checkout's URL rewrites apply.
 func remoteRefs(ctx context.Context, dir, url, branch string) (string, string, error) {

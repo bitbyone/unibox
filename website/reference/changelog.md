@@ -22,6 +22,10 @@ Ready for sbx 0.55.
   that what you ask holds and says what does not as concerns, which keep
   the plan from starting; **Redefine what you asked** edits your words,
   shown word for word above the plan. [Planning Work: do](/guide/do)
+- **A repository named by its address is indexed.** Asked to work with
+  a forge's URL the index lacks, the planning agent asks unibox of it
+  and indexes it for you in the env - `default: off` - so the task holds
+  it by name. [What the agent can do](/guide/do#what-the-agent-can-do)
 
 - **unibox do goes on with tasks there are.** Asked to resume or continue
   - "the existing task for this project and branch" - it plans the task
