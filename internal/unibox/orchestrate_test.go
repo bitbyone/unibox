@@ -61,7 +61,8 @@ func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
 	}
 	for where, want := range map[*Plan]string{
 		{Where: "there", Tasks: []PlannedTask{{Name: "a"}}}:                "where is here",
-		{Where: "here", Session: "new", Tasks: []PlannedTask{{Name: "a"}}}: "not here",
+		{Where: "here", Session: "new", Tasks: []PlannedTask{{Name: "a"}}}: "leave where out",
+		{Where: "tab", Session: "new", Tasks: []PlannedTask{{Name: "a"}}}:  "leave where out",
 	} {
 		if err := where.check(c); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v", where, err)
@@ -115,8 +116,20 @@ func (p *Plan) check(c Catalog) error { return c.CheckPlan(p) }
 func TestAPlannedTaskStartsAsUniboxRunWould(t *testing.T) {
 	t.Parallel()
 	task := PlannedTask{Name: "refunds-api", Env: "dev", Repos: []PlannedRepo{{Repo: "payments"}, {Repo: "ledger", Branch: "main"}}, Branch: "feat/refunds", Agent: "codex", Prompt: "do it"}
-	want := []string{"run", "--task", "refunds-api", "-e", "dev", "--branch", "feat/refunds", "--repo", "payments", "--repo", "ledger", "--branch", "main", "--agent", "codex", "--prompt", "do it"}
+	// Each branch is made on the forge where the forge lacks it.
+	want := []string{"run", "--task", "refunds-api", "-e", "dev", "--branch", "feat/refunds", "--repo", "payments", "--push", "--repo", "ledger", "--branch", "main", "--push", "--agent", "codex", "--prompt", "do it"}
 	if got := task.RunArgs(); !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+	// Cloned and mounted in one task, each said after its repository;
+	// one only read takes no branch, so none is made.
+	clone, mount := true, false
+	mixed := PlannedTask{Name: "mixed", Env: "dev", Clone: true, Repos: []PlannedRepo{{Repo: "api", Branch: "feat/x"}, {Repo: "/home/me/web", Clone: &mount}, {Repo: "docs", Clone: &clone}}}
+	want = []string{"run", "--task", "mixed", "-e", "dev", "--mount", "--repo", "api", "--branch", "feat/x", "--clone", "--push", "--repo", "/home/me/web", "--repo", "docs", "--clone"}
+	if got := mixed.RunArgs(); !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+	if got := mixed.CheckArgs(); !slices.Equal(got, append([]string{"task", "check"}, want[1:]...)) {
 		t.Fatalf("%q", got)
 	}
 	// An empty task: removed when it ends, its agent told nothing.
@@ -318,19 +331,18 @@ esac
 		got, _ := os.ReadFile(log)
 		return string(got)
 	}
-	if got := open("columns", "", terminals); got != "run --focus=false --shell=none --json --label a -- u run a\n"+
+	// Rex goes to the first as it makes it; the others open behind it.
+	if got := open("columns", "", terminals); got != "run --shell=none --json --label a -- u run a\n"+
 		"window rename window:1 refunds\n"+
-		"run --focus=false --shell=none --json --label b -b block:1 --split=right --ratio 66 -- u run b\n"+
-		"run --focus=false --shell=none --json --label c -b block:2 --split=right --ratio 50 -- u run c\n"+
-		"focus block:1\n" {
+		"run --shell=none --json --label b -b block:1 --split=right --ratio 66 --focus=false -- u run b\n"+
+		"run --shell=none --json --label c -b block:2 --split=right --ratio 50 --focus=false -- u run c\n" {
 		t.Fatalf("columns: %s", got)
 	}
 	// A window of its own is named by its task.
-	if got := open("", "", terminals[:2]); got != "run --focus=false --shell=none --json --label a -- u run a\n"+
+	if got := open("", "", terminals[:2]); got != "run --shell=none --json --label a -- u run a\n"+
 		"window rename window:1 a\n"+
-		"run --focus=false --shell=none --json --label b -- u run b\n"+
-		"window rename window:2 b\n"+
-		"focus block:1\n" {
+		"run --shell=none --json --label b --focus=false -- u run b\n"+
+		"window rename window:2 b\n" {
 		t.Fatalf("windows: %s", got)
 	}
 	// Here, split from the person's terminal, which shares the window
@@ -338,9 +350,8 @@ esac
 	_ = os.Remove(log)
 	mine := rexLauncher{rex: r.rex, block: "block:me"}
 	mine.Open(context.Background(), Opening{Here: true, Window: "refunds", Dir: "/start"}, terminals[:2])
-	if got, _ := os.ReadFile(log); string(got) != "run --focus=false --shell=none --json --label a --cwd /start -b block:me --split=right --ratio 66 -- u run a\n"+
-		"run --focus=false --shell=none --json --label b --cwd /start -b block:1 --split=right --ratio 50 -- u run b\n"+
-		"focus block:1\n" {
+	if got, _ := os.ReadFile(log); string(got) != "run --shell=none --json --label a --cwd /start -b block:me --split=right --ratio 66 -- u run a\n"+
+		"run --shell=none --json --label b --cwd /start -b block:1 --split=right --ratio 50 --focus=false -- u run b\n" {
 		t.Fatalf("here: %s", got)
 	}
 	// Asked from another terminal, here is that one.
@@ -352,7 +363,7 @@ esac
 	// In a new session, its first window holds the first.
 	if got := open("columns", "work", terminals[:2]); got != "new work --window refunds --json --shell=none -- u run a\n"+
 		"api call -s session:s session.set_block_label {\"block_id\":\"block:1\",\"label\":\"a\"}\n"+
-		"run --focus=false --shell=none --json --label b -s session:s -b block:1 --split=right --ratio 50 -- u run b\n"+
+		"run --shell=none --json --label b -s session:s -b block:1 --split=right --ratio 50 --focus=false -- u run b\n"+
 		"do session.select session_id=session:s\n"+
 		"focus -s session:s block:1\n" {
 		t.Fatalf("a new session: %s", got)
@@ -522,5 +533,28 @@ func TestTheCatalogMarksTheTasksOfHere(t *testing.T) {
 	}
 	if c.Tasks[0].Agent != "copilot" || !c.Tasks[0].Created.Equal(created) {
 		t.Fatalf("%+v", c.Tasks[0])
+	}
+}
+
+// TestAPlanOpensWhereThePersonIsUnlessToldOtherwise: a lone task takes
+// over the terminal it was asked in; several split beside it; a tab or a
+// session only when said.
+func TestAPlanOpensWhereThePersonIsUnlessToldOtherwise(t *testing.T) {
+	t.Parallel()
+	one, two := []PlannedTask{{Name: "a"}}, []PlannedTask{{Name: "a"}, {Name: "b"}}
+	for _, tc := range []struct {
+		plan          Plan
+		here, inPlace bool
+	}{
+		{Plan{Tasks: one}, true, true},
+		{Plan{Where: "here", Tasks: one}, true, true},
+		{Plan{Tasks: two}, true, false},
+		{Plan{Layout: "columns", Tasks: one}, true, false},
+		{Plan{Where: "tab", Tasks: one}, false, false},
+		{Plan{Session: "s", Tasks: one}, false, false},
+	} {
+		if tc.plan.Here() != tc.here || tc.plan.InPlace() != tc.inPlace {
+			t.Errorf("%+v: here %v, in place %v", tc.plan, tc.plan.Here(), tc.plan.InPlace())
+		}
 	}
 }

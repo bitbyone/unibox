@@ -46,22 +46,28 @@ $ unibox do "refunds in payments and ledger, the dashboard in admin, side by sid
    its agent is told, the exact `unibox run` it starts it with, and how
    they open. **Start** it, **Change
    something** - say what in a sentence and it plans again - or leave it.
-   A plan unibox refuses, naming what you do not have, is asked again
-   once on its own.
+   Before it is shown, each task is checked as `unibox task check` would
+   check it; a plan unibox refuses, or a task that would not start,
+   naming what is wrong, is asked again on its own, at most twice.
    Each repository a task changes gets a branch of its own, shown beside
    it - `ledger @ feat/refunds` - and those it only reads keep theirs;
-   one branch for all of them only when you ask for one.
+   one branch for all of them only when you ask for one. A new branch is
+   made on the forge too: a mounted checkout's from the branch it is on,
+   a cloned one's from the forge's default. Each repository is mounted or
+   cloned on its own - `notification-hub (cloned)` - so one task can
+   clone one and mount another.
 3. Started, each task opens in Rex as
    `unibox run --task <name> -e <env> --repo ... --branch ... --prompt "..."`
-   would, behind the window you are in: a window each, or as you ask -
-   "open them side by side" - one window of them in columns or rows, at
-   most six, sharing it alike. Each terminal is labelled with its task,
-   and a window named by its task, or the plan's title for columns or
-   rows - as you name them, or by the work. The terminal nearest you is
-   focused when they open: the split beside you, the first new tab, or
-   the new session, shown.
+   would, where you are: a lone task runs right in the terminal you typed
+   `unibox do` in; several split beside it, or as you ask - "open them
+   side by side" - in columns or rows, at most six, sharing it alike;
+   "in a new tab" opens them in tabs of this session instead. Each
+   terminal is labelled with its task, and a window named by its task,
+   or the plan's title for columns or rows - as you name them, or by the
+   work. The terminal nearest you is focused when they open: the split
+   beside you, the first new tab, or the new session, shown.
 
-Ask in your words: "in a new session", "side by side" or "vsplits", "one
+Ask in your words: "in a new session", "in a new tab", "side by side" or "vsplits", "one
 above another" or "hsplits", "a grid" or "2x2" - rows of equal columns,
 as square as they go, at most nine - "each in its own tab", "removed
 when done", "empty" for a

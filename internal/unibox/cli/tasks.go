@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -12,15 +13,39 @@ import (
 )
 
 // Cobra calls a flag's Value in argument order. Keeping that order here makes
-// one leading branch a default and a later branch belong only to its repository.
+// one leading branch, clone or push the task's and a later one belong only
+// to its repository.
 type orderedValue struct {
 	req    *unibox.Request
 	branch bool
+	// flag is clone or push, a switch of the task's or a repository's.
+	flag string
 }
 
 func (v *orderedValue) String() string { return "" }
-func (v *orderedValue) Type() string   { return "string" }
+func (v *orderedValue) Type() string {
+	if v.flag != "" {
+		return "bool"
+	}
+	return "string"
+}
+func (v *orderedValue) IsBoolFlag() bool { return v.flag != "" }
 func (v *orderedValue) Set(value string) error {
+	if v.flag != "" {
+		on, err := strconv.ParseBool(value)
+		if err != nil {
+			return err
+		}
+		task, repo := &v.req.Clone, func(in *unibox.RepoInput) *bool { return &in.Clone }
+		if v.flag == "push" {
+			task, repo = &v.req.Push, func(in *unibox.RepoInput) *bool { return &in.Push }
+		}
+		if n := len(v.req.Repositories); n > 0 {
+			task = repo(&v.req.Repositories[n-1])
+		}
+		*task = on
+		return nil
+	}
 	if v.branch {
 		if len(v.req.Repositories) == 0 {
 			v.req.Branch = value
@@ -59,7 +84,8 @@ func taskFlags(c *cobra.Command, r *unibox.Request) {
 	f.StringVarP(&r.Env, "env", "e", "", "Env to create the sandbox from, named as the env names it unless -s says (default with no sandbox: UNIBOX_ENV, the context's, or the only one)")
 	f.StringVar(&r.Task, "task", "", "Name for the task, unique across sandboxes (default: its first repository and a digest)")
 	f.StringVar(&r.Author, "author", "", "Commit author, as Name <email>")
-	f.BoolVar(&r.Push, "push", false, "Push selected local branches; create one nobody has from the local HEAD, or a URL's default tip (never force)")
+	f.Var(&orderedValue{req: r, flag: "push"}, "push", "Before all repos: push selected local branches, creating one nobody has from the local HEAD, or a URL's default tip (never force); after a repo: make its branch on the forge when the forge lacks it")
+	f.Lookup("push").NoOptDefVal = "true"
 	f.BoolVar(&r.IgnoreLocal, "ignore-local", false, "Use the forge version despite uncommitted or unpushed local changes")
 	mountFlags(c, r)
 	f.Var(&orderedValue{req: r}, "repo", "A repository, directory or HTTPS URL, optionally dirname=source; repeat for several, a --branch after one is its alone")
@@ -70,8 +96,17 @@ func taskFlags(c *cobra.Command, r *unibox.Request) {
 // of the forge's; left to unibox, a directory of the host is mounted.
 func mountFlags(c *cobra.Command, r *unibox.Request) {
 	c.Flags().BoolVar(&r.Mount, "mount", false, "Mount the host's directories into the sandbox: the agent works on your files and .git as they are (the default for directories)")
-	c.Flags().BoolVar(&r.Clone, "clone", false, "Clone the repositories from the forge inside the sandbox instead of mounting the host's checkout")
-	c.MarkFlagsMutuallyExclusive("mount", "clone")
+	c.Flags().Var(&orderedValue{req: r, flag: "clone"}, "clone", "Before all repos: clone them from the forge inside the sandbox instead of mounting the host's checkout; after a repo: clone only it, from its origin, beside the directories mounted")
+	c.Flags().Lookup("clone").NoOptDefVal = "true"
+}
+
+// mountOrClone refuses a task both mounted and cloned as a whole; a
+// repository cloned beside the mounted ones says --clone after it.
+func mountOrClone(r unibox.Request) error {
+	if r.Mount && r.Clone {
+		return fmt.Errorf("--mount and --clone before the repositories exclude each other; a --clone after a --repo clones that one alone")
+	}
+	return nil
 }
 
 type reportedError struct{ status int }
@@ -224,6 +259,9 @@ func (o *options) taskCommand(name string) *cobra.Command {
 			return fmt.Errorf("only run accepts agent arguments after --")
 		}
 		if err := oneSource(&req, args); err != nil {
+			return err
+		}
+		if err := mountOrClone(req); err != nil {
 			return err
 		}
 		o.defaultTarget(&req)

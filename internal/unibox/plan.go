@@ -314,7 +314,7 @@ func LaunchPlan(ctx context.Context, l Launcher, unibox string, at Opening, p Pl
 	for _, t := range p.Tasks {
 		terminals = append(terminals, Terminal{t.Name, append([]string{unibox}, t.Command()...)})
 	}
-	at.Layout, at.Session, at.Window, at.Here = p.Layout, p.Session, cmpOr(p.Title, p.Tasks[0].Name), p.Where == "here"
+	at.Layout, at.Session, at.Window, at.Here = p.Layout, p.Session, cmpOr(p.Title, p.Tasks[0].Name), p.Here()
 	errs := l.Open(ctx, at, terminals)
 	results := []string{}
 	for i, t := range p.Tasks {

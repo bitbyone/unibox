@@ -21,10 +21,11 @@ import (
 // one the env has every new task take, not one the person asked for, which
 // leaves the task's name be. Context is one the task reads: a shared
 // --branch and --push leave it on its own branch. Push makes this one's
-// branch on the forge when it has none, or pushes a mounted checkout's;
+// branch on the forge when it has none, from a mounted checkout's;
 // Fork, a clone's branch the forge lacks is made in the sandbox alone, from
-// Base or else the forge's default branch. These are told apart by Name,
-// which an input that says any of them gives.
+// Base or else the forge's default branch. A checkout cloned alone is
+// cloned from its origin. These are told apart by Name, which an input
+// that says any of them is given.
 type RepoInput struct {
 	Source, Branch, Name, Base         string
 	Clone, Always, Context, Push, Fork bool
@@ -276,7 +277,41 @@ func HostAuthor(ctx context.Context) string {
 	return ""
 }
 
+// ownInputs settles what a request says of its repositories one by one:
+// one cloned alone is cloned from its forge, a checkout from its origin as
+// task new clones it, never compared with the host's branches; and one
+// that says anything of its own is named, which tells it apart.
+func ownInputs(ctx context.Context, req Request) (Request, error) {
+	req.Repositories = slices.Clone(req.Repositories)
+	for i := range req.Repositories {
+		in := &req.Repositories[i]
+		if !in.Clone && !in.Push {
+			continue
+		}
+		path, err := ExpandPath(in.Source)
+		if err != nil || !isDir(path) {
+			continue
+		}
+		if top, err := git(ctx, path, "rev-parse", "--show-toplevel"); err == nil {
+			path = top
+		}
+		if in.Name == "" {
+			in.Name = filepath.Base(path)
+		}
+		if in.Clone {
+			if in.Source = SourceURL(ctx, path); in.Source == "" {
+				return req, fmt.Errorf("%s has no origin to clone from; mount it, or give it an origin", path)
+			}
+		}
+	}
+	return req, nil
+}
+
 func ResolveRepositories(ctx context.Context, req Request) ([]api.Repository, []api.Need, error) {
+	req, err := ownInputs(ctx, req)
+	if err != nil {
+		return nil, nil, err
+	}
 	if req.Mount {
 		// The directories are mounted, and what is always cloned is cloned
 		// beside them.

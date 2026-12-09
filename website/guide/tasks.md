@@ -65,7 +65,14 @@ unibox run . --clone --push --branch feat/login  # push your local branch first,
 unibox run . --clone --ignore-local              # take the forge's version despite local changes
 unibox run https://github.com/acme/api           # an address is always cloned
 unibox run --repo api=https://github.com/acme/api --repo docs=https://github.com/acme/docs
+unibox run --mount --repo ../api --branch feat/x --clone --push --repo ../docs
 ```
+
+Written after a `--repo`, `--clone` and `--push` are that repository's
+alone: above, `api` is cloned with a new branch `feat/x` made on the
+forge, and `docs` is mounted as it is. A per-repository `--push` only
+makes a branch the forge does not have yet - a mounted checkout's from
+the branch it is on, a cloned one's from the forge's default.
 
 A mounted checkout stays on the task's branch: switched to another on
 your machine, the task is refused until it is back, as its agent would go

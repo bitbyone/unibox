@@ -58,6 +58,39 @@ func TestBranchOrderSupportsDefaultsAndIndividualOverrides(t *testing.T) {
 	}
 }
 
+// TestCloneAndPushAfterARepositoryAreItsAlone: before the repositories,
+// --clone and --push are the task's; after one, that one's.
+func TestCloneAndPushAfterARepositoryAreItsAlone(t *testing.T) {
+	t.Parallel()
+	var req unibox.Request
+	c := &cobra.Command{Use: "test", Run: func(*cobra.Command, []string) {}}
+	taskFlags(c, &req)
+	c.SetArgs([]string{"--mount", "--repo", "./web", "--repo", "./api", "--clone", "--push", "--repo", "./docs", "--clone=false"})
+	if err := c.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	got := [][2]bool{}
+	for _, r := range req.Repositories {
+		got = append(got, [2]bool{r.Clone, r.Push})
+	}
+	if req.Clone || req.Push || !req.Mount || !reflect.DeepEqual(got, [][2]bool{{false, false}, {true, true}, {false, false}}) {
+		t.Fatalf("task clone %v push %v mount %v, repos %v", req.Clone, req.Push, req.Mount, got)
+	}
+	var whole unibox.Request
+	c = &cobra.Command{Use: "test", Run: func(*cobra.Command, []string) {}}
+	taskFlags(c, &whole)
+	c.SetArgs([]string{"--clone", "--push", "--repo", "./web"})
+	if err := c.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !whole.Clone || !whole.Push || whole.Repositories[0].Clone {
+		t.Fatalf("%+v", whole)
+	}
+	if err := mountOrClone(unibox.Request{Mount: true, Clone: true}); err == nil {
+		t.Fatal("a task both mounted and cloned as a whole")
+	}
+}
+
 // cliFixture is unibox configured with an env dev from a team's file,
 // and no sbx: what needs it says so.
 func cliFixture(t *testing.T) unibox.Paths {
@@ -506,7 +539,7 @@ func TestAPathUnderAHomeBehindALinkIsUnderTilde(t *testing.T) {
 func TestAPlanShowsTheCommandsItRuns(t *testing.T) {
 	t.Parallel()
 	p := unibox.Plan{Tasks: []unibox.PlannedTask{{Name: "tooling", Env: "my2n-dev", Repos: []unibox.PlannedRepo{{Repo: "/home/me/unagit"}}, Rm: true, Prompt: "Look at it's tests"}}}
-	got := planText(p)
+	got := planText(p, false)
 	want := "$ unibox run --task tooling -e my2n-dev --repo /home/me/unagit --rm --prompt " + unibox.Quote("Look at it's tests") + " --hold"
 	if !strings.Contains(got, want) {
 		t.Fatalf("%s\nwant %s", got, want)

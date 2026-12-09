@@ -641,7 +641,11 @@ func (o *options) withIndexedRepos(req *unibox.Request, always, on bool) error {
 		}
 		req.Repositories[i] = indexedInput(in.Source, r, branch)
 		req.Repositories[i].Context = r.IsContext()
-		mounts = mounts || r.LocalPath() != ""
+		// What was said after it stays its own: --clone takes a checkout's
+		// from the forge, --push makes its branch there.
+		req.Repositories[i].Clone = req.Repositories[i].Clone || in.Clone
+		req.Repositories[i].Push = in.Push
+		mounts = mounts || (r.LocalPath() != "" && !in.Clone)
 	}
 	defer func() {
 		// A directory of the index is mounted, so an address beside it is

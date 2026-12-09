@@ -32,10 +32,21 @@ import (
 
 // PlannedRepo is a repository a planned task holds: an env's indexed
 // repository by name, or a recent one by its source, as unibox run's
-// --repo takes them, and a branch of its own.
+// --repo takes them, and a branch of its own. Clone, said, has this one
+// cloned from the forge or mounted whatever the task's clone says.
 type PlannedRepo struct {
 	Repo   string `json:"repo"`
 	Branch string `json:"branch,omitempty"`
+	Clone  *bool  `json:"clone,omitempty"`
+}
+
+// Cloned says whether a planned task clones one of its repositories from
+// the forge rather than mounting the person's checkout.
+func (t PlannedTask) Cloned(r PlannedRepo) bool {
+	if r.Clone != nil {
+		return *r.Clone
+	}
+	return t.Clone
 }
 
 // PlannedTask is a task an orchestrator plans, started as unibox run
@@ -47,8 +58,10 @@ type PlannedTask struct {
 	Repos   []PlannedRepo `json:"repos,omitempty"`
 	// Branch is the work branch of every repository without its own.
 	Branch string `json:"branch,omitempty"`
-	Clone  bool   `json:"clone,omitempty"`
-	Agent  string `json:"agent,omitempty"`
+	// Clone clones every repository from the forge that says nothing of
+	// its own.
+	Clone bool   `json:"clone,omitempty"`
+	Agent string `json:"agent,omitempty"`
 	// Rm removes the task when its session ends, as unibox run --rm.
 	Rm bool `json:"rm,omitempty"`
 	// Resume goes on with a task there is, named Name, as unibox resume:
@@ -74,8 +87,10 @@ type Plan struct {
 	// Session opens the tasks in a new terminal session of this name,
 	// rather than the one in use.
 	Session string `json:"session,omitempty"`
-	// Where is "here" to split the tasks from the person's own terminal,
-	// in the window they are in; unsaid, a new window of the session.
+	// Where is "tab" to open the tasks in a new window of the session;
+	// unsaid or "here", they open where the person is: split from their
+	// own terminal, in the window they are in, or one task in that very
+	// terminal when it was asked there.
 	Where string `json:"where,omitempty"`
 	// Choose puts the tasks to the person to pick one of, rather than to
 	// start them all: several tasks there are that each fit what was
@@ -85,6 +100,16 @@ type Plan struct {
 	// rejected; Results say of each task whether it was started.
 	Status  string   `json:"status"`
 	Results []string `json:"results,omitempty"`
+}
+
+// Here says whether a plan's tasks open where the person is, rather than
+// in a new tab or session.
+func (p Plan) Here() bool { return p.Session == "" && p.Where != "tab" }
+
+// InPlace says whether a plan's one task, asked for here and laid out on
+// its own, takes over the terminal it was asked in.
+func (p Plan) InPlace() bool {
+	return p.Here() && len(p.Tasks) == 1 && (p.Layout == "" || p.Layout == "windows")
 }
 
 // Catalog is what an orchestrator chooses from: what the person sees in
@@ -248,10 +273,10 @@ func (c Catalog) CheckPlan(p *Plan) error {
 		return fmt.Errorf("the session %q is a name: a line of at most 40", p.Session)
 	}
 	switch {
-	case p.Where != "" && p.Where != "here":
-		return fmt.Errorf("where is here, or left out for a new window; not %q", p.Where)
-	case p.Where == "here" && p.Session != "":
-		return fmt.Errorf("where here is the session in use; a new session is not here")
+	case p.Where != "" && p.Where != "here" && p.Where != "tab":
+		return fmt.Errorf("where is here (or left out), or tab for a new tab; not %q", p.Where)
+	case p.Where != "" && p.Session != "":
+		return fmt.Errorf("where is a place in the session in use; a new session is neither here nor its tab - leave where out")
 	}
 	switch p.Layout {
 	case "", "windows":
@@ -314,7 +339,7 @@ func (c Catalog) CheckPlan(p *Plan) error {
 			recent := slices.ContainsFunc(env.Recent, func(rec CatalogRecent) bool { return rec.Source == r.Repo })
 			// A checkout of the person's is mounted as it is, in any env;
 			// cloned, it is the forge's, which another env may not reach.
-			checkout := !t.Clone && slices.Contains(c.Checkouts, r.Repo)
+			checkout := !t.Cloned(r) && slices.Contains(c.Checkouts, r.Repo)
 			if !indexed && !recent && !checkout {
 				return fmt.Errorf("task %s: env %s has no repository %q; choose one of its repos by name, a recent one by source, or one of the checkouts, mounted", t.Name, env.Name, r.Repo)
 			}
@@ -325,7 +350,7 @@ func (c Catalog) CheckPlan(p *Plan) error {
 		// A task planned before one is there by the time it starts.
 		planned := CatalogTask{Name: t.Name, Env: t.Env}
 		for _, r := range t.Repos {
-			if branch := cmpOr(r.Branch, t.Branch); !t.Clone && branch != "" {
+			if branch := cmpOr(r.Branch, t.Branch); !t.Cloned(r) && branch != "" {
 				planned.Repos = append(planned.Repos, CatalogTaskRepo{Name: r.Repo, Source: r.Repo, Branch: branch, Mounted: true})
 			}
 		}
@@ -373,13 +398,13 @@ func (c Catalog) checkResume(t *PlannedTask, there map[string]CatalogTask, resum
 // under it; on the same branch, two tasks share it well.
 func (c Catalog) sharedCheckout(t PlannedTask, r PlannedRepo) error {
 	branch := cmpOr(r.Branch, t.Branch)
-	if t.Clone || branch == "" {
+	if t.Cloned(r) || branch == "" {
 		return nil
 	}
 	for _, other := range c.Tasks {
 		for _, o := range other.Repos {
 			if o.Mounted && o.Source == r.Repo && o.Branch != branch {
-				return fmt.Errorf("task %s: %s is mounted by task %s on branch %s, which branch %s would change under it; plan this task with clone true, or on branch %s", t.Name, r.Repo, other.Name, o.Branch, branch, o.Branch)
+				return fmt.Errorf("task %s: %s is mounted by task %s on branch %s, which branch %s would change under it; plan this repository with clone true, or on branch %s", t.Name, r.Repo, other.Name, o.Branch, branch, o.Branch)
 			}
 		}
 	}
@@ -411,25 +436,7 @@ func (t PlannedTask) RunArgs() []string {
 		return args
 	}
 	args := []string{"run", "--task", t.Name, "-e", t.Env}
-	if t.Sandbox != "" {
-		args = append(args, "-s", t.Sandbox)
-	}
-	if len(t.Repos) == 0 {
-		args = append(args, "--bare")
-	}
-	if t.Branch != "" {
-		// Before the repositories, the branch is every one's.
-		args = append(args, "--branch", t.Branch)
-	}
-	for _, r := range t.Repos {
-		args = append(args, "--repo", r.Repo)
-		if r.Branch != "" {
-			args = append(args, "--branch", r.Branch)
-		}
-	}
-	if t.Clone {
-		args = append(args, "--clone")
-	}
+	args = append(args, t.repoArgs()...)
 	if t.Agent != "" {
 		args = append(args, "--agent", t.Agent)
 	}
@@ -440,6 +447,50 @@ func (t PlannedTask) RunArgs() []string {
 		args = append(args, "--prompt", t.Prompt)
 	}
 	return args
+}
+
+// repoArgs say a new task's repositories as unibox run and check take
+// them: each mounted or cloned, its branch made on the forge where the
+// forge lacks it, as task new makes it - --clone and --push after a
+// --repo are that one's alone.
+func (t PlannedTask) repoArgs() []string {
+	args := []string{}
+	if t.Sandbox != "" {
+		args = append(args, "-s", t.Sandbox)
+	}
+	if len(t.Repos) == 0 {
+		return append(args, "--bare")
+	}
+	mixed := slices.ContainsFunc(t.Repos, t.Cloned) && slices.ContainsFunc(t.Repos, func(r PlannedRepo) bool { return !t.Cloned(r) })
+	if mixed {
+		args = append(args, "--mount")
+	}
+	if t.Branch != "" {
+		// Before the repositories, the branch is every one's.
+		args = append(args, "--branch", t.Branch)
+	}
+	for _, r := range t.Repos {
+		args = append(args, "--repo", r.Repo)
+		if r.Branch != "" {
+			args = append(args, "--branch", r.Branch)
+		}
+		if t.Cloned(r) {
+			args = append(args, "--clone")
+		}
+		if cmpOr(r.Branch, t.Branch) != "" {
+			args = append(args, "--push")
+		}
+	}
+	return args
+}
+
+// CheckArgs are unibox's arguments that check a new planned task before
+// the person is asked, as unibox task check; a resumed one has none.
+func (t PlannedTask) CheckArgs() []string {
+	if t.Resume {
+		return nil
+	}
+	return append([]string{"task", "check", "--task", t.Name, "-e", t.Env}, t.repoArgs()...)
 }
 
 // Command is what unibox runs for a planned task, as the person is shown
@@ -492,6 +543,9 @@ type Broker struct {
 	Unibox string
 	// From is the task the session works in, and Sandbox its sandbox.
 	From, Sandbox string
+	// Check, when there is one, refuses a plan whose task would be refused
+	// once started, before the person is asked.
+	Check func(ctx context.Context, p Plan) error
 
 	dir string
 	srv *http.Server
@@ -577,6 +631,12 @@ func (br *Broker) mux() *http.ServeMux {
 		if err := c.CheckPlan(&p); err != nil {
 			refuse(w, http.StatusUnprocessableEntity, err)
 			return
+		}
+		if br.Check != nil {
+			if err := br.Check(r.Context(), p); err != nil {
+				refuse(w, http.StatusUnprocessableEntity, err)
+				return
+			}
 		}
 		p.ID, p.Status, p.Results = newPlanID(), "pending", nil
 		asked := StoredPlan{Plan: p, From: br.From, Sandbox: br.Sandbox, Created: time.Now()}
@@ -711,8 +771,8 @@ const PlanFormat = `What the words mean
 - Here (the context's here, when there is one) is where the person asks
   from: the checkout of their directory, its branch and origin. "This
   project", "this repository", "this branch" and "here" in what is to be
-  worked on mean it; "here" in how a terminal opens means a split, as
-  below.
+  worked on mean it; "here" in how a terminal opens means where the
+  person is, as below.
 - The catalog's tasks are the tasks there are. One can be resumed: its
   agent run again on what it holds, going on with its last conversation.
   A task with here true holds here's checkout on its branch.
@@ -720,16 +780,19 @@ const PlanFormat = `What the words mean
   terminal the person uses, which unibox opens them in: a session holds
   windows, also called tabs; a window holds one terminal, or several
   split beside each other. Where the tasks open:
-  - Nothing said: a new tab of the session the person is in (where left
-    out, no session) - never a new session unasked.
+  - Nothing said, or "here", "in this tab", "as a split", "split here",
+    "next to this", "beside me": where left out - where the person is.
+    A lone task asked from a terminal of its own starts in that very
+    terminal; otherwise the tasks are split from the person's own
+    terminal, in the tab they are in, as the layout says (columns unless
+    they say otherwise). Never a new tab or session unasked.
+  - "a new tab", "in a tab", "in another tab", "in the background":
+    where tab - a new tab of the session in use.
   - "a new session", "in its own session": session, named.
-  - "here", "in this tab", "as a split", "as a new split", "split here",
-    "next to this", "beside me": where here - split from the person's
-    own terminal, in the tab they are in, as the layout says (columns
-    unless they say otherwise).
   How they are laid out:
-  - "tabs", "windows", "each in its own tab", or nothing said: layout
+  - "tabs", "windows", "each in its own tab": where tab, layout
     windows (or left out) - a window each, named by its task.
+  - Nothing said: layout left out.
   - "splits", "side by side", "vsplit", "vertical splits", "columns":
     layout columns - one window of the tasks left to right.
   - "one above another", "hsplit", "horizontal splits", "stacked",
@@ -798,8 +861,8 @@ The plan
   one of, rather than to start them all.
 - session: a name opens the tasks in a new terminal session of that
   name; left out, they open in the session in use.
-- where: here splits them from the person's own terminal, in the tab
-  they are in; left out, a new tab. Never with session.
+- where: left out (or here) opens them where the person is, as above;
+  tab, in a new tab of the session in use. Never with session.
 - layout: windows (or left out), columns, rows or grid, as above. title:
   the window's name for columns, rows or a grid, a word or two of the
   work.
@@ -811,14 +874,21 @@ The plan
     of its own. A name the person gives is matched to one of these.
   - repos[].branch: a repository's own branch - the one the work goes
     on in each repository the task changes, which is made where it is
-    missing; left out for those it only reads or leaves as they are, so
-    a mounted checkout stays on its branch and a clone takes the forge's
-    default. Give each its branch this way.
+    missing, on the forge too (a mounted checkout's from its current
+    branch, a clone's from the forge's default); left out for those it
+    only reads or leaves as they are, so a mounted checkout stays on its
+    branch and a clone takes the forge's default. Give each its branch
+    this way.
+  - repos[].clone: true clones this repository from the forge, false
+    mounts the person's checkout, whatever the task's clone says; left
+    out, as the task's clone says. One task may mount some and clone
+    others.
   - branch: one branch for every repository without its own - only when
     the person asks for one branch in all of them.
-  - clone: true clones every repository from the forge instead of
-    mounting the person's checkout - for another branch of a checkout a
-    task already mounts, or work beside the person's own.
+  - clone: true clones every repository that says nothing of its own
+    from the forge instead of mounting the person's checkout - for
+    another branch of a checkout a task already mounts, or work beside
+    the person's own.
   - agent: one of the env's agents, when the person names one or the
     work suits another; left out, the env's.
   - rm: true removes the task when its session ends.
@@ -830,8 +900,10 @@ The plan
 - Name tasks, the title and the session as the person says, else by the
   work, short.
 - A checkout a task mounts (mounted in the catalog's tasks) stays on that
-  task's branch: plan another branch of it only with clone true, and the
-  plan's own tasks on one checkout on one branch.
+  task's branch: plan another branch of it only cloned, and the plan's
+  own tasks on one checkout on one branch.
+- The summary says what the plan does, no more: a repository is said
+  mounted or cloned as its clone makes it.
 
 Examples
 
@@ -840,21 +912,26 @@ Examples
   repository, rm true, no prompt.
 - "a new session idk with 4 agent panes in a grid": session "idk",
   layout grid, title "idk", four tasks of no repository, no prompt.
-- "a task tooling with unibox and incomm, open it as a new split": where
-  here, one task holding unibox and incomm, no prompt.
-- "a task on payments to fix the login": no session, no where - a new
-  tab - one task holding payments, prompt the fix.
+- "a task tooling with unibox and incomm, open it as a new split": no
+  where, one task holding unibox and incomm, no prompt.
+- "a task on payments to fix the login": no session, no where - where
+  the person is - one task holding payments, prompt the fix.
+- "a task on payments in a new tab": where tab, one task holding
+  payments.
 - "review payments for security with codex, write it up in /sec":
   one task holding payments, agent codex, prompt "Review the payments
   repository for security issues ... Write the findings to /sec/...".
-- "run the existing task for this project and branch here": where here,
+- "run the existing task for this project and branch here": no where,
   the one task with here true, resume true, no prompt; with two such
   tasks, both, resume true, choose true.
 - "continue the login task with codex": the task login, resume true,
   agent codex.
 - "feature x on payments and ledger, cloned, each in its own tab": two
-  tasks, each its repository with branch feature/x, clone true, layout
-  windows, prompts that say what of feature x each does.
+  tasks, each its repository with branch feature/x, clone true, where
+  tab, layout windows, prompts that say what of feature x each does.
+- "web on feat/x mounted, api cloned on feat/x": one task, repos
+  [{"repo": "web", "branch": "feat/x"}, {"repo": "api", "branch":
+  "feat/x", "clone": true}].
 - "fix the login in web, reading the api as it is": one task holding web
   with branch fix/login and api with none.
 `

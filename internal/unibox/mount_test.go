@@ -570,3 +570,32 @@ func TestACheckoutsBranchesAreListedAndOneItsForgeHasIsFollowed(t *testing.T) {
 		t.Fatalf("%q %v", up, err)
 	}
 }
+
+// TestACheckoutClonedAloneIsClonedFromItsOrigin: beside mounted ones, a
+// checkout said to clone is its forge's, by the checkout's name, and its
+// branch is never looked for among the host's.
+func TestACheckoutClonedAloneIsClonedFromItsOrigin(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "notification-hub")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range [][]string{{"init", "-q", "-b", "trunk"}, {"remote", "add", "origin", "https://forge.example.com/x/hub.git"}} {
+		if b, err := exec.Command("git", append([]string{"-C", dir}, a...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, b)
+		}
+	}
+	req, err := ownInputs(context.Background(), Request{Repositories: []RepoInput{{Source: dir, Branch: "private/x", Clone: true, Push: true}, {Source: dir}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := req.Repositories[0]; in.Source != SourceURL(context.Background(), dir) || !strings.Contains(in.Source, "forge.example.com/x/hub") || in.Name != "notification-hub" {
+		t.Fatalf("%+v", in)
+	}
+	if in := req.Repositories[1]; in.Source != dir || in.Name != "" {
+		t.Fatalf("one said nothing of its own changed: %+v", in)
+	}
+	if _, err := ownInputs(context.Background(), Request{Repositories: []RepoInput{{Source: t.TempDir(), Clone: true}}}); err == nil {
+		t.Fatal("a directory of no origin was cloned")
+	}
+}

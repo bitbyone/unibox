@@ -104,7 +104,7 @@ func (r rexLauncher) Open(ctx context.Context, o Opening, terminals []Terminal) 
 			_ = r.run(ctx, []string{"api", "call", "-s", sessionID, "session.set_block_label", label})
 			continue
 		}
-		args := append([]string{"run", "--focus=false", "--shell=none", "--json", "--label", t.Title}, start...)
+		args := append([]string{"run", "--shell=none", "--json", "--label", t.Title}, start...)
 		if sessionID != "" {
 			args = append(args, "-s", sessionID)
 		}
@@ -120,6 +120,11 @@ func (r rexLauncher) Open(ctx context.Context, o Opening, terminals []Terminal) 
 		}
 		if anchor != "" {
 			args = append(args, "-b", anchor, "--split="+step.Split, "--ratio", strconv.Itoa(step.Ratio))
+		}
+		if sessionID != "" || n > 0 {
+			// Rex goes to the first terminal in the session in use as it
+			// makes it; the others open behind it.
+			args = append(args, "--focus=false")
 		}
 		out, err := r.output(ctx, append(append(args, "--"), t.Command...))
 		if errs[step.Index] = err; err != nil {
@@ -137,26 +142,20 @@ func (r rexLauncher) Open(ctx context.Context, o Opening, terminals []Terminal) 
 			blocks[step.Index] = made.Blocks[0]
 		}
 	}
-	r.focus(ctx, sessionID, blocks, steps)
+	if sessionID != "" {
+		r.focus(ctx, sessionID, blocks, steps)
+	}
 	return errs
 }
 
-// focus goes to the terminal of a plan nearest the person: the first one
-// made, which a split here is beside them, a tab is in their session, and
-// a session's first is its first window; a new session is shown first.
+// focus shows a new session and goes to its first terminal.
 func (r rexLauncher) focus(ctx context.Context, sessionID string, blocks []string, steps []Placement) {
 	for _, step := range steps {
-		block := blocks[step.Index]
-		if block == "" {
-			continue
-		}
-		if sessionID != "" {
+		if block := blocks[step.Index]; block != "" {
 			_ = r.run(ctx, []string{"do", "session.select", "session_id=" + sessionID})
 			_ = r.run(ctx, []string{"focus", "-s", sessionID, block})
 			return
 		}
-		_ = r.run(ctx, []string{"focus", block})
-		return
 	}
 }
 

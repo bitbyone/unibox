@@ -4,8 +4,12 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"slices"
@@ -91,7 +95,7 @@ is taken for a flag.`, RunE: func(cmd *cobra.Command, args []string) error {
 // refused, say - the session runs all the same.
 func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandbox, t api.Task) (unibox.SessionExtra, error) {
 	return func(ctx context.Context, b api.Sandbox, t api.Task) (unibox.SessionExtra, error) {
-		br := &unibox.Broker{Paths: o.paths, Launcher: unibox.FindLauncher(), Unibox: o.exe(), From: t.Name(), Sandbox: b.Name,
+		br := &unibox.Broker{Paths: o.paths, Launcher: unibox.FindLauncher(), Unibox: o.exe(), From: t.Name(), Sandbox: b.Name, Check: o.checkPlanned,
 			Catalog: func() (unibox.Catalog, error) { return o.manager.Catalog(b.Env, b.Name, t.Name()) }}
 		dir, err := br.Start()
 		if err != nil {
@@ -180,7 +184,7 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 		return fmt.Errorf("plan %s is %s already", id, sp.Status)
 	}
 	fmt.Fprintf(o.output, "from task %s\n", sp.From)
-	fmt.Fprint(o.output, planText(sp.Plan))
+	fmt.Fprint(o.output, planText(sp.Plan, false))
 	if !o.canAsk() {
 		return fmt.Errorf("plan %s is decided at a terminal: unibox plan %s", id, id)
 	}
@@ -245,7 +249,9 @@ func (o *options) askPlan(p *unibox.Plan, extra []pick) (string, error) {
 
 // planText is a plan as the person reads it before approving: each task,
 // where it goes, what it holds and what its agent is told.
-func planText(p unibox.Plan) string {
+// planText is a plan as the person reads it before approving; inPlace
+// says its one task takes over the terminal it is read in.
+func planText(p unibox.Plan, inPlace bool) string {
 	var b strings.Builder
 	title := "Plan"
 	if p.Summary != "" {
@@ -277,7 +283,11 @@ func planText(p unibox.Plan) string {
 		if !t.Resume {
 			repos := []string{}
 			for _, r := range t.Repos {
-				repos = append(repos, r.Repo+branchSuffix(r.Branch))
+				repo := r.Repo + branchSuffix(r.Branch)
+				if t.Cloned(r) {
+					repo += " (cloned)"
+				}
+				repos = append(repos, repo)
 			}
 			if len(repos) == 0 {
 				repos = append(repos, "no repository")
@@ -285,9 +295,6 @@ func planText(p unibox.Plan) string {
 			fmt.Fprintf(&b, "  repos: %s", strings.Join(repos, ", "))
 			if t.Branch != "" {
 				fmt.Fprintf(&b, "  branch %s", t.Branch)
-			}
-			if t.Clone {
-				fmt.Fprint(&b, "  cloned")
 			}
 			if t.Rm {
 				fmt.Fprint(&b, "  removed when it ends")
@@ -312,10 +319,13 @@ func planText(p unibox.Plan) string {
 	switch {
 	case p.Session != "":
 		fmt.Fprintf(&b, "\nin a new session %s", p.Session)
-	case p.Where == "here":
-		fmt.Fprint(&b, "\nhere, split from your terminal")
-	default:
+	case !p.Here():
 		fmt.Fprint(&b, "\nin a new tab of this session")
+	case inPlace:
+		fmt.Fprint(&b, "\nhere, in this terminal\n\n")
+		return b.String()
+	default:
+		fmt.Fprint(&b, "\nhere, split from your terminal")
 	}
 	switch p.Layout {
 	case "columns":
@@ -391,6 +401,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 	if err != nil {
 		return err
 	}
+	replans := 0
 	for {
 		var plan unibox.Plan
 		err := o.spinning(func(progress func(string)) (err error) {
@@ -408,7 +419,25 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		if err != nil {
 			return err
 		}
-		fmt.Fprint(o.output, planText(plan))
+		// What would refuse a task once started goes back to the agent,
+		// twice at most; then the person reads it beside the plan.
+		var refused error
+		_ = o.spinning(func(progress func(string)) error {
+			progress("checking the tasks")
+			refused = o.checkPlanned(ctx, plan)
+			return nil
+		})
+		if refused != nil && replans < 2 {
+			replans++
+			fmt.Fprintln(o.log, refused)
+			before := plan
+			req.Before, req.Change = &before, refused.Error()
+			continue
+		}
+		fmt.Fprint(o.output, planText(plan, plan.InPlace()))
+		if refused != nil {
+			fmt.Fprintf(o.log, "%s\n\n", refused)
+		}
 		launcher := unibox.FindLauncher()
 		choice := "start"
 		if !o.yes {
@@ -439,6 +468,9 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			req.Before, req.Change = &before, err.Error()
 			continue
 		}
+		if plan.InPlace() {
+			return o.runHere(ctx, plan.Tasks[0])
+		}
 		if launcher == nil {
 			return o.printPlanCommands(plan)
 		}
@@ -447,6 +479,63 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		}
 		return nil
 	}
+}
+
+// runHere starts a plan's one task in the terminal unibox do was asked
+// in, which it takes over until the task's session ends; the interrupt
+// the person presses there is the task's.
+func (o *options) runHere(ctx context.Context, t unibox.PlannedTask) error {
+	c := exec.CommandContext(ctx, o.exe(), t.RunArgs()...)
+	c.Dir, c.Stdin, c.Stdout, c.Stderr = o.paths.PlanDir(), os.Stdin, os.Stdout, os.Stderr
+	signal.Ignore(os.Interrupt)
+	defer signal.Reset(os.Interrupt)
+	err := c.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		// The task said what went wrong already.
+		return &reportedError{exit.ExitCode()}
+	}
+	return err
+}
+
+// asked are needs a task's start asks the person about, in its terminal,
+// rather than a plan's mistakes.
+var asked = map[string]bool{"arg_missing": true, "author_missing": true, "network_policy": true, "uncommitted": true, "local_commits": true}
+
+// checkPlanned checks each new task of a plan as unibox task check would, so
+// what would refuse it once started - a branch it cannot have, a checkout
+// it cannot clone - is said before the person approves it.
+func (o *options) checkPlanned(ctx context.Context, p unibox.Plan) error {
+	for _, t := range p.Tasks {
+		args := t.CheckArgs()
+		if args == nil {
+			continue
+		}
+		c := exec.CommandContext(ctx, o.exe(), append(args, "--json")...)
+		c.Dir = o.paths.PlanDir()
+		out, err := c.Output()
+		// Ready and needs, or what failed, as check --json writes either.
+		var said struct {
+			api.Check
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		}
+		switch {
+		case json.Unmarshal(out, &said) != nil:
+			return fmt.Errorf("task %s: unibox task check said nothing it reads: %v", t.Name, err)
+		case said.Message != "":
+			if !asked[said.Code] {
+				return fmt.Errorf("task %s: %s", t.Name, said.Message)
+			}
+		default:
+			for _, n := range said.Needs {
+				if !n.Warning && !asked[n.Code] {
+					return fmt.Errorf("task %s: %s: %s", t.Name, cmp.Or(n.Repository, n.Code), n.Message)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // printPlanCommands says the commands that start a plan, where unibox

@@ -230,6 +230,10 @@ func replaceTask(b *api.Sandbox, t api.Task) {
 // resolveForTask resolves a request's repositories for task self, or a new
 // one for "", the other tasks there are in state.
 func resolveForTask(ctx context.Context, req Request, state State, self string) ([]api.Repository, error) {
+	req, err := ownInputs(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	repos, needs, err := ResolveRepositories(ctx, req)
 	if err != nil {
 		return nil, err
@@ -246,9 +250,9 @@ func resolveForTask(ctx context.Context, req Request, state State, self string) 
 	if err = checkNeeds(needs); err != nil {
 		return nil, err
 	}
-	// A repository asked alone to push gets its branch on the forge: made
-	// there for a clone, pushed from the host for a mounted checkout, once
-	// it is on it. One with no forge is refused before a checkout moves.
+	// A repository asked alone to push gets its branch on the forge where
+	// the forge lacks it: made there for a clone, pushed from the host for
+	// a mounted checkout, once it is on it. One with no forge is refused before a checkout moves.
 	push := req.names(func(in RepoInput) bool { return in.Push && !in.Context })
 	for _, r := range repos {
 		if !push[r.Name] {
@@ -273,6 +277,15 @@ func resolveForTask(ctx context.Context, req Request, state State, self string) 
 	}
 	if len(push) > 0 {
 		these := slices.DeleteFunc(slices.Clone(repos), func(r api.Repository) bool { return !push[r.Name] })
+		// A branch the forge has is left as it is there: what the host
+		// has of it beyond is the person's to push.
+		these = slices.DeleteFunc(these, func(r api.Repository) bool {
+			if r.HostPath == "" || r.URL == "" {
+				return false
+			}
+			_, tip, err := remoteRefs(ctx, r.HostPath, r.URL, r.Branch)
+			return err == nil && tip != ""
+		})
 		if err = pushRepositories(ctx, these, nil); err != nil {
 			return nil, err
 		}

@@ -221,14 +221,14 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 | `--agent <name>` | `claude`, `codex`, `copilot` or `opencode`, when the sandbox has it (default: the task's last, else the env's) |
 | `--task <name>` | the task's name, unique across sandboxes (default: first repository and a digest) |
 | `--mount` | mount the host's directories (default for directories) |
-| `--clone` | clone from the forge inside the sandbox |
+| `--clone` | clone from the forge inside the sandbox; after a `--repo`, that repository only |
 | `--repo <[dirname=]source>` | a directory, HTTPS URL or a name of the env's index; repeat for several |
 | `--defaults` | take also the index's repositories that say `default: on`, as `task new` picks them (those that say `always` come anyway) |
 | `--only` | take only the repositories named, not even those that say `always` |
 | `--bare` | a task of no repository, a directory of its own, named by `--task` or with a name made up |
 | `--branch <name>` | before all `--repo`: shared branch; after one: that repository's (default: current branch, or the forge's default) |
 | `--author "Name <email>"` | commit author |
-| `--push` | push the selected local branches first; create a missing one from local HEAD (or a URL's default tip); never forces |
+| `--push` | push the selected local branches first; create a missing one from local HEAD (or a URL's default tip); never forces; after a `--repo`, only that repository's branch, made on the forge when missing |
 | `--ignore-local` | use the forge's version despite local changes |
 
 ### `unibox do`
