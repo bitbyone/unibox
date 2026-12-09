@@ -110,7 +110,7 @@ $ unibox task new
   [dim]•[/]  web       work     clone  feat/pricing  [ok]yes[/]   The web front end
 
 [dim]3 picked · branch feat/pricing in 1, pushed from 1[/]
-[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] recent · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 - The branch typed applies to the repositories worked in. A pushed branch

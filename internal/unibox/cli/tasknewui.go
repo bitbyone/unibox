@@ -36,6 +36,8 @@ type taskRepo struct {
 	local, top, origin, current                        string
 	// source is a recent one's path or address, as it was recorded.
 	source string
+	// expanded shows the whole of what it is, in the ABOUT column.
+	expanded bool
 }
 
 // mounted says whether the task mounts the repository from the host.
@@ -49,9 +51,12 @@ func (r taskRepo) cloneURL() string {
 	return r.repo.URL
 }
 
-// about is what a row says of its repository.
-func (r taskRepo) about() string {
-	about := cmp.Or(r.repo.Description, r.repo.URL)
+// about is what a row says of its repository, on one line.
+func (r taskRepo) about() string { return oneLine(r.aboutText()) }
+
+// aboutText is what a row says of its repository, its paragraphs kept.
+func (r taskRepo) aboutText() string {
+	about := cmp.Or(strings.TrimSpace(r.repo.Description), r.repo.URL)
 	switch {
 	case r.host:
 		about = "your checkout, mounted from the host: " + tildePath(r.top)
@@ -361,6 +366,10 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = min(m.cursor, max(len(m.visible())-1, 0))
 			m.note = "forgot " + r.name
 		}
+	case "e":
+		if under >= 0 {
+			m.rows[under].expanded = !m.rows[under].expanded
+		}
 	case "b":
 		m.editing, m.input = "branch", m.branch
 	case "t":
@@ -453,7 +462,7 @@ func (m taskPickModel) View() string {
 				keys = append(keys, "a", "add to index", "d", "forget")
 			}
 		}
-		keys = append(keys, "/", "search")
+		keys = append(keys, "e", "expand", "/", "search")
 		if m.adding != "" {
 			keys = append(keys, "enter", "add them", "q", "cancel")
 		} else {
@@ -462,6 +471,7 @@ func (m taskPickModel) View() string {
 		help = helpLines(m.width, keys...)
 	}
 	table := [][]string{{"", "REPO", "ROLE", "FROM", "BRANCH", "PUSH", "ABOUT"}}
+	abouts := make([]string, 0, len(visible))
 	for _, i := range visible {
 		r := m.rows[i]
 		box := portHelp.Render("•")
@@ -485,12 +495,38 @@ func (m taskPickModel) View() string {
 				push = portOn.Render("yes")
 			}
 		}
-		about := r.about()
+		about := r.aboutText()
 		if r.local != "" && r.top == "" {
 			about = portErr.Render("no such directory: " + r.repo.URL)
 		}
-		table = append(table, []string{box, r.name, role, from, branch, push, about})
+		abouts = append(abouts, about)
+		table = append(table, []string{box, r.name, role, from, branch, push, ""})
 	}
+	// ABOUT gets what the other columns leave of the terminal's width: a
+	// row is one line, the whole of it shown under e - in that column
+	// alone, the rows after it moved down. starts are where each row's
+	// lines begin.
+	room := aboutRoom(table, m.width)
+	starts := make([]int, len(abouts))
+	cells := [][]string{table[0]}
+	for k, about := range abouts {
+		starts[k] = len(cells) - 1
+		row := table[k+1]
+		if !m.rows[visible[k]].expanded {
+			row[6] = ansi.Truncate(oneLine(about), room, "…")
+			cells = append(cells, row)
+			continue
+		}
+		for n, l := range aboutLines(about, room) {
+			if n == 0 {
+				row[6] = l
+				cells = append(cells, row)
+				continue
+			}
+			cells = append(cells, []string{"", "", "", "", "", "", l})
+		}
+	}
+	table = cells
 	if len(m.rows) == 0 {
 		lines = append(lines, portHelp.Render("  the index names no repositories; unibox repo add names one"))
 	} else if len(visible) == 0 && m.recentCount() > 0 && !m.showRecent && m.query == "" {
@@ -498,11 +534,21 @@ func (m taskPickModel) View() string {
 	} else if len(visible) == 0 {
 		lines = append(lines, portHelp.Render("  nothing matches"))
 	} else {
-		rows := strings.Split(strings.TrimSuffix(drawTable(table, m.cursor), "\n"), "\n")
+		at := starts[min(m.cursor, len(starts)-1)]
+		last := len(table) - 2
+		if m.cursor+1 < len(starts) {
+			last = starts[m.cursor+1] - 1
+		}
+		rows := strings.Split(strings.TrimSuffix(drawTable(table, at), "\n"), "\n")
 		body := rows[1:]
 		// The lines above, the header, the lines of how many more, the
-		// summary, a note and the keys take the rest.
-		first, end := rowWindow(len(body), m.cursor, listRoom(m.height, len(lines)+len(help)+6))
+		// summary, a note and the keys take the rest; a row expanded shows
+		// from its first line, as much of it as there is room for.
+		space := listRoom(m.height, len(lines)+len(help)+6)
+		first, end := rowWindow(len(body), last, space)
+		if at < first {
+			first, end = at, min(at+max(space, 1), len(body))
+		}
 		lines = append(append(lines, rows[0]), scrolled(body[first:end], first, end, len(body))...)
 	}
 	summary := fmt.Sprintf("%d picked", picked)
@@ -991,4 +1037,41 @@ func (o *options) confirmBranch(cmd *cobra.Command, m taskPickModel) error {
 		return fmt.Errorf("%s; pick another branch", said)
 	}
 	return nil
+}
+
+// aboutWidth is the ABOUT column's width where the terminal's is not known.
+const aboutWidth = 100
+
+// aboutRoom is how wide the ABOUT column of a table may be for a line not
+// to wrap: the terminal's width less the other columns, the gaps between
+// them and the cursor's mark.
+func aboutRoom(table [][]string, width int) int {
+	if width <= 0 {
+		return aboutWidth
+	}
+	used := 2
+	for col := range len(table[0]) - 1 {
+		w := 0
+		for _, row := range table {
+			w = max(w, lipgloss.Width(row[col]))
+		}
+		used += w + 2
+	}
+	return max(width-1-used, 20)
+}
+
+// aboutLines are what a repository is, its paragraphs kept, wrapped to
+// width.
+func aboutLines(about string, width int) []string {
+	var out []string
+	for _, p := range strings.Split(about, "\n") {
+		if p = oneLine(p); p == "" {
+			continue
+		}
+		out = append(out, strings.Split(ansi.Wrap(p, width, " "), "\n")...)
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
 }

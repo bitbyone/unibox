@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/tobola/unibox/internal/unibox"
 	"github.com/tobola/unibox/internal/unibox/api"
 )
@@ -263,5 +265,58 @@ func TestANewTaskOfNothingPickedIsADirectoryOfItsOwn(t *testing.T) {
 	var empty tea.Model = taskPickModel{env: "dev", existing: map[string]bool{}, bare: "calm-heron"}
 	if v := empty.View(); !strings.Contains(v, "the index names no repositories") {
 		t.Fatalf("%s", v)
+	}
+}
+
+// TestARepositorysAboutIsOneLineUntilExpanded: what a repository is, of
+// several paragraphs, is one line cut to the terminal's width; e shows it
+// whole in the ABOUT column, the row after it moved down, and e again
+// folds it.
+func TestARepositorysAboutIsOneLineUntilExpanded(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("Access is the access-control service of the platform. ", 6) + "\n\n" +
+		strings.Repeat("Its own terms are rules, grantees and credentials. ", 4) + "the end."
+	repos := map[string]unibox.IndexedRepo{
+		"access": {URL: "https://forge.example.com/x/access.git", Description: long, Default: unibox.RepoOn},
+		"web":    {URL: "https://forge.example.com/x/web.git", Description: "The web.", Default: unibox.RepoOn},
+	}
+	var tm tea.Model = taskPickModel{env: "dev", rows: taskRows(context.Background(), repos), existing: map[string]bool{}}
+	tm, _ = tm.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	rowsOf := func(v string) []string {
+		var out []string
+		for _, l := range strings.Split(v, "\n") {
+			if strings.Contains(l, "the access-control") || strings.Contains(l, "grantees") || strings.Contains(l, "the end.") || strings.Contains(l, "The web.") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	v := tm.View()
+	for _, l := range strings.Split(v, "\n") {
+		if w := lipgloss.Width(l); w >= 120 {
+			t.Fatalf("a line wraps (%d): %q", w, l)
+		}
+	}
+	if got := rowsOf(v); len(got) != 2 || !strings.HasSuffix(strings.TrimSpace(ansi.Strip(got[0])), "…") {
+		t.Fatalf("each repository is one line, cut: %q", got)
+	}
+	tm = taskKeys(tm, "e")
+	v = tm.View()
+	got := rowsOf(v)
+	if len(got) < 4 || !strings.Contains(got[len(got)-2], "the end.") || !strings.Contains(got[len(got)-1], "The web.") {
+		t.Fatalf("expanded, the whole of it shows, web after it: %s", v)
+	}
+	first := ansi.Strip(got[0])
+	at := lipgloss.Width(first[:strings.Index(first, "Access is")])
+	if at < 10 {
+		t.Fatalf("no ABOUT column: %q", got)
+	}
+	for _, l := range got[1 : len(got)-1] {
+		if plain := ansi.Strip(l); len(plain) < at || strings.TrimSpace(plain[:at]) != "" || plain[at] == ' ' {
+			t.Fatalf("a line of it left the ABOUT column: %q", l)
+		}
+	}
+	if got := rowsOf(taskKeys(tm, "e").View()); len(got) != 2 {
+		t.Fatalf("e again folds it: %q", got)
 	}
 }
