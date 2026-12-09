@@ -412,7 +412,7 @@ func TestWhatIsPickedStandsInAPanelAbove(t *testing.T) {
 	check("adrs", "api spec web", "api")
 	tm = taskKeys(tm, " ", "j", " ")
 	check("adrs api web", "spec", "spec")
-	if v := ansi.Strip(tm.View()); !regexp.MustCompile(`\[1\] picked · 3\n(.*\n){3}  \[2\] to pick from · 1\n> •  spec`).MatchString(v) {
+	if v := ansi.Strip(tm.View()); !regexp.MustCompile(`\[1\] picked · 3\n(.*\n){3}\n  \[2\] to pick from · 1\n> •  spec`).MatchString(v) {
 		t.Fatalf("%s", v)
 	}
 	tm = taskKeys(tm, "1")
@@ -423,4 +423,26 @@ func TestWhatIsPickedStandsInAPanelAbove(t *testing.T) {
 	check("adrs web", "api spec", "api")
 	tm = taskKeys(tm, "1", "k", "k", "2", "1")
 	check("adrs web", "api spec", "adrs")
+}
+
+// TestEscKeepsASearchThenClearsItThenLeaves: esc after typing a search
+// keeps it, as enter does; the next clears it and the third leaves.
+func TestEscKeepsASearchThenClearsItThenLeaves(t *testing.T) {
+	t.Parallel()
+	repos := map[string]unibox.IndexedRepo{"spec": {URL: "https://forge.example.com/x/spec.git", Default: unibox.RepoOff}}
+	var tm tea.Model = taskPickModel{env: "dev", rows: taskRows(context.Background(), repos), existing: map[string]bool{}}
+	tm = taskKeys(tm, "/", "s")
+	esc := func() taskPickModel {
+		tm, _ = tm.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		return tm.(taskPickModel)
+	}
+	if m := esc(); m.filtering || m.query != "s" || m.gaveUp {
+		t.Fatalf("first esc: %+v", m)
+	}
+	if m := esc(); m.query != "" || m.gaveUp {
+		t.Fatalf("second esc: %+v", m)
+	}
+	if m := esc(); !m.gaveUp {
+		t.Fatalf("third esc: %+v", m)
+	}
 }

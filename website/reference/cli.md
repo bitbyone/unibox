@@ -289,7 +289,7 @@ unibox task rm <task> [--force]
   picked, on its own branch until `b` types one; one whose forge the index
   names takes that repository's place and name. At a terminal one screen, what is picked in a panel above the rest - `1`
   and `2` go between them - `space` pick, `c` work/context, `m` mount or clone a checkout, `b` the branch of those
-  worked in, `t` the task's name, `p` push a row's branch, `/` search -
+  worked in, `t` the task's name, `p` push a row's branch, `/` search (`esc` keeps the search, a second clears it, a third leaves) -
   the repositories your tasks have held too - `r` hide or show those recent ones, listed first among those to pick from, the newest first,
   `a` add the recent one under the cursor to the index, `enter` start; each row shows
   the branch it gets (`default` for the forge's default) and whether it is

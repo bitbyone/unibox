@@ -124,6 +124,7 @@ $ unibox task new
   [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                always · Architecture decisions
   [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  feat/pricing  [ok]yes[/]   Payments service
   [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      context  clone  default             Product specification
+
   [key][2][/] [b]to pick from · 2[/]
 [blue]>[/] [dim]•[/]  [b]api       ~/code/api                            work     mount  feat/pricing  no[/]
   [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  feat/pricing  [ok]yes[/]   The web front end

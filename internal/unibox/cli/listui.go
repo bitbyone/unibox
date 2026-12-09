@@ -145,9 +145,8 @@ func (m listModel) filter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyCtrlC:
 		m.done = true
 		return m, tea.Quit
-	case tea.KeyEsc:
-		m.filtering, m.query, m.cursor = false, "", 0
-	case tea.KeyEnter:
+	case tea.KeyEsc, tea.KeyEnter:
+		// Either keeps the filter: esc again clears it, and a third leaves.
 		m.filtering = false
 	case tea.KeyBackspace:
 		if r := []rune(m.query); len(r) > 0 {
@@ -283,12 +282,15 @@ func (m listModel) View() string {
 	case m.pending != nil:
 		foot = []string{fmt.Sprintf(m.pending.confirm+" [y/N]", m.id())}
 	case m.filtering:
-		foot = helpLines(m.width, "↑/↓", "move", "enter", "keep the filter", "esc", "clear it")
+		foot = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
 	default:
 		if m.note != "" {
 			foot = strings.Split(m.note, "\n")
 		}
 		help := []string{"↑/↓ j/k", "move", "/", "filter"}
+		if m.query != "" {
+			help = append(help, "esc", "clear filter")
+		}
 		if len(m.tabs) > 1 {
 			help = append(help, "←/→ h/l", "tab")
 		}

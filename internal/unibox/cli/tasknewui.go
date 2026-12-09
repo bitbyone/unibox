@@ -301,9 +301,9 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.filtering {
 		switch key.Type {
-		case tea.KeyEsc:
-			m.filtering, m.query, m.cursor = false, "", 0
-		case tea.KeyEnter:
+		case tea.KeyEsc, tea.KeyEnter:
+			// Either keeps the filter: esc again clears it, and a third
+			// leaves, so an enter too many does not start the task.
 			m.filtering = false
 		case tea.KeyBackspace:
 			if r := []rune(m.query); len(r) > 0 {
@@ -545,7 +545,7 @@ func (m taskPickModel) View() string {
 	case m.editing != "":
 		help = helpLines(m.width, "enter", "keep it", "esc", "leave it as it was")
 	case m.filtering:
-		help = helpLines(m.width, "↑/↓", "move", "enter", "keep the filter", "esc", "clear it")
+		help = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
 	default:
 		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "p", "push", "b", "branch"}
 		if m.adding == "" {
@@ -558,6 +558,9 @@ func (m taskPickModel) View() string {
 			}
 		}
 		keys = append(keys, "e", "expand", "/", "search")
+		if m.query != "" {
+			keys = append(keys, "esc", "clear search")
+		}
 		if m.adding != "" {
 			keys = append(keys, "enter", "add them", "q", "cancel")
 		} else {
@@ -644,6 +647,10 @@ func (m taskPickModel) View() string {
 			first, end := aboutWindow(starts[:len(pickedRows)], m.top, len(upper), room+pickedRoom-1)
 			lines = append(lines, rows[0], label("1", fmt.Sprintf("picked · %d", len(pickedRows)), m.above))
 			lines = append(lines, scrolled(upper[first:end], first, end, len(upper))...)
+		}
+		// A blank line sets the panels apart, where the terminal has room.
+		if m.height <= 0 || listRoom(m.height, len(lines)+len(help)+6) > listMinLines {
+			lines = append(lines, "")
 		}
 		lines = append(lines, label("2", fmt.Sprintf("to pick from · %d", len(visible)), !m.above))
 		switch {

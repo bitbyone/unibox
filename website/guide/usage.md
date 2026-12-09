@@ -51,6 +51,7 @@ $ unibox task new .
   [ok]✓[/]  api       [dim]~/code/api[/]                            work     mount  fix/session-timeout        your checkout, mounted from the host
   [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                       always · Architecture decisions
   [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]                    Product specification
+
   [key][2][/] [b]to pick from · 2[/]
 [blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default                    Payments service[/]
   [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                    The web front end

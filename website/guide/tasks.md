@@ -177,6 +177,7 @@ $ unibox task
      REPO      LOCATION                              ROLE     FROM   BRANCH   PUSH  ABOUT
   [key][1][/] [dim]picked · 1[/]
   [ok]✓[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  default        The web front end
+
   [key][2][/] [b]to pick from · 2[/]
 [blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default        Payments service[/]
   [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]        Product specification
