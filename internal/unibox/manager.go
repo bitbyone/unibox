@@ -577,7 +577,7 @@ func (m *Manager) ensure(ctx context.Context, b *api.Sandbox, env Env, recreate,
 	if err = m.syncNetwork(ctx, b.Name); err != nil {
 		return err
 	}
-	m.progress("giving sandbox " + b.Name + " its tokens")
+	m.progress("checking the tokens of sandbox " + b.Name)
 	if err = m.syncSecrets(ctx, b, env); err != nil {
 		return err
 	}

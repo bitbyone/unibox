@@ -29,6 +29,11 @@ Ready for sbx 0.55.
   spec of its own - `unibox.index/v1`, `unibox.describe/v1` - which
   `unibox apply --spec` does alone, as it starts a task or carries out
   a plan saved. [Indexing and describing repositories](/guide/do#indexing-and-describing-repositories)
+- **An agent removes a repository from its own task**, as it adds one:
+  a plan of one `unibox.remove/v1` step, approved in a dialog - a mount
+  unmounted, a clone deleted once checked for unpushed work. What a task
+  holds changes through unibox alone; its agent clones nothing into it
+  by hand, and indexes a repository it is asked to clone first.
 - **An agent adds a repository to its own task.** "Add this repository
   here" is a plan of one `unibox.add/v1` step, approved in a dialog over
   the agent's terminal, after which the repository is in its directory,

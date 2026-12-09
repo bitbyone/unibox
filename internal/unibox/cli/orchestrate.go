@@ -503,6 +503,12 @@ func (o *options) applySteps(ctx context.Context, p unibox.Plan) error {
 			}
 			continue
 		}
+		if st.Remove != nil {
+			if err := o.applyRemove(ctx, *st.Remove); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := o.applyDescribe(ctx, *st.Describe); err != nil {
 			return err
 		}
@@ -566,6 +572,24 @@ func (o *options) applyAdd(ctx context.Context, s unibox.AddSpec) error {
 	}
 	for _, r := range added {
 		fmt.Fprintf(o.output, "added %s to task %s at %s/%s\n", r.Name, t.Name(), t.Directory, r.Name)
+	}
+	return nil
+}
+
+// applyRemove takes repositories out of a task, as its spec says, also
+// while its agent runs: a mount unmounted, a clone deleted once checked
+// for unpushed work, unless forced.
+func (o *options) applyRemove(ctx context.Context, s unibox.RemoveSpec) error {
+	for _, repo := range s.Repos {
+		err := o.spinning(func(progress func(string)) error {
+			progress("removing " + repo + " from task " + s.Task)
+			_, err := o.manager.RemoveRepository(ctx, s.Task, repo, s.Force)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("removing %s from task %s: %w", repo, s.Task, err)
+		}
+		fmt.Fprintf(o.output, "removed %s from task %s\n", repo, s.Task)
 	}
 	return nil
 }

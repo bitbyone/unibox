@@ -109,6 +109,12 @@ directory at once, the session going on. Outside Rex the plan waits, and
 the agent tells you to approve it with `unibox plan ID`. A plan still
 waiting when the agent's session ends is rejected.
 
+So with taking one out - "remove ai-meetup-ng-app from this task": a
+plan of one step that removes it, a mount unmounted, a clone deleted once
+checked for work the forge lacks. Asked to clone a repository here, the
+agent indexes it first where your index lacks it, then plans it added:
+what a task holds changes through unibox alone, never by hand.
+
 ## Planning in a conversation
 
 For work you would rather talk through, `unibox do --chat "..."` starts

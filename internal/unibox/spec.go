@@ -22,13 +22,14 @@ const (
 	IndexSpecKind    = "unibox.index/v1"
 	DescribeSpecKind = "unibox.describe/v1"
 	AddSpecKind      = "unibox.add/v1"
+	RemoveSpecKind   = "unibox.remove/v1"
 )
 
 // SpecKinds are the specs unibox reads.
-var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind, AddSpecKind}
+var SpecKinds = []string{RunSpecKind, PlanSpecKind, IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpecKind}
 
 // stepKinds are the kinds a plan's step is.
-var stepKinds = []string{IndexSpecKind, DescribeSpecKind, AddSpecKind}
+var stepKinds = []string{IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpecKind}
 
 // RunSpec is a task as unibox run --spec starts it. Name null has one made
 // up; Sandbox null is the env's; Agent, Model and Effort null are the
@@ -269,12 +270,53 @@ func (s AddSpec) check(at string) error {
 	return checkRepos(at, s.Repos, true)
 }
 
+// RemoveSpec takes repositories out of a task there is, by the names the
+// task holds them by, also while its agent runs: a mounted checkout is
+// unmounted, never deleted; a clone is deleted once checked for work the
+// forge lacks, unless Force discards it.
+type RemoveSpec struct {
+	Kind  string   `json:"kind"`
+	Task  string   `json:"task"`
+	Repos []string `json:"repos"`
+	Force bool     `json:"force"`
+}
+
+func (s RemoveSpec) check(at string) error {
+	switch {
+	case s.Kind != RemoveSpecKind:
+		return fmt.Errorf("%s: kind is %s", at, RemoveSpecKind)
+	case !plannedName.MatchString(s.Task):
+		return fmt.Errorf("%s: task names the task to remove from", at)
+	case len(s.Repos) == 0:
+		return fmt.Errorf("%s: repos says what to remove", at)
+	}
+	seen := map[string]bool{}
+	for _, r := range s.Repos {
+		if seen[r] || strings.TrimSpace(r) == "" {
+			return fmt.Errorf("%s: %q is said twice, or is empty", at, r)
+		}
+		seen[r] = true
+	}
+	return nil
+}
+
+// ReadRemoveSpec reads a spec taking repositories out of a task, every
+// field said.
+func ReadRemoveSpec(data []byte) (RemoveSpec, error) {
+	var s RemoveSpec
+	if err := readShaped(data, removeFields, &s); err != nil {
+		return s, err
+	}
+	return s, s.check("spec")
+}
+
 // Step is a plan's step: a spec of one of the kinds a plan does before
 // its blocks open.
 type Step struct {
 	Index    *IndexSpec
 	Describe *DescribeSpec
 	Add      *AddSpec
+	Remove   *RemoveSpec
 }
 
 func (s Step) MarshalJSON() ([]byte, error) {
@@ -283,6 +325,8 @@ func (s Step) MarshalJSON() ([]byte, error) {
 		return json.Marshal(s.Index)
 	case s.Add != nil:
 		return json.Marshal(s.Add)
+	case s.Remove != nil:
+		return json.Marshal(s.Remove)
 	}
 	return json.Marshal(s.Describe)
 }
@@ -304,6 +348,9 @@ func (s *Step) UnmarshalJSON(data []byte) error {
 	case AddSpecKind:
 		s.Add = &AddSpec{}
 		return json.Unmarshal(data, s.Add)
+	case RemoveSpecKind:
+		s.Remove = &RemoveSpec{}
+		return json.Unmarshal(data, s.Remove)
 	}
 	return fmt.Errorf("a step's kind is one of %s, not %q", strings.Join(stepKinds, ", "), k.Kind)
 }
@@ -506,6 +553,7 @@ var (
 	indexFields    = []field{{"kind", false}, {"env", false}, {"name", false}, {"url", false}, {"description", true}}
 	describeFields = []field{{"kind", false}, {"env", false}, {"repos", false}, {"agent", true}}
 	addFields      = []field{{"kind", false}, {"task", false}, {"repos", false}}
+	removeFields   = []field{{"kind", false}, {"task", false}, {"repos", false}, {"force", false}}
 )
 
 // exactly refuses an object that lacks one of its fields, says one it has
@@ -692,6 +740,8 @@ func ReadPlan(data []byte) (Plan, error) {
 			_, err = exactly(sm, describeFields, at)
 		case AddSpecKind:
 			err = shapeAdd(sm, at)
+		case RemoveSpecKind:
+			_, err = exactly(sm, removeFields, at)
 		default:
 			err = fmt.Errorf("%s: kind is one of %s", at, strings.Join(stepKinds, ", "))
 		}
@@ -848,6 +898,10 @@ func (p Plan) CheckTree() error {
 			}
 		case st.Add != nil:
 			if err := st.Add.check(at); err != nil {
+				return err
+			}
+		case st.Remove != nil:
+			if err := st.Remove.check(at); err != nil {
 				return err
 			}
 		default:

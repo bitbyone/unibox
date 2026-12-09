@@ -255,6 +255,22 @@ func (c Catalog) CheckSteps(steps []Step) error {
 			indexed[step.Env+"/"+step.Name] = true
 			continue
 		}
+		if rm := st.Remove; rm != nil {
+			i := slices.IndexFunc(c.Tasks, func(t CatalogTask) bool { return t.Name == rm.Task })
+			if i < 0 {
+				return fmt.Errorf("%s: there is no task %s to remove from; the catalog's tasks are the ones there are", at, rm.Task)
+			}
+			task := c.Tasks[i]
+			for _, r := range rm.Repos {
+				if !slices.ContainsFunc(task.Repos, func(h CatalogTaskRepo) bool { return h.Name == r }) {
+					return fmt.Errorf("%s: task %s holds no repository %s; its repositories are named as the catalog's task has them", at, task.Name, r)
+				}
+			}
+			if len(rm.Repos) >= len(task.Repos) {
+				return fmt.Errorf("%s: that is every repository of task %s; a task holds one at least - remove the task instead", at, task.Name)
+			}
+			continue
+		}
 		if add := st.Add; add != nil {
 			i := slices.IndexFunc(c.Tasks, func(t CatalogTask) bool { return t.Name == add.Task })
 			if i < 0 {
@@ -956,10 +972,21 @@ const taskWords = `- This task - $UNIBOX_TASK, the catalog's context.task, one o
   tasks - is the one you work in: "this", "this project", "these
   repositories" and "this branch" in what the person asks mean its
   repositories and their branches.
-- To add a repository to this task - "add X here", "take X too",
-  "přidej si sem X" - put a plan of one step, ` + AddSpecKind + ` for
-  $UNIBOX_TASK, and blocks []: once the person approves it, it is in
-  your directory, beside the others. Never clone it yourself instead.
+- What this task holds changes through unibox alone, never by hand:
+  unibox knows what each task holds by what it added. Never clone a
+  repository into it yourself, nor delete or unmount one of its
+  directories.
+  - To add one - "add X here", "clone X here", "take X too", "naklonuj
+    si sem X", "přidej si sem X" - ask unibox of it (POST /resolve); one
+    the env's index lacks, index it at once (POST /repos), describing
+    it not unless asked; then put a plan of one step, ` + AddSpecKind + `
+    for $UNIBOX_TASK, and blocks []. Approved, it is in your directory,
+    beside the others.
+  - To remove one - "remove X from this task", "drop X", "odeber X" -
+    put a plan of one step, ` + RemoveSpecKind + ` for $UNIBOX_TASK, X as
+    this task holds it, force false, and blocks []. A clone with work
+    the forge lacks is refused: say so, and let the person push it, or
+    say to discard it, which is force true.
 - Origin is your own terminal, where you run: in a plan you put, origin
   is always null, and the tasks open beside it or elsewhere.
 - A repository the person names by its address - a forge's URL - you
@@ -1125,6 +1152,13 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
     while its agent runs: they appear in its directory once done. repos
     are as a task's spec has them, each with its source and branch, and
     none the task holds already.
+  - {"kind": "` + RemoveSpecKind + `", "task": "...", "repos": [...], "force":
+    false} - takes repositories out of a task there is, by the names the
+    task holds them by, also while its agent runs: a mounted checkout is
+    unmounted, never deleted; a clone is deleted once checked for work
+    the forge lacks, and refused while there is some. force true
+    discards that work - only when the person says to. A task keeps one
+    repository at least.
 - blocks: where the terminals open; [] for a plan that opens none, as
   one of steps alone.
 - A forge's group or organisation the person names - "every repository

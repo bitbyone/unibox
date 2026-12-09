@@ -880,9 +880,10 @@ func TestAStepAddsRepositoriesToATaskThereIs(t *testing.T) {
 	if _, err := ReadAddSpec([]byte(strings.Replace(string(data), `"task":"refunds",`, "", 1))); err == nil || !strings.Contains(err.Error(), "task is missing") {
 		t.Fatalf("%v", err)
 	}
-	if !strings.Contains(TaskSpawnInstructions, AddSpecKind+` for
-  $UNIBOX_TASK`) || !strings.Contains(TaskSpawnInstructions, "Still\n  pending after") {
-		t.Error("a task's agent is not told how to add to its task, or to wait on")
+	for _, want := range []string{AddSpecKind + "\n    for $UNIBOX_TASK", RemoveSpecKind + " for $UNIBOX_TASK", "Never clone a\n  repository into it yourself", "Still\n  pending after"} {
+		if !strings.Contains(TaskSpawnInstructions, want) {
+			t.Errorf("a task's agent is not told %q", want)
+		}
 	}
 }
 
@@ -912,5 +913,41 @@ func TestAPlanPutSaysHowThePersonIsAsked(t *testing.T) {
 	br.Close()
 	if sp, err := paths.LoadPlan(put.ID); err != nil || sp.Status != "rejected" || len(sp.Results) != 1 {
 		t.Fatalf("%+v %v", sp, err)
+	}
+}
+
+// TestAStepRemovesRepositoriesFromATask: by the names the task holds them
+// by, one at least left to it; forced only as said.
+func TestAStepRemovesRepositoriesFromATask(t *testing.T) {
+	t.Parallel()
+	c := catalogFixture()
+	c.Tasks[0].Repos = []CatalogTaskRepo{{Name: "ledger", Source: "ledger"}, {Name: "payments", Source: "payments"}}
+	remove := func(task string, repos ...string) Step {
+		return Step{Remove: &RemoveSpec{Kind: RemoveSpecKind, Task: task, Repos: repos}}
+	}
+	p := planOf()
+	p.Steps = []Step{remove("refunds", "ledger")}
+	if err := c.CheckPlan(&p); err != nil {
+		t.Fatal(err)
+	}
+	for want, step := range map[string]Step{
+		"no task audit":           remove("audit", "ledger"),
+		"holds no repository web": remove("refunds", "web"),
+		"every repository":        remove("refunds", "ledger", "payments"),
+		"said twice":              remove("refunds", "ledger", "ledger"),
+		"repos says what":         remove("refunds"),
+	} {
+		p := planOf()
+		p.Steps = []Step{step}
+		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	data, _ := json.Marshal(p.Steps[0])
+	if got, err := ReadRemoveSpec(data); err != nil || got.Task != "refunds" || got.Force {
+		t.Fatalf("%v %s", err, data)
+	}
+	if _, err := ReadRemoveSpec([]byte(strings.Replace(string(data), `,"force":false`, "", 1))); err == nil || !strings.Contains(err.Error(), "force is missing") {
+		t.Fatalf("%v", err)
 	}
 }

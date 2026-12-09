@@ -2,7 +2,7 @@
 
 A spec says what unibox is to do as one JSON object: every field said,
 `null` where it has no value, and no other field. What a spec does is
-read off it, not off defaults. There are five, told apart by `kind`:
+read off it, not off defaults. There are six, told apart by `kind`:
 
 - **`unibox.run/v1`** - one task, as `unibox run --spec` starts it.
 - **`unibox.index/v1`** - one repository to name in your index.
@@ -10,8 +10,9 @@ read off it, not off defaults. There are five, told apart by `kind`:
   session.
 - **`unibox.add/v1`** - repositories added to a task there is, also while
   its agent runs.
+- **`unibox.remove/v1`** - repositories taken out of a task there is.
 - **`unibox.plan/v1`** - what `unibox do` puts to you: steps, each an
-  index, describe or add spec, then tasks laid out in terminals, each a
+  index, describe, add or remove spec, then tasks laid out in terminals, each a
   `unibox.run/v1` spec - the same objects as alone.
 
 `unibox validate --spec` checks any of them, doing nothing; `unibox apply
@@ -123,6 +124,23 @@ terminal in Rex. Elsewhere the plan waits, and the agent tells you to
 approve it with `unibox plan ID`; a plan still waiting when its session
 ends is rejected.
 
+## Repositories to remove from a task: `unibox.remove/v1`
+
+```json
+{ "kind": "unibox.remove/v1", "task": "ai-meetup", "repos": ["ai-meetup-ng-app"], "force": false }
+```
+
+Takes repositories out of a task there is, by the names the task holds
+them by, as `unibox task rm-repo` does - also while its agent runs. A
+mounted checkout is unmounted, never deleted; a clone is deleted once
+checked for work the forge lacks, and refused while there is some, unless
+`force` discards it. A task keeps one repository at least.
+
+An agent asked to remove a repository from its task puts a plan of this
+one step for `$UNIBOX_TASK`, approved as an addition is. What a task
+holds changes through unibox alone: its agent never clones a repository
+into it, nor deletes or unmounts one, by hand.
+
 ## A plan: `unibox.plan/v1`
 
 ```json
@@ -156,7 +174,7 @@ ends is rejected.
 | `kind` | `unibox.plan/v1` |
 | `summary` | what the plan does, in a line |
 | `concerns` | what does not hold in what was asked, a sentence each; a plan with any cannot be started |
-| `steps` | `unibox.index/v1`, `unibox.describe/v1` and `unibox.add/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
+| `steps` | `unibox.index/v1`, `unibox.describe/v1`, `unibox.add/v1` and `unibox.remove/v1` specs, done in order before any block opens; `[]` for none. A step, or a task of the plan, holds a repository an earlier step indexes by its name |
 | `blocks` | where the terminals open, a tree; `[]` for a plan of steps alone |
 
 Started, a plan does its steps, in order, then opens its blocks.

@@ -149,7 +149,7 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 			return invalid(err)
 		}
 		specs = []unibox.RunSpec{s}
-	case unibox.IndexSpecKind, unibox.DescribeSpecKind, unibox.AddSpecKind:
+	case unibox.IndexSpecKind, unibox.DescribeSpecKind, unibox.AddSpecKind, unibox.RemoveSpecKind:
 		var st unibox.Step
 		env := ""
 		switch kind {
@@ -165,6 +165,12 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 				return invalid(err)
 			}
 			st.Add, env = &s, o.manager.EnvOfTask(s.Task)
+		case unibox.RemoveSpecKind:
+			s, err := unibox.ReadRemoveSpec(data)
+			if err != nil {
+				return invalid(err)
+			}
+			st.Remove, env = &s, o.manager.EnvOfTask(s.Task)
 		default:
 			s, err := unibox.ReadDescribeSpec(data)
 			if err != nil {
@@ -225,6 +231,10 @@ func (o *options) checkStep(ctx context.Context, st unibox.Step) unibox.StepVali
 			v.Ready = false
 			v.Needs = append(v.Needs, api.Need{Code: "forge_unreachable", Repository: s.Name, Message: fmt.Sprintf("the forge does not answer for %s: %v", s.URL, err)})
 		}
+		return v
+	}
+	if rm := st.Remove; rm != nil {
+		v.Kind, v.Name = rm.Kind, rm.Task
 		return v
 	}
 	if add := st.Add; add != nil {
@@ -309,6 +319,9 @@ from this one. A plan saved is started again, no agent asked.`, RunE: func(cmd *
 		case unibox.AddSpecKind:
 			s, _ := unibox.ReadAddSpec(data)
 			err = o.applyAdd(ctx, s)
+		case unibox.RemoveSpecKind:
+			s, _ := unibox.ReadRemoveSpec(data)
+			err = o.applyRemove(ctx, s)
 		default:
 			s, _ := unibox.ReadDescribeSpec(data)
 			err = o.applyDescribe(ctx, s)
@@ -544,6 +557,16 @@ func stepText(st unibox.Step, where repoPlacer) string {
 		line := fmt.Sprintf("index %s  %s  %s\n", portOn.Render(s.Name), clonePath.Render(s.URL), portHelp.Render("env "+s.Env+", taken by no task unasked"))
 		if s.Description != nil && *s.Description != "" {
 			line += portHelp.Render("       "+*s.Description) + "\n"
+		}
+		return line
+	}
+	if rm := st.Remove; rm != nil {
+		line := fmt.Sprintf("remove from task %s:\n", portOn.Render(rm.Task))
+		for _, r := range rm.Repos {
+			line += "       " + r + portHelp.Render(" · a mount unmounted, never deleted; a clone deleted once checked for unpushed work") + "\n"
+		}
+		if rm.Force {
+			line += portErr.Render("       forced: a clone's unpushed work is discarded") + "\n"
 		}
 		return line
 	}
