@@ -430,7 +430,7 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "p":
 		if under >= 0 {
 			if m.rows[under].context {
-				m.note = "a context repository keeps its branch, and nothing is pushed there"
+				m.note = "a context repository keeps its branch, and makes none on the remote"
 				return m, nil
 			}
 			m.rows[under].push = !m.rows[under].push
@@ -587,7 +587,7 @@ func (m taskPickModel) View() string {
 	case m.filtering:
 		help = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
 	default:
-		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "b", "branch", "B", "branch of all picked", "p", "push"}
+		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "b", "branch", "B", "branch of picked", "p", "remote"}
 		if m.adding == "" {
 			keys = append(keys, "t", "task name")
 		}
@@ -608,7 +608,7 @@ func (m taskPickModel) View() string {
 		}
 		help = helpLines(m.width, keys...)
 	}
-	table := [][]string{{"", "REPO", "LOCATION", "ROLE", "FROM", "BRANCH", "PUSH", "ABOUT"}}
+	table := [][]string{{"", "REPO", "LOCATION", "ROLE", "FROM", "BRANCH", "REMOTE", "ABOUT"}}
 	order := append(slices.Clone(pickedRows), visible...)
 	abouts := make([]string, 0, len(order))
 	for _, i := range order {
@@ -632,11 +632,11 @@ func (m taskPickModel) View() string {
 		case !own:
 		case r.onForge(b):
 			// The forge has it: nothing to make there.
-			push = portHelp.Render("-")
+			push = portHelp.Render("exists")
 		case r.push:
-			push = portOn.Render("yes")
+			push = portOn.Render("create")
 		default:
-			push = portHelp.Render("no")
+			push = portHelp.Render("local")
 		}
 		about := r.aboutText()
 		if r.local != "" && r.top == "" {
@@ -716,7 +716,7 @@ func (m taskPickModel) View() string {
 		summary += " · the task is a directory of its own"
 	}
 	if made > 0 {
-		summary += fmt.Sprintf(" · new branches in %d, pushed from %d", made, pushed)
+		summary += fmt.Sprintf(" · new branches in %d, created on the remote in %d", made, pushed)
 	}
 	if there > 0 {
 		summary += fmt.Sprintf(" · branches there are in %d", there)

@@ -290,11 +290,12 @@ unibox task rm <task> [--force]
   names takes that repository's place and name. At a terminal one screen, what is picked in a panel above the rest - `1`
   and `2` go between them - `space` pick, `c` work/context, `m` mount or clone a checkout, `b` the branch of the row under the cursor (picking it), `B` the
   branch of every picked one worked in - each offering the branches the
-  repository has, filtered as typed - `t` the task's name, `p` push a row's branch, `/` search (`esc` keeps the search, a second clears it, a third leaves) -
+  repository has, filtered as typed - `t` the task's name, `p` whether a row's branch is created on the remote, `/` search (`esc` keeps the search, a second clears it, a third leaves) -
   the repositories your tasks have held too - `r` hide or show those recent ones, listed first among those to pick from, the newest first,
   `a` add the recent one under the cursor to the index, `enter` start; each row shows
   the branch it gets (`default` for the forge's default, `from → new` for
-  one made) and whether it is pushed (`-` for one the forge has), and the
+  one made) and under REMOTE whether it is created on the forge (`create`), made
+  locally alone (`local`) or there already (`exists`), and the
   task's name stands at the top; a forge is asked for its branches only as
   one is typed for it. As it starts, a branch typed without them listed
   that exists already in a repository worked in is asked about (`--yes`

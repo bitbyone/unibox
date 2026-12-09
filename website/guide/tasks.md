@@ -172,16 +172,16 @@ $ unibox task
 [dim]... r on login ...[/]
 [blue]Add repositories to task login[/]
 
-     REPO      LOCATION                              ROLE     FROM   BRANCH   PUSH  ABOUT
+     REPO      LOCATION                              ROLE     FROM   BRANCH   REMOTE  ABOUT
   [key][1][/] [dim]picked · 1[/]
-  [ok]✓[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  default        The web front end
+  [ok]✓[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  default          The web front end
 
   [key][2][/] [b]to pick from · 2[/]
-[blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default        Payments service[/]
-  [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]        Product specification
+[blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default          Payments service[/]
+  [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]          Product specification
 
 [dim]1 picked[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of all picked · [key]p[/] push · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
 adding 1 repositories to task login
 added web to task login at /work/login/web
 ```

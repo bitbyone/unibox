@@ -45,18 +45,18 @@ $ unibox task new .
 
   task    [dim]generated from its repositories and branches[/]
 
-     REPO      LOCATION                              ROLE     FROM   BRANCH               PUSH  ABOUT
+     REPO      LOCATION                              ROLE     FROM   BRANCH               REMOTE  ABOUT
   [key][1][/] [dim]picked · 3[/]
-  [ok]✓[/]  api       [dim]~/code/api[/]                            work     mount  fix/session-timeout        your checkout, mounted from the host
-  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                       always · Architecture decisions
-  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]                    Product specification
+  [ok]✓[/]  api       [dim]~/code/api[/]                            work     mount  fix/session-timeout          your checkout, mounted from the host
+  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                         always · Architecture decisions
+  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]                      Product specification
 
   [key][2][/] [b]to pick from · 2[/]
-[blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default                    Payments service[/]
-  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                    The web front end
+[blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default                      Payments service[/]
+  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                      The web front end
 
 [dim]3 picked[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of all picked · [key]p[/] push · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 [Repository index](./repos) explains the roles and defaults.

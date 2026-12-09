@@ -96,7 +96,7 @@ func TestANewTasksScreenShowsWhatEachRepositoryGetsAndTheTasksName(t *testing.T)
 	fresh.rows = slices.Clone(m.rows)
 	tm = taskKeys(tm, "B", "feat/x", "enter", "b", "feat/x", "enter")
 	v := tm.View()
-	if !strings.Contains(v, "context  clone  main") || !regexp.MustCompile(`spec .*feat/x( …)? +yes`).MatchString(v) || !strings.Contains(v, "new branches in 3, pushed from 3") {
+	if !strings.Contains(v, "context  clone  main") || !regexp.MustCompile(`spec .*feat/x( …)? +create`).MatchString(v) || !strings.Contains(v, "new branches in 3, created on the remote in 3") {
 		t.Fatalf("%s", v)
 	}
 	if v := taskKeys(fresh, "j", "j", "j", " ").View(); !regexp.MustCompile(`spec  https://forge.example.com/biz/spec.git +work     clone  default`).MatchString(v) {
@@ -128,7 +128,7 @@ func TestANewTasksScreenShowsWhatEachRepositoryGetsAndTheTasksName(t *testing.T)
 	}
 	// A context one has nothing to push.
 	tm = taskKeys(got, "k", "k", "k", "p")
-	if !strings.Contains(tm.View(), "nothing is pushed there") {
+	if !strings.Contains(tm.View(), "makes none on the remote") {
 		t.Fatalf("%s", tm.View())
 	}
 	got = tm.(taskPickModel)
@@ -320,7 +320,7 @@ func TestARepositorysAboutIsOneLineUntilExpanded(t *testing.T) {
 	rowsOf := func(v string) []string {
 		var out []string
 		for _, l := range strings.Split(v, "\n") {
-			if strings.Contains(l, "the access-control") || strings.Contains(l, "grantees") || strings.Contains(l, "the end.") || strings.Contains(l, "The web.") {
+			if strings.Contains(l, "the access-control") || strings.Contains(l, "grantees") || strings.Contains(l, "end.") || strings.Contains(l, "The web.") {
 				out = append(out, l)
 			}
 		}
@@ -338,7 +338,7 @@ func TestARepositorysAboutIsOneLineUntilExpanded(t *testing.T) {
 	tm = taskKeys(tm, "e")
 	v = tm.View()
 	got := rowsOf(v)
-	if len(got) < 4 || !strings.Contains(got[len(got)-2], "the end.") || !strings.Contains(got[len(got)-1], "The web.") {
+	if len(got) < 4 || !strings.Contains(got[len(got)-2], "end.") || !strings.Contains(got[len(got)-1], "The web.") {
 		t.Fatalf("expanded, the whole of it shows, web after it: %s", v)
 	}
 	first := ansi.Strip(got[0])

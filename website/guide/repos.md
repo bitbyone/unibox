@@ -103,8 +103,12 @@ $ unibox repo
 
 `unibox task new` offers the index on one screen. Each row shows where the
 repository comes from (`clone` or `mount`), its role, the branch it will
-get - `default` for the forge's default branch - and whether that branch
-is pushed. What is picked stands in a panel of its own above the rest,
+get - `default` for the forge's default branch - and, under REMOTE, what
+becomes of that branch on the forge: `create`, made there as the task
+starts; `local`, in the sandbox's clone or your checkout alone; `exists`,
+there already. `p` switches between `create` and `local`. It says nothing
+to the agent: whether it pushes later is up to its instructions and its
+token. What is picked stands in a panel of its own above the rest,
 in the order picked - a few rows of it, scrolled to the one last picked -
 so it is seen whatever the list below; `1` and `2` go between the two
 panels, each keeping its row. LOCATION says where a repository is: your checkout on this
@@ -118,18 +122,18 @@ $ unibox task new
 
   task    [dim]generated from its repositories and branches[/]
 
-     REPO      LOCATION                              ROLE     FROM   BRANCH                PUSH  ABOUT
+     REPO      LOCATION                              ROLE     FROM   BRANCH                REMOTE  ABOUT
   [key][1][/] [dim]picked · 3[/]
-  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                        always · Architecture decisions
-  [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  [dim]main → [/]feat/pricing   [ok]yes[/]   Payments service
-  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]                     Product specification
+  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                          always · Architecture decisions
+  [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  [dim]main → [/]feat/pricing   [ok]create[/]  Payments service
+  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]                       Product specification
 
   [key][2][/] [b]to pick from · 2[/]
-[blue]>[/] [dim]•[/]  [b]api       ~/code/api                            work     mount  main[/]
-  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                     The web front end
+[blue]>[/] [dim]•[/]  [b]api       ~/code/api                            work       mount  main[/]
+  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                       The web front end
 
-[dim]3 picked · new branches in 1, pushed from 1[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of all picked · [key]p[/] push · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[dim]3 picked · new branches in 1, created on the remote in 1[/]
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 - Each repository gets its own branch: `b` types the one under the
@@ -140,10 +144,10 @@ $ unibox task new
   <branch>` when none has the name; `↑/↓` choose, `tab` completes, `ctrl+u`
   clears and enter with nothing typed leaves the repository its own.
 - BRANCH shows a branch to be made as `from → new`: a checkout's from the
-  branch it is on, as `git switch -c` makes it; a pushed clone's from the
-  forge's default, where it is made; one not pushed from its `ref`, in
+  branch it is on, as `git switch -c` makes it; a `create` clone's from the
+  forge's default, where it is made; a `local` one from its `ref`, in
   the sandbox's clone alone. A branch the forge has already is shown as it
-  is, PUSH `-`: there is nothing to make there.
+  is, REMOTE `exists`: there is nothing to make there.
 - A context repository keeps its `ref`, or takes a branch it has with `b`;
   `B` leaves it be.
 - A generated task name follows the first repository you picked by hand
