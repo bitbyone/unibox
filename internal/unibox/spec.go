@@ -61,6 +61,21 @@ const (
 	SourceMount = "mount"
 )
 
+// SpecValidation is what unibox validate says of a spec: each task's
+// needs, and whether all are ready.
+type SpecValidation struct {
+	APIVersion int              `json:"api_version"`
+	Kind       string           `json:"kind"`
+	Ready      bool             `json:"ready"`
+	Tasks      []TaskValidation `json:"tasks"`
+}
+
+type TaskValidation struct {
+	Name  string     `json:"name"`
+	Ready bool       `json:"ready"`
+	Needs []api.Need `json:"needs"`
+}
+
 // TaskName is a spec's task name, or "" for one unibox makes up.
 func (s RunSpec) TaskName() string {
 	if s.Name == nil {

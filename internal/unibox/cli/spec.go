@@ -62,21 +62,6 @@ func (o *options) checkSpec(ctx context.Context, s unibox.RunSpec) (unibox.Reque
 	return req, append(needs, check.Needs...), nil
 }
 
-// specValidation is what unibox validate says of a spec: each task's
-// needs, and whether all are ready.
-type specValidation struct {
-	APIVersion int              `json:"api_version"`
-	Kind       string           `json:"kind"`
-	Ready      bool             `json:"ready"`
-	Tasks      []taskValidation `json:"tasks"`
-}
-
-type taskValidation struct {
-	Name  string     `json:"name"`
-	Ready bool       `json:"ready"`
-	Needs []api.Need `json:"needs"`
-}
-
 func (o *options) validateCommand() *cobra.Command {
 	var spec string
 	c := &cobra.Command{Use: "validate --spec <json|file|->", Args: cobra.NoArgs, Short: "Check a task's or a plan's spec as unibox run and unibox do would, starting nothing", Long: `Checks a spec - ` + unibox.RunSpecKind + `, a task as unibox run --spec
@@ -92,49 +77,13 @@ task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE
 		if err != nil {
 			return err
 		}
-		kind, err := unibox.SpecKind(data)
-		if err != nil {
-			return unibox.Fail(4, "spec_invalid", "%v", err)
-		}
-		result := specValidation{APIVersion: api.Version, Kind: kind, Ready: true, Tasks: []taskValidation{}}
-		specs := []unibox.RunSpec{}
-		if kind == unibox.RunSpecKind {
-			s, err := unibox.ReadRunSpec(data)
-			if err != nil {
-				return unibox.Fail(4, "spec_invalid", "%v", err)
-			}
-			c, err := o.manager.Catalog(s.Env, "", "")
-			if err != nil {
-				return err
-			}
-			if err := c.CheckSpec(s); err != nil {
-				return unibox.Fail(4, "spec_invalid", "%v", err)
-			}
-			specs = append(specs, s)
-		} else {
-			p, err := unibox.ReadPlan(data)
-			if err != nil {
-				return unibox.Fail(4, "spec_invalid", "%v", err)
-			}
-			var target unibox.Request
+		result, err := o.validateSpec(cmd.Context(), data, func(env string) (unibox.Catalog, error) {
+			target := unibox.Request{Env: env}
 			o.defaultTarget(&target)
-			c, err := o.manager.Catalog(target.Env, target.Sandbox, "")
-			if err != nil {
-				return err
-			}
-			if err := c.CheckPlan(&p); err != nil {
-				return unibox.Fail(4, "spec_invalid", "%v", err)
-			}
-			specs = p.Specs()
-		}
-		for _, s := range specs {
-			req, needs, err := o.checkSpec(cmd.Context(), s)
-			if err != nil {
-				return err
-			}
-			t := taskValidation{Name: cmpOr(req.Task, s.TaskName(), "(named by unibox)"), Ready: needsStatus(needs) == 0, Needs: needs}
-			result.Ready = result.Ready && t.Ready
-			result.Tasks = append(result.Tasks, t)
+			return o.manager.Catalog(target.Env, target.Sandbox, "")
+		})
+		if err != nil {
+			return err
 		}
 		if o.json {
 			if err := o.write(result); err != nil {
@@ -159,6 +108,56 @@ task. Nothing is started, nothing made. Exits 4 when a task is not ready.`, RunE
 	}}
 	c.Flags().StringVar(&spec, "spec", "", "The spec: its JSON, a file holding it, or - to read it from the standard input")
 	return c
+}
+
+// validateSpec checks a spec as unibox validate does, against the catalog
+// asked of catalog - of the env a task's spec names, or "" for a plan's
+// context - and says each task's needs; one that does not hold is an
+// error of code spec_invalid.
+func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(env string) (unibox.Catalog, error)) (unibox.SpecValidation, error) {
+	kind, err := unibox.SpecKind(data)
+	if err != nil {
+		return unibox.SpecValidation{}, unibox.Fail(4, "spec_invalid", "%v", err)
+	}
+	result := unibox.SpecValidation{APIVersion: api.Version, Kind: kind, Ready: true, Tasks: []unibox.TaskValidation{}}
+	var specs []unibox.RunSpec
+	if kind == unibox.RunSpecKind {
+		s, err := unibox.ReadRunSpec(data)
+		if err != nil {
+			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+		}
+		c, err := catalog(s.Env)
+		if err != nil {
+			return result, err
+		}
+		if err := c.CheckSpec(s); err != nil {
+			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+		}
+		specs = []unibox.RunSpec{s}
+	} else {
+		p, err := unibox.ReadPlan(data)
+		if err != nil {
+			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+		}
+		c, err := catalog("")
+		if err != nil {
+			return result, err
+		}
+		if err := c.CheckPlan(&p); err != nil {
+			return result, unibox.Fail(4, "spec_invalid", "%v", err)
+		}
+		specs = p.Specs()
+	}
+	for _, s := range specs {
+		req, needs, err := o.checkSpec(ctx, s)
+		if err != nil {
+			return result, err
+		}
+		t := unibox.TaskValidation{Name: cmpOr(req.Task, s.TaskName(), "(named by unibox)"), Ready: needsStatus(needs) == 0, Needs: needs}
+		result.Ready = result.Ready && t.Ready
+		result.Tasks = append(result.Tasks, t)
+	}
+	return result, nil
 }
 
 func cmpOr(values ...string) string {

@@ -392,6 +392,9 @@ type Broker struct {
 	// Check, when there is one, refuses a plan whose task would be refused
 	// once started, before the person is asked.
 	Check func(ctx context.Context, p Plan) error
+	// Validate, when there is one, checks a spec as unibox validate does,
+	// for an agent to check its plan before putting it.
+	Validate func(ctx context.Context, data []byte) (SpecValidation, error)
 
 	dir string
 	srv *http.Server
@@ -474,7 +477,7 @@ func (br *Broker) mux() *http.ServeMux {
 		}
 		// Origin is this session's terminal, where its agent runs.
 		if p.InPlace() != nil {
-			refuse(w, http.StatusUnprocessableEntity, fmt.Errorf("origin is the terminal of the session asking, where you run: its spec is null, and the tasks open beside it"))
+			refuse(w, http.StatusUnprocessableEntity, errOriginBusy)
 			return
 		}
 		c, err := br.Catalog()
@@ -508,6 +511,29 @@ func (br *Broker) mux() *http.ServeMux {
 		}
 		writeJSON(w, http.StatusAccepted, p)
 	})
+	mux.HandleFunc("POST /validate", func(w http.ResponseWriter, r *http.Request) {
+		if br.Validate == nil {
+			refuse(w, http.StatusNotImplemented, fmt.Errorf("unibox checks no spec here"))
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPlanBytes))
+		if err != nil {
+			refuse(w, http.StatusBadRequest, err)
+			return
+		}
+		if kind, _ := SpecKind(body); kind == PlanSpecKind {
+			if p, err := ReadPlan(body); err == nil && p.InPlace() != nil {
+				refuse(w, http.StatusUnprocessableEntity, errOriginBusy)
+				return
+			}
+		}
+		v, err := br.Validate(r.Context(), body)
+		if err != nil {
+			refuse(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, v)
+	})
 	mux.HandleFunc("GET /plans/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sp, err := br.Paths.LoadPlan(r.PathValue("id"))
 		// A session reads its own plans alone.
@@ -538,6 +564,10 @@ func (br *Broker) mux() *http.ServeMux {
 	})
 	return mux
 }
+
+// errOriginBusy refuses a plan put through a session's socket that runs a
+// task in origin, the session's own terminal.
+var errOriginBusy = fmt.Errorf("origin is the terminal of the session asking, where you run: its spec is null, and the tasks open beside it")
 
 func newPlanID() string {
 	b := make([]byte, 4)
@@ -582,6 +612,14 @@ with your work here meanwhile.
   source a plan names them by:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" http://unibox/catalog
+
+- Check a plan - or a task's spec - as unibox would before starting it,
+  putting nothing to the person: against the catalog, the forge's
+  branches and the person's checkouts. 200 says whether each task is
+  ready and what it needs; 422, what does not hold. Check before you
+  put a plan:
+
+      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @plan.json http://unibox/validate
 
 - Put the plan; the answer has its id:
 
@@ -636,8 +674,9 @@ not a mistake, nor something that would fail. Check what you can before
 you answer - the catalog (each checkout's current branch is in
 branches, each indexed repository's checkout in its path) and, where you
 can run commands, read-only ones alone: git ls-remote on a repository's
-URL for the branches the forge has, unibox's documentation. Never change
-anything, never start anything.
+URL for the branches the forge has, and unibox's validate, where you are
+told of it. Never change anything, never start anything. unibox checks
+the plan again itself, and asks you again with what does not hold.
 
 When something does not hold - a branch to work on that is not there, a
 new branch that is there already, a repository the env lacks, a checkout

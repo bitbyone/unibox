@@ -96,6 +96,9 @@ func (o *options) sessionHook(told string) func(ctx context.Context, b api.Sandb
 	return func(ctx context.Context, b api.Sandbox, t api.Task) (unibox.SessionExtra, error) {
 		br := &unibox.Broker{Paths: o.paths, Launcher: unibox.FindLauncher(), Unibox: o.exe(), From: t.Name(), Sandbox: b.Name, Check: o.checkPlanned,
 			Catalog: func() (unibox.Catalog, error) { return o.manager.Catalog(b.Env, b.Name, t.Name()) }}
+		br.Validate = func(ctx context.Context, data []byte) (unibox.SpecValidation, error) {
+			return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return br.Catalog() })
+		}
 		dir, err := br.Start()
 		if err != nil {
 			fmt.Fprintf(o.manager.Log, "unibox: the agent cannot start other tasks: %v\n", err)

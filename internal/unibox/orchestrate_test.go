@@ -276,6 +276,11 @@ func TestAnAgentProposesAndOnlyThePersonDecides(t *testing.T) {
 	launcher := &fakeLauncher{}
 	paths := Paths{Config: t.TempDir()}
 	br := &Broker{Paths: paths, Launcher: launcher, Unibox: "/bin/unibox", From: "refunds", Sandbox: "dev", Catalog: func() (Catalog, error) { return catalogFixture(), nil }}
+	validated := 0
+	br.Validate = func(_ context.Context, data []byte) (SpecValidation, error) {
+		validated++
+		return SpecValidation{Kind: PlanSpecKind, Ready: true, Tasks: []TaskValidation{}}, nil
+	}
 	dir, err := br.Start()
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +322,13 @@ func TestAnAgentProposesAndOnlyThePersonDecides(t *testing.T) {
 	// Origin is the asking session's terminal, where its agent runs.
 	if status, _ := call(http.MethodPost, "/plans", body(planOf(originOf(sp("a"))))); status != http.StatusUnprocessableEntity {
 		t.Fatalf("a task in the agent's own terminal: %d", status)
+	}
+	// A plan is checked without being put to the person.
+	if status, _ := call(http.MethodPost, "/validate", body(planOf(tabOf("refunds", paneOf(sp("refunds-api")))))); status != http.StatusOK || validated != 1 || len(launcher.beside) != 0 {
+		t.Fatalf("validate: %d, %d checked, %d asked", status, validated, len(launcher.beside))
+	}
+	if status, _ := call(http.MethodPost, "/validate", body(planOf(originOf(sp("a"))))); status != http.StatusUnprocessableEntity || validated != 1 {
+		t.Fatalf("validate a task in the agent's own terminal: %d", status)
 	}
 	status, p := call(http.MethodPost, "/plans", body(planOf(tabOf("refunds", paneOf(sp("refunds-api", taken("payments", SourceClone, "main")))))))
 	if status != http.StatusAccepted || p.Status != "pending" || p.ID == "" {
