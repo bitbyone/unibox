@@ -2,6 +2,7 @@ package unibox
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -315,5 +316,40 @@ func TestACheckoutOfARepositoryNamedByItsAddressIsMountedNotNamedAgain(t *testin
 	}
 	if r.LocalPath() != "" {
 		t.Fatal("a checkout gone is still mounted")
+	}
+}
+
+// TestACheckoutIsReadBackFromTheIndex: a checkout recorded for a repository
+// named by its address alone - as unagit names them - or with more said of
+// it is written into the index and read back from it by the next unibox.
+func TestACheckoutIsReadBackFromTheIndex(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	_, host := remoteFixture(t)
+	gitTest(t, host, "remote", "set-url", "origin", "git@gitlab.example.com:ng/api.git")
+	if err := m.SetRepo(Scope{}, "api", IndexedRepo{URL: "https://gitlab.example.com/ng/api.git"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetRepo(Scope{}, "web", IndexedRepo{URL: "https://gitlab.example.com/ng/web.git", Description: "the web"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordCheckout(Scope{}, "api", host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RecordCheckout(Scope{}, "web", host); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(m.Paths, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := again.Config.LoadEnv("dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api", "web"} {
+		if r := env.Repos[name]; r.LocalPath() == "" {
+			t.Fatalf("the checkout of %s was not read back: %+v", name, r)
+		}
 	}
 }

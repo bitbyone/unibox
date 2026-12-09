@@ -134,6 +134,8 @@ func (r *IndexedRepo) UnmarshalYAML(n *yaml.Node) error {
 				r.Description = v.Value
 			case "instructions":
 				r.Instructions = v.Value
+			case "checkout":
+				r.Checkout = v.Value
 			case "context":
 				on, ok := onOff(v.Value)
 				if !ok {
@@ -147,7 +149,7 @@ func (r *IndexedRepo) UnmarshalYAML(n *yaml.Node) error {
 				}
 				r.Default = d
 			default:
-				return fmt.Errorf("line %d: a repository says url, ref, default, context, description and instructions, not %s", k.Line, k.Value)
+				return fmt.Errorf("line %d: a repository says url, ref, default, context, description, instructions and checkout, not %s", k.Line, k.Value)
 			}
 		}
 		return nil
@@ -158,7 +160,7 @@ func (r *IndexedRepo) UnmarshalYAML(n *yaml.Node) error {
 // MarshalYAML writes a repository with its address alone as just that, as
 // a person would write it.
 func (r IndexedRepo) MarshalYAML() (any, error) {
-	if r.Ref == "" && r.Default == "" && r.Context == nil && r.Description == "" && r.Instructions == "" {
+	if r.Ref == "" && r.Default == "" && r.Context == nil && r.Description == "" && r.Instructions == "" && r.Checkout == "" {
 		return r.URL, nil
 	}
 	type plain IndexedRepo
