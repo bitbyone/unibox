@@ -121,7 +121,7 @@ $ unibox task new
   [dim]•[/]  web       work     clone  feat/pricing  [ok]yes[/]   The web front end
 
 [dim]3 picked · branch feat/pricing in 1, pushed from 1[/]
-[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 - The branch typed applies to the repositories worked in. A pushed branch
@@ -148,8 +148,11 @@ Every repository a task of yours has held - a checkout mounted or cloned,
 or a forge's address - is remembered with the env of the task's sandbox,
 the newest first, also after the task is gone. Only the env's own are
 offered: a sandbox of another env may reach neither the forge nor the
-secrets they need. The screen does not list them beside the index: `/` searches
-them with it, by name or path, and `r` shows them all. A recent one is
+secrets they need. The screen lists them beside the index, after what is
+picked and the newest first, ahead of the index's ones not used lately,
+as a new task most often goes on with what was just worked in; `r` hides
+them and shows them again, and `/` searches them either way, by name or
+path. A recent one is
 mounted when its checkout is still on this machine, else cloned; `m`
 switches a checkout between the two, cloning from its `origin`. `a` adds
 the one under the cursor to the env's index in your config.yaml, as

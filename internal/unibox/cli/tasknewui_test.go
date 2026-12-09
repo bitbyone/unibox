@@ -68,6 +68,14 @@ func TestANewTasksScreenShowsWhatEachRepositoryGetsAndTheTasksName(t *testing.T)
 		"web":  {URL: checkout, Default: unibox.RepoOn},
 	}
 	m := taskPickModel{env: "dev", rows: taskRows(context.Background(), repos), existing: map[string]bool{}}
+	// The picked ones first, each part by name.
+	var order []string
+	for _, r := range m.rows {
+		order = append(order, r.name)
+	}
+	if strings.Join(order, " ") != "adrs api web spec" {
+		t.Fatalf("%v", order)
+	}
 	var tm tea.Model = m
 	// The task is named by what is picked, mounted first, before anything
 	// is asked - after the first worked in, not the decisions every task
@@ -82,22 +90,23 @@ func TestANewTasksScreenShowsWhatEachRepositoryGetsAndTheTasksName(t *testing.T)
 	}
 	// The branch typed goes to the ones worked in, pushed unless told not;
 	// a context one keeps its ref, one with none its forge's default.
-	tm = taskKeys(tm, "b", "feat/x", "enter", "j", "j", " ")
+	tm = taskKeys(tm, "b", "feat/x", "enter", "j", "j", "j", " ")
 	v := tm.View()
 	if !strings.Contains(v, "context  clone  main") || !strings.Contains(v, "feat/x  yes") || !strings.Contains(v, "branch feat/x in 3, pushed from 3") {
 		t.Fatalf("%s", v)
 	}
 	fresh := m
 	fresh.rows = slices.Clone(m.rows)
-	if v := taskKeys(fresh, "j", "j", " ").View(); !strings.Contains(v, "spec  work     clone  default") {
+	if v := taskKeys(fresh, "j", "j", "j", " ").View(); !strings.Contains(v, "spec  work     clone  default") {
 		t.Fatalf("%s", v)
 	}
 	// spec, picked by hand, names the task now.
 	if got := tm.(taskPickModel); !strings.HasPrefix(got.taskName(), "spec-") {
 		t.Fatalf("%s", got.taskName())
 	}
-	// spec's branch made in the sandbox alone; web's left on the host.
-	tm = taskKeys(tm, "p", "j", "p")
+	// spec's branch made in the sandbox alone; web's, above it among the
+	// picked, left on the host.
+	tm = taskKeys(tm, "p", "k", "p")
 	got := tm.(taskPickModel)
 	ins := map[string]unibox.RepoInput{}
 	for _, in := range got.inputs() {
@@ -211,8 +220,13 @@ func TestRecentRepositoriesAreSearchedShownWhenAskedAndNamedInTheIndex(t *testin
 		return "for env dev", nil
 	}}
 	var tm tea.Model = m
-	if v := tm.View(); strings.Contains(v, "billing") || !strings.Contains(v, "r recent") {
-		t.Fatalf("recent shown before asked for:\n%s", v)
+	// Shown at once, as a new task most often goes on with them; r hides them.
+	if v := tm.View(); !strings.Contains(v, "billing") || !strings.Contains(v, "api-2") || !strings.Contains(v, "r hide recent") {
+		t.Fatalf("%s", v)
+	}
+	tm = taskKeys(tm, "r")
+	if v := tm.View(); strings.Contains(v, "billing") || !strings.Contains(v, "r show recent") {
+		t.Fatalf("recent shown when hidden:\n%s", v)
 	}
 	// A search finds it; picked, it stays in sight.
 	tm = taskKeys(tm, "/", "b", "i", "l", "enter", " ")
@@ -242,6 +256,25 @@ func TestRecentRepositoriesAreSearchedShownWhenAskedAndNamedInTheIndex(t *testin
 	tm = taskKeys(got, "j", "j", "d", "k", "d")
 	if v := tm.View(); len(forgot) != 1 || forgot[0] != "https://forge.example.com/y/api.git" || strings.Contains(v, "api-2") || !strings.Contains(v, "is the index's") {
 		t.Fatalf("%v\n%s", forgot, v)
+	}
+}
+
+func TestANewTaskOffersWhatIsPickedThenWhatTheEnvsTasksHeldNewestFirst(t *testing.T) {
+	t.Parallel()
+	rows := []taskRepo{
+		{name: "adrs", picked: true, repo: unibox.IndexedRepo{URL: "https://forge.example.com/arch/adrs.git"}},
+		{name: "api", repo: unibox.IndexedRepo{URL: "https://forge.example.com/x/api.git"}},
+		{name: "spec", repo: unibox.IndexedRepo{URL: "https://forge.example.com/biz/spec.git"}},
+		{name: "web", repo: unibox.IndexedRepo{URL: "https://forge.example.com/x/web.git"}},
+		{name: "billing", recent: true, source: "/src/billing", local: "/src/billing", top: "/src/billing"},
+	}
+	recent := []unibox.RecentRepo{{URL: "https://forge.example.com/x/web.git"}, {Path: "/src/billing"}, {URL: "https://forge.example.com/arch/adrs.git"}, {URL: "https://forge.example.com/x/api"}}
+	var order []string
+	for _, r := range orderTaskRows(rows, recent) {
+		order = append(order, r.name)
+	}
+	if strings.Join(order, " ") != "adrs web billing api spec" {
+		t.Fatalf("%v", order)
 	}
 }
 

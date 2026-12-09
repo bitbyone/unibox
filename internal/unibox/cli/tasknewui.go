@@ -97,10 +97,10 @@ type taskPickModel struct {
 	// context stands in the title's corner after the task's name: where
 	// commands work.
 	context string
-	// showRecent offers the recent repositories beside the index; a filter
-	// searches them either way. name has one named in the env's index,
-	// saying where.
-	showRecent    bool
+	// hideRecent hides the recent repositories offered beside the index; a
+	// filter searches them either way. name has one named in the env's
+	// index, saying where.
+	hideRecent    bool
 	name          func(name string, r unibox.IndexedRepo) (string, error)
 	forget        func(source string) error
 	note          string
@@ -121,7 +121,7 @@ func (m taskPickModel) visible() []int {
 	// A recent one picked stays in sight, so what the task takes is seen.
 	return slices.DeleteFunc(fuzzyFilter(m.query, texts), func(i int) bool {
 		r := m.rows[i]
-		return r.recent && !r.picked && !m.showRecent && m.query == ""
+		return r.recent && !r.picked && m.hideRecent && m.query == ""
 	})
 }
 
@@ -316,8 +316,8 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.rows[under].push = !m.rows[under].push
 		}
 	case "r":
-		m.showRecent, m.cursor = !m.showRecent, 0
-		if m.showRecent && m.recentCount() == 0 {
+		m.hideRecent, m.cursor = !m.hideRecent, 0
+		if !m.hideRecent && m.recentCount() == 0 {
 			m.note = "no task of yours has held a repository the index does not name"
 		}
 	case "m":
@@ -441,7 +441,7 @@ func (m taskPickModel) View() string {
 		}
 		lines = append(lines, cursorMark()+"/"+m.query+typing+"  "+portHelp.Render(fmt.Sprintf("%d of %d", len(visible), len(m.rows))), "")
 	}
-	if n := m.recentCount(); n > 0 && m.showRecent {
+	if n := m.recentCount(); n > 0 && !m.hideRecent {
 		lines = append(lines, portHelp.Render(fmt.Sprintf("  with %d recent repositories of your tasks; a adds one to the index", n)), "")
 	}
 	// The keys are known first, as the rows get the room they leave.
@@ -457,7 +457,7 @@ func (m taskPickModel) View() string {
 			keys = append(keys, "t", "task name")
 		}
 		if m.recentCount() > 0 {
-			keys = append(keys, "r", "recent")
+			keys = append(keys, "r", map[bool]string{true: "show recent", false: "hide recent"}[m.hideRecent])
 			if m.cursor < len(visible) && m.rows[visible[m.cursor]].recent {
 				keys = append(keys, "a", "add to index", "d", "forget")
 			}
@@ -506,7 +506,7 @@ func (m taskPickModel) View() string {
 	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[visible[k]].expanded }, m.width)
 	if len(m.rows) == 0 {
 		lines = append(lines, portHelp.Render("  the index names no repositories; unibox repo add names one"))
-	} else if len(visible) == 0 && m.recentCount() > 0 && !m.showRecent && m.query == "" {
+	} else if len(visible) == 0 && m.recentCount() > 0 && m.hideRecent && m.query == "" {
 		lines = append(lines, portHelp.Render("  the index names nothing to add; r shows the repositories your tasks have held"))
 	} else if len(visible) == 0 {
 		lines = append(lines, portHelp.Render("  nothing matches"))
@@ -580,6 +580,52 @@ func taskRows(ctx context.Context, repos map[string]unibox.IndexedRepo) []taskRe
 		}
 		rows = append(rows, row)
 	}
+	// The picked ones first, so what a task takes is seen without scrolling.
+	slices.SortStableFunc(rows, func(a, b taskRepo) int {
+		return cmp.Compare(b2i(!a.picked), b2i(!b.picked))
+	})
+	return rows
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// orderTaskRows puts first a checkout named to the task, then what is
+// picked, then what the env's tasks held, the newest first - of the index
+// or not - as a new task most often goes on with what was just worked in,
+// then the rest, each part in the order it had.
+func orderTaskRows(rows []taskRepo, recent []unibox.RecentRepo) []taskRepo {
+	used := func(r taskRepo) int {
+		for i, rec := range recent {
+			switch {
+			case r.source != "" && r.source == rec.Source(),
+				rec.Path != "" && (r.top == rec.Path || r.local == rec.Path),
+				rec.Path == "" && r.local == "" && rec.URL != "" && strings.TrimSuffix(r.cloneURL(), ".git") == strings.TrimSuffix(rec.URL, ".git"):
+				return i
+			}
+		}
+		return len(recent)
+	}
+	rank := func(r taskRepo) [2]int {
+		switch {
+		case r.host:
+			return [2]int{0, 0}
+		case r.picked:
+			return [2]int{1, 0}
+		}
+		if u := used(r); u < len(recent) {
+			return [2]int{2, u}
+		}
+		return [2]int{3, 0}
+	}
+	slices.SortStableFunc(rows, func(a, b taskRepo) int {
+		ra, rb := rank(a), rank(b)
+		return cmp.Or(cmp.Compare(ra[0], rb[0]), cmp.Compare(ra[1], rb[1]))
+	})
 	return rows
 }
 
@@ -698,7 +744,7 @@ func (o *options) pickTask(cmd *cobra.Command, env unibox.Env, adding *api.Task,
 		for name := range env.Repos {
 			taken[name] = true
 		}
-		rows = append(rows, recentRows(ctx, recent, rows, taken)...)
+		rows = orderTaskRows(append(rows, recentRows(ctx, recent, rows, taken)...), recent)
 	}
 	m := taskPickModel{env: env.Name, branch: branch, rows: rows, existing: o.taskNames(), context: o.contextCorner()}
 	m.bare = unibox.FreshTaskName(func(n string) bool { return m.existing[n] })
@@ -727,10 +773,6 @@ func (o *options) pickTask(cmd *cobra.Command, env unibox.Env, adding *api.Task,
 		if len(m.rows) == 0 {
 			return m, fmt.Errorf("task %s holds every repository env %s names; unibox repo add names another", m.adding, env.Name)
 		}
-	}
-	// With nothing of the index left to offer, the recent ones are.
-	if !slices.ContainsFunc(m.rows, func(r taskRepo) bool { return !r.recent }) {
-		m.showRecent = true
 	}
 	if o.accessible() {
 		labels, preset := []string{}, []string{}

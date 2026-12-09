@@ -180,15 +180,15 @@ $ unibox task
   [dim]•[/]  spec      [dim]context[/]  clone  [dim]default[/]             Product specification
 
 [dim]1 picked[/]
-[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]r[/] recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
 adding 1 repositories to task login
 added web to task login at /work/login/web
 ```
 
 A running agent sees the new directory at once; the next session's
 `AGENTS.md` lists it. Repositories your tasks have held before, beyond
-the index, are found with `/` or listed with `r` ([recent
-repositories](./repos#recent-repositories)).
+the index, are listed after what is picked, the newest first; `r` hides
+them ([recent repositories](./repos#recent-repositories)).
 
 Each row is mounted or cloned as `m` sets it, whatever the task's first
 repositories were. One comes out again with `u` in the task list, or:
