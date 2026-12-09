@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -347,7 +348,7 @@ func (o *options) applyPlan(ctx context.Context, data []byte) error {
 	if err := o.checkPlanned(ctx, p); err != nil {
 		return unibox.Fail(4, "plan_refused", "%v", err)
 	}
-	fmt.Fprint(o.output, planText(p))
+	fmt.Fprint(o.output, planText(p, o.repoPlace))
 	switch {
 	case len(p.Concerns) > 0:
 		return unibox.Fail(4, "plan_concerns", "the plan has concerns and cannot start")
@@ -426,7 +427,10 @@ func (o *options) askEdit(title, description, value string) (string, error) {
 
 // planText is a plan as the person reads it before approving: its
 // concerns, then where each terminal opens and the task it runs.
-func planText(p unibox.Plan) string {
+func planText(p unibox.Plan, where repoPlacer) string {
+	if where == nil {
+		where = plainPlace
+	}
 	var b strings.Builder
 	fmt.Fprintln(&b, listTitle.Render("Plan: "+p.Summary))
 	for _, c := range p.Concerns {
@@ -438,12 +442,12 @@ func planText(p unibox.Plan) string {
 	if len(p.Steps) > 0 {
 		fmt.Fprintf(&b, "\nfirst, in order:\n")
 		for i, st := range p.Steps {
-			fmt.Fprintf(&b, "  %d. %s", i+1, stepText(st))
+			fmt.Fprintf(&b, "  %d. %s", i+1, stepText(st, where))
 		}
 	}
 	for _, blk := range p.Blocks {
 		fmt.Fprintln(&b)
-		writeBlock(&b, blk, "", true)
+		writeBlock(&b, blk, "", true, where)
 	}
 	if len(p.Blocks) == 0 {
 		fmt.Fprintln(&b, portHelp.Render("\nopens no terminal"))
@@ -452,13 +456,13 @@ func planText(p unibox.Plan) string {
 	return b.String()
 }
 
-func writeBlock(b *strings.Builder, blk unibox.Block, indent string, root bool) {
+func writeBlock(b *strings.Builder, blk unibox.Block, indent string, root bool, where repoPlacer) {
 	in := indent + "  "
 	switch blk.Type {
 	case unibox.BlockSession:
 		fmt.Fprintf(b, "%snew session %s\n", indent, portOn.Render(blk.Name))
 		for _, c := range blk.Children {
-			writeBlock(b, c, in, false)
+			writeBlock(b, c, in, false, where)
 		}
 	case unibox.BlockTab:
 		what := "new tab"
@@ -466,7 +470,7 @@ func writeBlock(b *strings.Builder, blk unibox.Block, indent string, root bool) 
 			what = "tab"
 		}
 		fmt.Fprintf(b, "%s%s %s\n", indent, what, portOn.Render(blk.Title))
-		writeBlock(b, blk.Children[0], in, false)
+		writeBlock(b, blk.Children[0], in, false, where)
 	case unibox.BlockSplit:
 		if root {
 			fmt.Fprintf(b, "%shere, split from this terminal:\n", indent)
@@ -474,26 +478,26 @@ func writeBlock(b *strings.Builder, blk unibox.Block, indent string, root bool) 
 		}
 		fmt.Fprintf(b, "%s%s %s\n", indent, map[string]string{"columns": "side by side", "rows": "one above another"}[blk.Direction], portHelp.Render(unibox.Percents(blk.Sizes)))
 		for _, c := range blk.Children {
-			writeBlock(b, c, in, false)
+			writeBlock(b, c, in, false, where)
 		}
 	case unibox.BlockChoice:
 		fmt.Fprintf(b, "%sone of these, as you pick:\n", indent)
 		for i, c := range blk.Children {
 			fmt.Fprintf(b, "%s[%d]\n", in, i+1)
-			writeBlock(b, c, in+"  ", root)
+			writeBlock(b, c, in+"  ", root, where)
 		}
 	case unibox.BlockOrigin:
 		if blk.Spec == nil {
 			fmt.Fprintf(b, "%sthis terminal, as it is\n", indent)
 			return
 		}
-		writeTask(b, *blk.Spec, indent, "here, in this terminal")
+		writeTask(b, *blk.Spec, indent, "here, in this terminal", where)
 	case unibox.BlockPane:
-		writeTask(b, *blk.Spec, indent, "")
+		writeTask(b, *blk.Spec, indent, "", where)
 	}
 }
 
-func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string) {
+func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string, place repoPlacer) {
 	head := portOn.Render(s.TaskName()) + "  env " + s.Env
 	if s.Sandbox != nil && *s.Sandbox != "" {
 		head += ", sandbox " + *s.Sandbox
@@ -517,7 +521,7 @@ func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string) {
 		fmt.Fprintf(b, "%sno repository\n", in)
 	}
 	for _, r := range s.Repos {
-		fmt.Fprintf(b, "%s%s\n", in, repoText(r))
+		fmt.Fprintf(b, "%s%s\n", in, repoText(r, s.Env, "", place))
 	}
 	if strings.TrimSpace(s.Prompt) == "" {
 		if s.Resume {
@@ -535,9 +539,9 @@ func writeTask(b *strings.Builder, s unibox.RunSpec, indent, where string) {
 
 // stepText is a plan's step as the person reads it: a repository to index
 // for them, or repositories to describe.
-func stepText(st unibox.Step) string {
+func stepText(st unibox.Step, where repoPlacer) string {
 	if s := st.Index; s != nil {
-		line := fmt.Sprintf("index %s  %s  %s\n", portOn.Render(s.Name), s.URL, portHelp.Render("env "+s.Env+", taken by no task unasked"))
+		line := fmt.Sprintf("index %s  %s  %s\n", portOn.Render(s.Name), clonePath.Render(s.URL), portHelp.Render("env "+s.Env+", taken by no task unasked"))
 		if s.Description != nil && *s.Description != "" {
 			line += portHelp.Render("       "+*s.Description) + "\n"
 		}
@@ -546,7 +550,7 @@ func stepText(st unibox.Step) string {
 	if add := st.Add; add != nil {
 		line := fmt.Sprintf("add to task %s:\n", portOn.Render(add.Task))
 		for _, r := range add.Repos {
-			line += "       " + repoText(r) + "\n"
+			line += "       " + repoText(r, "", add.Task, where) + "\n"
 		}
 		return line
 	}
@@ -558,10 +562,51 @@ func stepText(st unibox.Step) string {
 	return fmt.Sprintf("describe in one session of %s, env %s: %s\n", agent, d.Env, strings.Join(d.Repos, ", "))
 }
 
-// repoText is a task's repository as the person reads it: its branch,
-// whether that is made and from where, and whether it is cloned.
-func repoText(r unibox.SpecRepo) string {
-	line := r.Repo + " @ " + r.Branch.Name
+// repoPlacer says where a repository a spec names is - of env, or of a
+// task's env - as the person reads it: its name, its forge's address and
+// its checkout on this machine, each where there is one.
+type repoPlacer func(env, task, repo string) (name, url, path string)
+
+// repoPlace places a repository by the index of its env, else as the
+// checkout or address it is.
+func (o *options) repoPlace(env, task, repo string) (string, string, string) {
+	ctx := context.Background()
+	if env == "" && task != "" {
+		env = o.manager.EnvOfTask(task)
+	}
+	if e, err := o.manager.Config.LoadEnv(env); err == nil {
+		if r, ok := e.Repos[repo]; ok {
+			if local := r.LocalPath(); local != "" {
+				p, _ := unibox.ExpandPath(local)
+				return repo, unibox.SourceURL(ctx, p), tildePath(p)
+			}
+			return repo, r.URL, ""
+		}
+	}
+	if p, err := unibox.ExpandPath(repo); err == nil && isDirectory(p) {
+		return filepath.Base(p), unibox.SourceURL(ctx, p), tildePath(p)
+	}
+	return plainPlace(env, task, repo)
+}
+
+// plainPlace places a repository by what it says alone.
+func plainPlace(_, _, repo string) (string, string, string) {
+	if strings.HasPrefix(repo, "/") || strings.HasPrefix(repo, "~") {
+		return filepath.Base(repo), "", repo
+	}
+	if strings.Contains(repo, "://") || strings.Contains(repo, "@") {
+		return repoNameOf(repo), repo, ""
+	}
+	return repo, "", ""
+}
+
+// repoText is a task's repository as the person reads it, in the lists'
+// colours: its name and branch, whether that is made and from where, and
+// where it is - mounted, its checkout orange; cloned, its address grey -
+// with its address and checkout both, where there are.
+func repoText(r unibox.SpecRepo, env, task string, where repoPlacer) string {
+	name, url, path := where(env, task, r.Repo)
+	line := name + "@" + branchName.Render(r.Branch.Name)
 	if r.Branch.Create {
 		from := "the branch it is on"
 		if r.Branch.From != nil {
@@ -569,9 +614,20 @@ func repoText(r unibox.SpecRepo) string {
 		} else if r.Source == unibox.SourceClone {
 			from = "the forge's default"
 		}
-		line += " · new from " + from
+		line += portHelp.Render(" · new from " + from)
 	}
-	return line + " · " + map[string]string{unibox.SourceClone: "cloned", unibox.SourceMount: "mounted"}[r.Source]
+	if r.Source == unibox.SourceMount {
+		line += "  " + repoMount.Render("mount:") + mountPath.Render(" "+cmpOr(path, r.Repo))
+		if url != "" {
+			line += clonePath.Render(" · " + url)
+		}
+		return line
+	}
+	line += "  " + portHelp.Render("clone:") + clonePath.Render(" "+cmpOr(url, r.Repo))
+	if path != "" {
+		line += clonePath.Render(" · " + path)
+	}
+	return line
 }
 
 // choiceLabel names a block of a choice by its first task.

@@ -188,7 +188,7 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 		return fmt.Errorf("plan %s is %s already", id, sp.Status)
 	}
 	fmt.Fprintf(o.output, "from task %s\n", sp.From)
-	fmt.Fprint(o.output, planText(sp.Plan))
+	fmt.Fprint(o.output, planText(sp.Plan, o.repoPlace))
 	if !o.canAsk() {
 		return fmt.Errorf("plan %s is decided at a terminal: unibox plan %s", id, id)
 	}
@@ -373,7 +373,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			continue
 		}
 		fmt.Fprint(o.output, askedText(said))
-		fmt.Fprint(o.output, planText(plan))
+		fmt.Fprint(o.output, planText(plan, o.repoPlace))
 		if refused != nil {
 			fmt.Fprintf(o.log, "%s\n\n", refused)
 		}
@@ -705,6 +705,13 @@ func (o *options) spinning(work func(progress func(string)) error) error {
 	s := &taskSpinner{out: f, quit: make(chan struct{}), done: make(chan struct{})}
 	go s.spin()
 	defer s.stop()
+	// What unibox writes meanwhile - its steps, a clone's progress - clears
+	// the spinner first, as it does while a task is readied.
+	if o.manager != nil {
+		log := o.manager.Log
+		o.manager.Log = spinnerWriter{s, log}
+		defer func() { o.manager.Log = log }()
+	}
 	return work(s.set)
 }
 

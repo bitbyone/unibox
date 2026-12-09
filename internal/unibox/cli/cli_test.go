@@ -557,10 +557,16 @@ func TestAPlanShowsWhereEachTaskOpens(t *testing.T) {
 		{Index: &unibox.IndexSpec{Kind: unibox.IndexSpecKind, Env: "my2n-dev", Name: "notes", URL: "https://forge/team/notes.git", Description: &notes}},
 		{Describe: &unibox.DescribeSpec{Kind: unibox.DescribeSpecKind, Env: "my2n-dev", Repos: []string{"notes", "ledger"}}},
 	}
-	got := planText(p)
+	place := func(_, _, repo string) (string, string, string) {
+		if repo == "audit-log" {
+			return repo, "https://forge/team/audit-log.git", "~/code/audit-log"
+		}
+		return repo, "https://forge/team/" + repo + ".git", ""
+	}
+	got := planText(p, place)
 	for _, want := range []string{"first, in order:", "1. index notes  https://forge/team/notes.git  env my2n-dev, taken by no task unasked", "       the team's notes",
 		"2. describe in one session of the planning agent, env my2n-dev: notes, ledger", "! feat/old is no branch to start from", "cannot start with concerns", "here, split from this terminal:", "side by side 50 · 50",
-		"ledger  env my2n-dev", "here, in this terminal", "ledger @ feat/refunds · new from main · cloned", "audit-log @ main · mounted", "new tab docs", "no repository", "│ Look at it's tests"} {
+		"ledger  env my2n-dev", "here, in this terminal", "ledger@feat/refunds · new from main  clone: https://forge/team/ledger.git", "audit-log@main  mount: ~/code/audit-log · https://forge/team/audit-log.git", "new tab docs", "no repository", "│ Look at it's tests"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s\nwant %q", got, want)
 		}
