@@ -175,19 +175,21 @@ $ unibox task
   branch  [dim]none: each its ref, its checkout's branch or the forge's default[/]
 
      REPO      LOCATION                              ROLE     FROM   BRANCH   PUSH  ABOUT
-[blue]>[/] [ok]✓[/]  [b]web       https://github.com/acme/web.git       work     clone  default        The web front end[/]
-  [dim]•[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  [dim]default[/]        Payments service
+  [key][1][/] [dim]picked · 1[/]
+  [ok]✓[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  default        The web front end
+  [key][2][/] [b]to pick from · 2[/]
+[blue]>[/] [dim]•[/]  [b]payments  https://github.com/acme/payments.git  work     clone  default        Payments service[/]
   [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]        Product specification
 
 [dim]1 picked[/]
-[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
 adding 1 repositories to task login
 added web to task login at /work/login/web
 ```
 
 A running agent sees the new directory at once; the next session's
 `AGENTS.md` lists it. Repositories your tasks have held before, beyond
-the index, are listed after what is picked, the newest first; `r` hides
+the index, are listed first among those to pick from, the newest first; `r` hides
 them ([recent repositories](./repos#recent-repositories)).
 
 Each row is mounted or cloned as `m` sets it, whatever the task's first

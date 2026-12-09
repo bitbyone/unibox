@@ -373,3 +373,54 @@ func TestARepositorysLocationIsItsCheckoutAndExpandedItsForgeToo(t *testing.T) {
 		t.Fatalf("%s", v)
 	}
 }
+
+// TestWhatIsPickedStandsInAPanelAbove: a repository picked goes to the end
+// of the upper panel and the cursor stays, on the next one to pick from;
+// 1 and 2 go between the panels, each keeping its row; one unpicked goes
+// back to its place below.
+func TestWhatIsPickedStandsInAPanelAbove(t *testing.T) {
+	t.Parallel()
+	repos := map[string]unibox.IndexedRepo{
+		"adrs": {URL: "https://forge.example.com/x/adrs.git", Default: unibox.RepoOn},
+		"api":  {URL: "https://forge.example.com/x/api.git", Default: unibox.RepoOff},
+		"spec": {URL: "https://forge.example.com/x/spec.git", Default: unibox.RepoOff},
+		"web":  {URL: "https://forge.example.com/x/web.git", Default: unibox.RepoOff},
+	}
+	var tm tea.Model = taskPickModel{env: "dev", rows: taskRows(context.Background(), repos), existing: map[string]bool{}}
+	names := func(rows []int) []string {
+		m := tm.(taskPickModel)
+		out := []string{}
+		for _, i := range rows {
+			out = append(out, m.rows[i].name)
+		}
+		return out
+	}
+	check := func(picked, rest, under string) {
+		t.Helper()
+		m := tm.(taskPickModel)
+		m.settle()
+		if got := strings.Join(names(m.pickedRows()), " "); got != picked {
+			t.Fatalf("picked %q, want %q", got, picked)
+		}
+		if got := strings.Join(names(m.visible()), " "); got != rest {
+			t.Fatalf("rest %q, want %q", got, rest)
+		}
+		if got := m.rows[m.under()].name; got != under {
+			t.Fatalf("under %q, want %q", got, under)
+		}
+	}
+	check("adrs", "api spec web", "api")
+	tm = taskKeys(tm, " ", "j", " ")
+	check("adrs api web", "spec", "spec")
+	if v := ansi.Strip(tm.View()); !regexp.MustCompile(`\[1\] picked · 3\n(.*\n){3}  \[2\] to pick from · 1\n> •  spec`).MatchString(v) {
+		t.Fatalf("%s", v)
+	}
+	tm = taskKeys(tm, "1")
+	check("adrs api web", "spec", "web")
+	tm = taskKeys(tm, "k", " ")
+	check("adrs web", "api spec", "web")
+	tm = taskKeys(tm, "2")
+	check("adrs web", "api spec", "api")
+	tm = taskKeys(tm, "1", "k", "k", "2", "1")
+	check("adrs web", "api spec", "adrs")
+}

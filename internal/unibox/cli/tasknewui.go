@@ -38,6 +38,8 @@ type taskRepo struct {
 	source string
 	// expanded shows the whole of what it is, in the ABOUT column.
 	expanded bool
+	// seq is when it was picked, which orders the picked panel.
+	seq int
 }
 
 // mounted says whether the task mounts the repository from the host.
@@ -97,7 +99,11 @@ type taskPickModel struct {
 	rows      []taskRepo
 	query     string
 	filtering bool
-	cursor    int
+	// The screen has two panels: what is picked above what is not. above
+	// says the cursor is in the upper one; each keeps its row, top the
+	// upper's and cursor the lower's. seq counts the picks.
+	above            bool
+	top, cursor, seq int
 	// branch and task are typed after b and t; editing is which, while
 	// typed.
 	branch, task string
@@ -123,17 +129,57 @@ type taskPickModel struct {
 
 func (m taskPickModel) Init() tea.Cmd { return nil }
 
+// visible are the rows not picked that the lower panel shows: those the
+// filter finds, the recent ones unless hidden. What is picked stands
+// above them, whatever the filter.
 func (m taskPickModel) visible() []int {
 	texts := make([]string, len(m.rows))
 	for i, r := range m.rows {
 		_, where := r.location()
 		texts[i] = r.name + " " + r.repo.Description + " " + strings.Join(where, " ")
 	}
-	// A recent one picked stays in sight, so what the task takes is seen.
 	return slices.DeleteFunc(fuzzyFilter(m.query, texts), func(i int) bool {
 		r := m.rows[i]
-		return r.recent && !r.picked && m.hideRecent && m.query == ""
+		return r.picked || r.recent && m.hideRecent && m.query == ""
 	})
+}
+
+// pickedRows are the rows picked, in the order they were.
+func (m taskPickModel) pickedRows() []int {
+	var out []int
+	for i, r := range m.rows {
+		if r.picked {
+			out = append(out, i)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b int) int { return cmp.Compare(m.rows[a].seq, m.rows[b].seq) })
+	return out
+}
+
+// under is the row under the cursor, -1 for none.
+func (m taskPickModel) under() int {
+	list, at := m.visible(), m.cursor
+	if m.above {
+		list, at = m.pickedRows(), m.top
+	}
+	if at < len(list) {
+		return list[at]
+	}
+	return -1
+}
+
+// settle keeps each panel's row among its rows and the cursor in a panel
+// with some, the lower one where both are.
+func (m *taskPickModel) settle() {
+	picked, rest := len(m.pickedRows()), len(m.visible())
+	m.top = min(m.top, max(picked-1, 0))
+	m.cursor = min(m.cursor, max(rest-1, 0))
+	switch {
+	case m.above && picked == 0:
+		m.above = false
+	case !m.above && rest == 0 && picked > 0:
+		m.above = true
+	}
 }
 
 // recentCount is how many recent repositories are offered.
@@ -272,17 +318,19 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyRunes:
 			m.query, m.cursor = m.query+string(key.Runes), 0
 		}
+		// The filter searches the lower panel, so the cursor goes there.
+		m.above = false
+		m.settle()
 		return m, nil
 	}
 	m.note = ""
-	under := -1
-	if v := m.visible(); m.cursor < len(v) {
-		under = v[m.cursor]
-	}
+	m.settle()
+	under := m.under()
 	switch key.String() {
 	case "esc":
 		if m.query != "" {
 			m.query, m.cursor = "", 0
+			m.settle()
 			return m, nil
 		}
 		m.gaveUp = true
@@ -301,16 +349,47 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.filtering = true
 	case "up", "k":
-		m.cursor = max(m.cursor-1, 0)
+		switch {
+		case m.above:
+			m.top = max(m.top-1, 0)
+		case m.cursor > 0:
+			m.cursor--
+		case len(m.pickedRows()) > 0:
+			m.above, m.top = true, len(m.pickedRows())-1
+		}
 	case "down", "j":
-		m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
+		switch {
+		case !m.above:
+			m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
+		case m.top < len(m.pickedRows())-1:
+			m.top++
+		case len(m.visible()) > 0:
+			m.above, m.cursor = false, 0
+		}
+	case "1":
+		if len(m.pickedRows()) > 0 {
+			m.above = true
+		}
+	case "2":
+		if len(m.visible()) > 0 {
+			m.above = false
+		}
 	case " ", "x":
 		if under >= 0 {
-			if r := m.rows[under]; r.local != "" && r.top == "" {
+			r := &m.rows[under]
+			if r.local != "" && r.top == "" {
 				m.note = r.repo.URL + " is no directory of this machine"
 				return m, nil
 			}
-			m.rows[under].picked = !m.rows[under].picked
+			// One picked goes to the end of the picked panel, which shows
+			// it; the cursor stays where it was, on the next row.
+			r.picked = !r.picked
+			if r.picked {
+				m.seq++
+				r.seq = m.seq
+				m.top = len(m.pickedRows()) - 1
+			}
+			m.settle()
 			return m, nil
 		}
 	case "c":
@@ -328,6 +407,7 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case "r":
 		m.hideRecent, m.cursor = !m.hideRecent, 0
+		m.settle()
 		if !m.hideRecent && m.recentCount() == 0 {
 			m.note = "no task of yours has held a repository the index does not name"
 		}
@@ -374,7 +454,7 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.rows = slices.Delete(m.rows, under, under+1)
-			m.cursor = min(m.cursor, max(len(m.visible())-1, 0))
+			m.settle()
 			m.note = "forgot " + r.name
 		}
 	case "e":
@@ -391,11 +471,15 @@ func (m taskPickModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// pickedRoom is how many lines the picked panel shows at most.
+const pickedRoom = 5
+
 func (m taskPickModel) View() string {
 	if m.done || m.gaveUp {
 		return ""
 	}
-	visible := m.visible()
+	m.settle()
+	visible, pickedRows := m.visible(), m.pickedRows()
 	picked, working, pushed := 0, 0, 0
 	for _, r := range m.rows {
 		if !r.picked {
@@ -463,13 +547,13 @@ func (m taskPickModel) View() string {
 	case m.filtering:
 		help = helpLines(m.width, "↑/↓", "move", "enter", "keep the filter", "esc", "clear it")
 	default:
-		keys := []string{"↑/↓ j/k", "move", "space", "pick", "c", "work/context", "m", "mount/clone", "p", "push", "b", "branch"}
+		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "p", "push", "b", "branch"}
 		if m.adding == "" {
 			keys = append(keys, "t", "task name")
 		}
 		if m.recentCount() > 0 {
 			keys = append(keys, "r", map[bool]string{true: "show recent", false: "hide recent"}[m.hideRecent])
-			if m.cursor < len(visible) && m.rows[visible[m.cursor]].recent {
+			if u := m.under(); u >= 0 && m.rows[u].recent {
 				keys = append(keys, "a", "add to index", "d", "forget")
 			}
 		}
@@ -482,8 +566,9 @@ func (m taskPickModel) View() string {
 		help = helpLines(m.width, keys...)
 	}
 	table := [][]string{{"", "REPO", "LOCATION", "ROLE", "FROM", "BRANCH", "PUSH", "ABOUT"}}
-	abouts := make([]string, 0, len(visible))
-	for _, i := range visible {
+	order := append(slices.Clone(pickedRows), visible...)
+	abouts := make([]string, 0, len(order))
+	for _, i := range order {
 		r := m.rows[i]
 		box := portHelp.Render("•")
 		if r.picked {
@@ -515,23 +600,65 @@ func (m taskPickModel) View() string {
 		table = append(table, []string{box, r.name, locationCell(shown), role, from, branch, push, ""})
 	}
 	// ABOUT gets what the other columns leave of the terminal's width.
-	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[visible[k]].expanded }, m.width, func(k int) (int, []string) {
-		_, whole := m.rows[visible[k]].location()
+	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[order[k]].expanded }, m.width, func(k int) (int, []string) {
+		_, whole := m.rows[order[k]].location()
 		return 2, whole
 	})
 	if len(m.rows) == 0 {
 		lines = append(lines, portHelp.Render("  the index names no repositories; unibox repo add names one"))
-	} else if len(visible) == 0 && m.recentCount() > 0 && m.hideRecent && m.query == "" {
-		lines = append(lines, portHelp.Render("  the index names nothing to add; r shows the repositories your tasks have held"))
-	} else if len(visible) == 0 {
-		lines = append(lines, portHelp.Render("  nothing matches"))
 	} else {
-		rows := strings.Split(strings.TrimSuffix(drawTable(table, starts[min(m.cursor, len(starts)-1)]), "\n"), "\n")
+		at := len(pickedRows) + m.cursor
+		if m.above {
+			at = m.top
+		}
+		cursorLine := -1
+		if at < len(starts) {
+			cursorLine = starts[at]
+		}
+		rows := strings.Split(strings.TrimSuffix(drawTable(table, cursorLine), "\n"), "\n")
 		body := rows[1:]
-		// The lines above, the header, the lines of how many more, the
-		// summary, a note and the keys take the rest.
-		first, end := aboutWindow(starts, m.cursor, len(body), listRoom(m.height, len(lines)+len(help)+6))
-		lines = append(append(lines, rows[0]), scrolled(body[first:end], first, end, len(body))...)
+		split := len(body)
+		if len(pickedRows) < len(starts) {
+			split = starts[len(pickedRows)]
+		}
+		upper, lower := body[:split], body[split:]
+		lowerStarts := []int{}
+		for _, st := range starts[len(pickedRows):] {
+			lowerStarts = append(lowerStarts, st-split)
+		}
+		label := func(key, text string, active bool) string {
+			if active {
+				return "  " + helpKey.Render("["+key+"]") + " " + portCursor.Render(text)
+			}
+			return "  " + helpKey.Render("["+key+"]") + " " + portHelp.Render(text)
+		}
+		if len(upper) == 0 {
+			lines = append(lines, rows[0], label("1", "picked · nothing yet; space picks a repository below", m.above))
+		} else {
+			// The picked panel shows a few rows, the one last picked or
+			// the cursor's among them; one expanded counts as one row.
+			room := len(upper) - starts[m.top]
+			if m.top+1 < len(pickedRows) {
+				room = starts[m.top+1] - starts[m.top]
+			}
+			first, end := aboutWindow(starts[:len(pickedRows)], m.top, len(upper), room+pickedRoom-1)
+			lines = append(lines, rows[0], label("1", fmt.Sprintf("picked · %d", len(pickedRows)), m.above))
+			lines = append(lines, scrolled(upper[first:end], first, end, len(upper))...)
+		}
+		lines = append(lines, label("2", fmt.Sprintf("to pick from · %d", len(visible)), !m.above))
+		switch {
+		case len(lower) > 0:
+			// The lines above, the lines of how many more, the summary, a
+			// note and the keys take the rest.
+			first, end := aboutWindow(lowerStarts, m.cursor, len(lower), listRoom(m.height, len(lines)+len(help)+5))
+			lines = append(lines, scrolled(lower[first:end], first, end, len(lower))...)
+		case m.query != "":
+			lines = append(lines, portHelp.Render("      nothing matches"))
+		case m.recentCount() > 0 && m.hideRecent:
+			lines = append(lines, portHelp.Render("      nothing more in the index; r shows the repositories your tasks have held"))
+		default:
+			lines = append(lines, portHelp.Render("      nothing more; every repository is picked"))
+		}
 	}
 	summary := fmt.Sprintf("%d picked", picked)
 	if picked == 0 && m.adding == "" {

@@ -104,7 +104,10 @@ $ unibox repo
 `unibox task new` offers the index on one screen. Each row shows where the
 repository comes from (`clone` or `mount`), its role, the branch it will
 get - `default` for the forge's default branch - and whether that branch
-is pushed. LOCATION says where a repository is: your checkout on this
+is pushed. What is picked stands in a panel of its own above the rest,
+in the order picked - a few rows of it, scrolled to the one last picked -
+so it is seen whatever the list below; `1` and `2` go between the two
+panels, each keeping its row. LOCATION says where a repository is: your checkout on this
 machine, under `~`, else the forge it is cloned from; `e` expands a row,
 showing its whole path and, for a checkout, its forge address too. The
 task's name stands at the top as it will be.
@@ -117,14 +120,16 @@ $ unibox task new
   task    [dim]generated from its repositories and branches[/]
 
      REPO      LOCATION                              ROLE     FROM   BRANCH        PUSH  ABOUT
+  [key][1][/] [dim]picked · 3[/]
   [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                always · Architecture decisions
   [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  feat/pricing  [ok]yes[/]   Payments service
-[blue]>[/] [ok]✓[/]  [b]spec      https://github.com/acme/spec.git      context  clone  default             Product specification[/]
-  [dim]•[/]  api       [dim]~/code/api[/]                            work     mount  feat/pricing  [dim]no[/]
+  [ok]✓[/]  spec      [dim]https://github.com/acme/spec.git[/]      context  clone  default             Product specification
+  [key][2][/] [b]to pick from · 2[/]
+[blue]>[/] [dim]•[/]  [b]api       ~/code/api                            work     mount  feat/pricing  no[/]
   [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  feat/pricing  [ok]yes[/]   The web front end
 
 [dim]3 picked · branch feat/pricing in 1, pushed from 1[/]
-[key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 - The branch typed applies to the repositories worked in. A pushed branch
@@ -151,8 +156,8 @@ Every repository a task of yours has held - a checkout mounted or cloned,
 or a forge's address - is remembered with the env of the task's sandbox,
 the newest first, also after the task is gone. Only the env's own are
 offered: a sandbox of another env may reach neither the forge nor the
-secrets they need. The screen lists them beside the index, after what is
-picked and the newest first, ahead of the index's ones not used lately,
+secrets they need. The screen lists them beside the index, first among
+those to pick from and the newest first, ahead of the index's ones not used lately,
 as a new task most often goes on with what was just worked in; `r` hides
 them and shows them again, and `/` searches them either way, by name or
 path. A recent one is
