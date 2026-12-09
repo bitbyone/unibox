@@ -174,10 +174,10 @@ $ unibox task
 
   branch  [dim]none: each its ref, its checkout's branch or the forge's default[/]
 
-     REPO      ROLE     FROM   BRANCH        PUSH  ABOUT
-[blue]>[/] [ok]✓[/]  [b]web       work     clone  default             The web front end[/]
-  [dim]•[/]  payments  work     clone  [dim]default[/]             Payments service
-  [dim]•[/]  spec      [dim]context[/]  clone  [dim]default[/]             Product specification
+     REPO      LOCATION                              ROLE     FROM   BRANCH   PUSH  ABOUT
+[blue]>[/] [ok]✓[/]  [b]web       https://github.com/acme/web.git       work     clone  default        The web front end[/]
+  [dim]•[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  [dim]default[/]        Payments service
+  [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]        Product specification
 
 [dim]1 picked[/]
 [key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel

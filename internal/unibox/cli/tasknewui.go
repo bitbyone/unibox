@@ -54,19 +54,32 @@ func (r taskRepo) cloneURL() string {
 // about is what a row says of its repository, on one line.
 func (r taskRepo) about() string { return oneLine(r.aboutText()) }
 
-// aboutText is what a row says of its repository, its paragraphs kept.
+// aboutText is what a row says of its repository, its paragraphs kept;
+// where it is, the LOCATION column says.
 func (r taskRepo) aboutText() string {
-	about := cmp.Or(strings.TrimSpace(r.repo.Description), r.repo.URL)
+	var marks []string
+	if r.repo.Default == unibox.RepoAlways {
+		marks = append(marks, "always")
+	}
 	switch {
 	case r.host:
-		about = "your checkout, mounted from the host: " + tildePath(r.top)
+		marks = append(marks, "your checkout, mounted from the host")
 	case r.recent:
-		about = "recent · " + about
+		marks = append(marks, "recent")
 	}
-	if r.repo.Default == unibox.RepoAlways {
-		about = "always · " + about
+	if d := strings.TrimSpace(r.repo.Description); d != "" {
+		marks = append(marks, d)
 	}
-	return about
+	return strings.Join(marks, " · ")
+}
+
+// location is where a row's repository is: its checkout on the host,
+// else the forge it is cloned from; whole adds a checkout's forge.
+func (r taskRepo) location() (shown string, whole []string) {
+	if r.top != "" {
+		return repoLocation(r.top, r.origin)
+	}
+	return repoLocation("", r.repo.URL)
 }
 
 // taskPickModel picks a new task's repositories, each worked in or read,
@@ -113,10 +126,8 @@ func (m taskPickModel) Init() tea.Cmd { return nil }
 func (m taskPickModel) visible() []int {
 	texts := make([]string, len(m.rows))
 	for i, r := range m.rows {
-		texts[i] = r.name + " " + r.repo.Description
-		if r.recent {
-			texts[i] += " " + r.repo.URL
-		}
+		_, where := r.location()
+		texts[i] = r.name + " " + r.repo.Description + " " + strings.Join(where, " ")
 	}
 	// A recent one picked stays in sight, so what the task takes is seen.
 	return slices.DeleteFunc(fuzzyFilter(m.query, texts), func(i int) bool {
@@ -470,7 +481,7 @@ func (m taskPickModel) View() string {
 		}
 		help = helpLines(m.width, keys...)
 	}
-	table := [][]string{{"", "REPO", "ROLE", "FROM", "BRANCH", "PUSH", "ABOUT"}}
+	table := [][]string{{"", "REPO", "LOCATION", "ROLE", "FROM", "BRANCH", "PUSH", "ABOUT"}}
 	abouts := make([]string, 0, len(visible))
 	for _, i := range visible {
 		r := m.rows[i]
@@ -500,10 +511,14 @@ func (m taskPickModel) View() string {
 			about = portErr.Render("no such directory: " + r.repo.URL)
 		}
 		abouts = append(abouts, about)
-		table = append(table, []string{box, r.name, role, from, branch, push, ""})
+		shown, _ := r.location()
+		table = append(table, []string{box, r.name, locationCell(shown), role, from, branch, push, ""})
 	}
 	// ABOUT gets what the other columns leave of the terminal's width.
-	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[visible[k]].expanded }, m.width)
+	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[visible[k]].expanded }, m.width, func(k int) (int, []string) {
+		_, whole := m.rows[visible[k]].location()
+		return 2, whole
+	})
 	if len(m.rows) == 0 {
 		lines = append(lines, portHelp.Render("  the index names no repositories; unibox repo add names one"))
 	} else if len(visible) == 0 && m.recentCount() > 0 && m.hideRecent && m.query == "" {
@@ -781,7 +796,8 @@ func (o *options) pickTask(cmd *cobra.Command, env unibox.Env, adding *api.Task,
 			nameW = max(nameW, len(r.name))
 		}
 		for _, r := range m.rows {
-			label := fmt.Sprintf("%-*s  %s", nameW, r.name, r.about())
+			shown, _ := r.location()
+			label := strings.TrimSpace(fmt.Sprintf("%-*s  %s  %s", nameW, r.name, shown, r.about()))
 			labels = append(labels, label)
 			if r.picked {
 				preset = append(preset, label)

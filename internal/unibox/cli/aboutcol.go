@@ -15,10 +15,40 @@ import (
 // aboutWidth is the ABOUT column's width where the terminal's is not known.
 const aboutWidth = 100
 
+// locationWidth is the most a LOCATION column takes of the terminal's
+// width; a longer location is cut from its start, as its end names it.
+const locationWidth = 45
+
+// repoLocation is where a repository is, for a LOCATION column: its
+// checkout on the host, under ~ where it is there, else its forge address.
+// whole is all of it a row expanded shows: the checkout's forge address
+// too, as the column shows the checkout alone.
+func repoLocation(dir, forge string) (shown string, whole []string) {
+	if dir == "" {
+		return forge, []string{forge}
+	}
+	dir = tildePath(dir)
+	if forge == "" {
+		return dir, []string{dir}
+	}
+	return dir, []string{dir, forge}
+}
+
+// locationCell is a location as its column shows it on one line: dimmed,
+// cut from its start to locationWidth.
+func locationCell(location string) string {
+	if w := ansi.StringWidth(location); w > locationWidth {
+		location = "…" + ansi.TruncateLeft(location, w-locationWidth+1, "")
+	}
+	return portHelp.Render(location)
+}
+
 // fitAbout puts long, the ABOUT of each row after the header, into the
 // table's last column, expanded the rows it says; starts are where each
-// row's lines begin among the lines after the header.
-func fitAbout(table [][]string, long []string, expanded func(int) bool, width int) ([][]string, []int) {
+// row's lines begin among the lines after the header. under, when set,
+// is what a row expanded shows in another column, col: each line wrapped
+// to that column's width, dimmed, in place of its one line.
+func fitAbout(table [][]string, long []string, expanded func(int) bool, width int, under ...func(k int) (col int, lines []string)) ([][]string, []int) {
 	room := aboutRoom(table, width)
 	last := len(table[0]) - 1
 	starts := make([]int, len(long))
@@ -31,18 +61,48 @@ func fitAbout(table [][]string, long []string, expanded func(int) bool, width in
 			out = append(out, row)
 			continue
 		}
-		for n, l := range aboutLines(about, room) {
-			if n == 0 {
-				row[last] = l
-				out = append(out, row)
+		cols := map[int][]string{last: aboutLines(about, room)}
+		height := len(cols[last])
+		for _, u := range under {
+			col, lines := u(k)
+			if len(lines) == 0 {
 				continue
 			}
-			more := make([]string, len(row))
-			more[last] = l
-			out = append(out, more)
+			w := columnWidth(table, col)
+			var wrapped []string
+			for _, l := range lines {
+				for _, part := range strings.Split(ansi.Hardwrap(l, w, true), "\n") {
+					wrapped = append(wrapped, portHelp.Render(part))
+				}
+			}
+			cols[col] = wrapped
+			height = max(height, len(wrapped))
+		}
+		for n := range height {
+			line := row
+			if n > 0 {
+				line = make([]string, len(row))
+			}
+			for col, lines := range cols {
+				if n < len(lines) {
+					line[col] = lines[n]
+				} else if n == 0 {
+					line[col] = ""
+				}
+			}
+			out = append(out, line)
 		}
 	}
 	return out, starts
+}
+
+// columnWidth is how wide a table's column is: its widest cell.
+func columnWidth(table [][]string, col int) int {
+	w := 1
+	for _, row := range table {
+		w = max(w, lipgloss.Width(row[col]))
+	}
+	return w
 }
 
 // aboutWindow is which lines after the header show, given room for some:

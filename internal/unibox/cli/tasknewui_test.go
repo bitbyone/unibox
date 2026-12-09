@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -97,7 +98,7 @@ func TestANewTasksScreenShowsWhatEachRepositoryGetsAndTheTasksName(t *testing.T)
 	}
 	fresh := m
 	fresh.rows = slices.Clone(m.rows)
-	if v := taskKeys(fresh, "j", "j", "j", " ").View(); !strings.Contains(v, "spec  work     clone  default") {
+	if v := taskKeys(fresh, "j", "j", "j", " ").View(); !regexp.MustCompile(`spec  https://forge.example.com/biz/spec.git +work     clone  default`).MatchString(v) {
 		t.Fatalf("%s", v)
 	}
 	// spec, picked by hand, names the task now.
@@ -182,7 +183,7 @@ func TestADirectoryNamedToANewTaskIsOfferedFirstAndMounted(t *testing.T) {
 	index = slices.DeleteFunc(index, func(r taskRepo) bool { return slices.Contains(replaced, r.name) })
 	var tm tea.Model = taskPickModel{env: "dev", rows: append(host, index...), existing: map[string]bool{}}
 	v := tm.View()
-	if !strings.Contains(v, "api      work     mount  trunk") || !strings.Contains(v, "mounted from the host") || strings.Count(v, "api ") != 1 {
+	if !regexp.MustCompile(`api      …\S+/001 +work     mount  trunk`).MatchString(v) || !strings.Contains(v, "mounted from the host") || strings.Count(v, "api ") != 1 {
 		t.Fatalf("%s", v)
 	}
 	// The task's branch goes to the checkout too, pushed to its forge.
@@ -351,5 +352,24 @@ func TestARepositorysAboutIsOneLineUntilExpanded(t *testing.T) {
 	}
 	if got := rowsOf(taskKeys(tm, "e").View()); len(got) != 2 {
 		t.Fatalf("e again folds it: %q", got)
+	}
+}
+
+// TestARepositorysLocationIsItsCheckoutAndExpandedItsForgeToo: LOCATION
+// shows a checkout of the host rather than its forge, which a row expanded
+// shows under it; one cloned shows its forge alone.
+func TestARepositorysLocationIsItsCheckoutAndExpandedItsForgeToo(t *testing.T) {
+	t.Parallel()
+	rows := []taskRepo{
+		{name: "web", local: "/src/web", top: "/src/web", origin: "https://forge.example.com/x/web.git", repo: unibox.IndexedRepo{URL: "/src/web"}},
+		{name: "api", repo: unibox.IndexedRepo{URL: "https://forge.example.com/x/api.git", Description: "The API."}},
+	}
+	var tm tea.Model = taskPickModel{env: "dev", rows: rows, existing: map[string]bool{}, width: 160}
+	v := tm.View()
+	if !regexp.MustCompile(`web +/src/web +work`).MatchString(v) || !regexp.MustCompile(`api +https://forge.example.com/x/api.git +work .*The API\.`).MatchString(v) || strings.Contains(v, "x/web.git") {
+		t.Fatalf("%s", v)
+	}
+	if v := taskKeys(tm, "e").View(); !regexp.MustCompile(`(?m)^ +https://forge.example.com/x/web.git *$`).MatchString(ansi.Strip(v)) {
+		t.Fatalf("%s", v)
 	}
 }

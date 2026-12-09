@@ -42,6 +42,10 @@ type listModel struct {
 	// under the cursor, as expanded keeps by its ID.
 	long     []string
 	expanded map[string]bool
+	// under, when set, is what each row expanded shows in column underCol
+	// beside its ABOUT: a repository's checkout and its forge address.
+	under    [][]string
+	underCol int
 	actions  []listAction
 	note     string
 	cursor   int
@@ -326,7 +330,11 @@ func (m listModel) View() string {
 			for k, i := range visible {
 				long[k] = m.long[i]
 			}
-			shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[visible[k]]] }, m.width)
+			var under []func(int) (int, []string)
+			if m.under != nil {
+				under = append(under, func(k int) (int, []string) { return m.underCol, m.under[visible[k]] })
+			}
+			shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[visible[k]]] }, m.width, under...)
 			at = starts[min(m.cursor, len(starts)-1)]
 		}
 		table := strings.Split(strings.TrimSuffix(drawTable(shown, at), "\n"), "\n")

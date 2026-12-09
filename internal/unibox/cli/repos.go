@@ -36,6 +36,23 @@ func repoCheckoutText(r unibox.IndexedRepo) string {
 	return " · mounted from " + r.Checkout
 }
 
+// repoCheckoutOf is a repository's checkout on the host, where it has one,
+// and the forge address it is cloned from: the index's, or for one the
+// index names by its path, the checkout's origin.
+func repoCheckoutOf(ctx context.Context, r unibox.IndexedRepo) (dir, forge string) {
+	dir = r.LocalPath()
+	if dir == "" || !isDirectory(dir) {
+		return "", r.URL
+	}
+	if r.Checkout != "" {
+		return dir, r.URL
+	}
+	if _, origin, _, err := unibox.HostCheckout(ctx, dir); err == nil {
+		forge = origin
+	}
+	return dir, forge
+}
+
 // repoRole says whether a task works in a repository or reads it.
 func repoRole(r unibox.IndexedRepo) string {
 	if r.IsContext() {
@@ -430,14 +447,14 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 		if err != nil {
 			return listModel{}, err
 		}
-		m := listModel{title: "repositories of env " + envName, header: []string{"REPO", "ROLE", "REF", "DEFAULT", "FROM", "ABOUT"}, actions: []listAction{
+		m := listModel{title: "repositories of env " + envName, header: []string{"REPO", "LOCATION", "ROLE", "REF", "DEFAULT", "FROM", "ABOUT"}, actions: []listAction{
 			{key: "n", name: "new", help: "new task with it"},
 			{key: " ", name: "default", help: "off/on/always"},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
 			{key: "w", name: "describe", help: "describe"},
 			{key: "i", name: "describe-ai", help: "describe by AI"},
-		}, ownLeave: true}
+		}, ownLeave: true, underCol: 1}
 		for _, name := range sorted(env.Repos) {
 			r := env.Repos[name]
 			def := repoDefaultText(r)
@@ -451,12 +468,11 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			if r.IsContext() {
 				role = portOff.Render(role)
 			}
-			about := cmp.Or(strings.TrimSpace(r.Description), r.URL)
-			if m := repoCheckoutText(r); m != "" {
-				about = strings.TrimPrefix(m, " · ") + " · " + about
-			}
-			m.rows = append(m.rows, []string{name, role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), oneLine(about)})
+			about := strings.TrimSpace(r.Description)
+			shown, whole := repoLocation(repoCheckoutOf(cmd.Context(), r))
+			m.rows = append(m.rows, []string{name, locationCell(shown), role, cmp.Or(r.Ref, "-"), def, repoFrom(r.From), oneLine(about)})
 			m.long = append(m.long, about)
+			m.under = append(m.under, whole)
 			m.ids = append(m.ids, name)
 		}
 		return m, nil

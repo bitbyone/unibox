@@ -88,13 +88,13 @@ unibox repo add -g ~/code/fe-my2n    # repository fe-my2n is mounted from ~/code
 $ unibox repo
 [blue]repositories of env dev[/]
 
-  REPO      ROLE     REF   DEFAULT     FROM              ABOUT
-[blue]>[/] [b]adrs      context  main  always      the env's         Architecture decisions[/]
-  api       work     -     [dim]off[/]         yours             ~/code/api
-  notes     work     -     on          yours, every env  https://github.com/jdoe/notes.git
-  payments  work     -     [dim]off[/]         the env's         Payments service
-  spec      [dim]context[/]  -     [dim]off (yours)[/] the env's         Product specification
-  web       work     -     [dim]off[/]         the env's         The web front end
+  REPO      LOCATION                              ROLE     REF   DEFAULT      FROM              ABOUT
+[blue]>[/] [b]adrs      https://github.com/acme/adrs.git      context  main  always       the env's         Architecture decisions[/]
+  api       [dim]~/code/api[/]                            work     -     [dim]off[/]          yours
+  notes     [dim]https://github.com/jdoe/notes.git[/]     work     -     on           yours, every env
+  payments  [dim]https://github.com/acme/payments.git[/]  work     -     [dim]off[/]          the env's         Payments service
+  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  -     [dim]off (yours)[/]  the env's         Product specification
+  web       [dim]https://github.com/acme/web.git[/]       work     -     [dim]off[/]          the env's         The web front end
 
 [key]↑/↓ j/k[/] move · [key]/[/] filter · [key]n[/] new task with it · [key]space[/] off/on/always · [key]a[/] add · [key]d[/] remove yours · [key]q[/] quit
 ```
@@ -104,7 +104,10 @@ $ unibox repo
 `unibox task new` offers the index on one screen. Each row shows where the
 repository comes from (`clone` or `mount`), its role, the branch it will
 get - `default` for the forge's default branch - and whether that branch
-is pushed. The task's name stands at the top as it will be.
+is pushed. LOCATION says where a repository is: your checkout on this
+machine, under `~`, else the forge it is cloned from; `e` expands a row,
+showing its whole path and, for a checkout, its forge address too. The
+task's name stands at the top as it will be.
 
 ```term
 $ unibox task new
@@ -113,12 +116,12 @@ $ unibox task new
   branch  [b]feat/pricing[/]
   task    [dim]generated from its repositories and branches[/]
 
-     REPO      ROLE     FROM   BRANCH        PUSH  ABOUT
-  [ok]✓[/]  adrs      [dim]context[/]  clone  main                always · Architecture decisions
-  [dim]•[/]  api       work     mount  feat/pricing  [dim]no[/]    ~/code/api
-  [ok]✓[/]  payments  work     clone  feat/pricing  [ok]yes[/]   Payments service
-[blue]>[/] [ok]✓[/]  [b]spec      context  clone  default             Product specification[/]
-  [dim]•[/]  web       work     clone  feat/pricing  [ok]yes[/]   The web front end
+     REPO      LOCATION                              ROLE     FROM   BRANCH        PUSH  ABOUT
+  [ok]✓[/]  adrs      [dim]https://github.com/acme/adrs.git[/]      [dim]context[/]  clone  main                always · Architecture decisions
+  [ok]✓[/]  payments  [dim]https://github.com/acme/payments.git[/]  work     clone  feat/pricing  [ok]yes[/]   Payments service
+[blue]>[/] [ok]✓[/]  [b]spec      https://github.com/acme/spec.git      context  clone  default             Product specification[/]
+  [dim]•[/]  api       [dim]~/code/api[/]                            work     mount  feat/pricing  [dim]no[/]
+  [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  feat/pricing  [ok]yes[/]   The web front end
 
 [dim]3 picked · branch feat/pricing in 1, pushed from 1[/]
 [key]↑/↓ j/k[/] move · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]p[/] push · [key]b[/] branch · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
