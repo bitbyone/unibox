@@ -80,6 +80,8 @@ is on. `validate` and `run` ask the forge.
   "kind": "unibox.plan/v1",
   "summary": "Refunds here, beside it a review over login, docs in a new tab, a spike in its own session",
   "concerns": [],
+  "index": [],
+  "describe": null,
   "blocks": [
     { "type": "split", "direction": "columns", "sizes": [50, 50], "children": [
       { "type": "origin", "spec": { "kind": "unibox.run/v1", "name": "refunds", "...": "..." } },
@@ -105,7 +107,11 @@ is on. `validate` and `run` ask the forge.
 | `kind` | `unibox.plan/v1` |
 | `summary` | what the plan does, in a line |
 | `concerns` | what does not hold in what was asked, a sentence each; a plan with any cannot be started |
-| `blocks` | where the terminals open, a tree |
+| `index` | repositories to name in your index first, each `{"env", "name", "url", "description"}` - a forge's address the env's index lacks, `default: off`, which the plan's tasks may hold by that name; `[]` for none |
+| `describe` | `null`, or `{"env", "repos", "agent"}`: an agent of the env - `null` for the one that plans - reads these repositories, of the index or the plan's `index`, all in one session after it, and writes each one's description |
+| `blocks` | where the terminals open, a tree; `[]` for a plan that only indexes and describes |
+
+Started, a plan indexes, then describes, then opens its blocks.
 
 The blocks, each with exactly these fields:
 

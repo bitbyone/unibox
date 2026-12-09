@@ -2,6 +2,7 @@ package unibox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"path"
@@ -105,6 +106,128 @@ func (m *Manager) DescribeRepo(ctx context.Context, envName, name string, progre
 		}
 		return text, nil
 	}
+}
+
+// DescribeRepos has an agent of an env - agent, or "" for the one that
+// plans - describe repositories of its index all in one session: one task
+// holding them all, read-only, one answer of each one's description. It
+// says what it wrote of each, and those it described not.
+func (m *Manager) DescribeRepos(ctx context.Context, envName string, names []string, agent string, progress func(string)) (map[string]string, []string, error) {
+	env, err := m.Config.LoadEnv(envName)
+	if err != nil {
+		return nil, nil, err
+	}
+	sandbox := env.SandboxName()
+	state, err := m.Paths.ReadState()
+	if err != nil {
+		return nil, nil, err
+	}
+	box, ok := state.Sandboxes[sandbox]
+	if !ok {
+		return nil, nil, Fail(4, "sandbox_not_found", "describing reads the repositories in env %s's sandbox, and there is none; unibox sandbox create -e %s makes it", envName, envName)
+	}
+	planner, how := m.DoAgent(box, env, "", DoAgent{})
+	agent = cmpOr(agent, planner, box.Agent)
+	// Read, never worked in, each cloned from its forge where it has one,
+	// as in DescribeRepo.
+	req := Request{Sandbox: sandbox, Env: envName, Yes: true, Task: fmt.Sprintf("describe-%04x", rand.IntN(1<<16))}
+	team := map[string]string{}
+	for _, name := range names {
+		r, ok := env.Repos[name]
+		if !ok {
+			return nil, nil, fmt.Errorf("env %s has no repository %s; unibox repo ls lists them", envName, name)
+		}
+		team[name] = r.TeamDescription
+		in := RepoInput{Source: r.URL, Name: name, Branch: r.Ref, Context: true, Clone: true}
+		if local := r.LocalPath(); local != "" {
+			if in.Source = SourceURL(ctx, local); in.Source == "" {
+				in.Source, in.Clone = local, false
+				req.Mount = true
+			}
+		}
+		req.Repositories = append(req.Repositories, in)
+	}
+	progress(fmt.Sprintf("readying %d repositories", len(names)))
+	prepared, err := m.Prepare(ctx, req)
+	if err != nil {
+		m.dropTask(ctx, sandbox, req.Task)
+		return nil, nil, err
+	}
+	defer m.dropTask(ctx, sandbox, prepared.Task)
+	b, err := m.sandbox(sandbox)
+	if err != nil {
+		return nil, nil, err
+	}
+	command, err := m.agentCommand(ctx, b, agent)
+	if err != nil {
+		return nil, nil, err
+	}
+	a := FindAgent(agent)
+	for {
+		progress(fmt.Sprintf("%s reads %d repositories", a.ID, len(names)))
+		answer, err := m.askAgent(ctx, sandbox, prepared.Directory, a, command, how, describeAllPrompt(names, prepared.Directory, team), progress)
+		if err != nil && how.Effort != "" && effortRefused(err) {
+			how.Effort = nextEffort(how.Effort)
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		said := map[string]string{}
+		start, end := strings.Index(answer, "{"), strings.LastIndex(answer, "}")
+		if start < 0 || end < start || json.Unmarshal([]byte(answer[start:end+1]), &said) != nil {
+			return nil, nil, fmt.Errorf("%s answered no descriptions unibox reads: %s", a.ID, firstLine(answer))
+		}
+		out, missing := map[string]string{}, []string{}
+		for _, name := range names {
+			if text := cleanDescription(said[name]); text != "" {
+				out[name] = text
+			} else {
+				missing = append(missing, name)
+			}
+		}
+		return out, missing, nil
+	}
+}
+
+// describeAllPrompt is all the agent describing several repositories at
+// once is told: each as describePrompt says one, answered together.
+func describeAllPrompt(names []string, dir string, team map[string]string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `Describe the project in each of these repositories, each in a directory
+of its own in %s, for an index that people and tools pick repositories
+from by what they are about and what they are called.
+
+`, dir)
+	for _, name := range names {
+		fmt.Fprintf(&b, "- %s, at %s\n", name, path.Join(dir, name))
+	}
+	b.WriteString(`
+Explore each quickly: its README first, then AGENTS.md, CLAUDE.md or the
+like and its docs, and its code only where those leave it unclear. Change
+nothing, build nothing, run no tests, fetch nothing.
+
+Answer with one JSON object alone, each repository's name to its
+description, and nothing else. Each description is plain text, two or
+three short paragraphs, no heading, no list, no markdown, at most about
+150 words. Say what matters of the project:
+- what it is and what it is for: the product or business area it serves,
+  who uses it, the problem it solves;
+- what it is responsible for, and what it is not, where that tells it
+  from the projects beside it - those here among them;
+- the names it goes by and its own terms - product, service, feature and
+  domain names, abbreviations, what its team calls it - by which someone
+  may ask for it without saying its name.
+Leave out its technologies - languages, frameworks, libraries, build
+tools, module layout - unless one is what the project is about. Say
+nothing of how well it is documented, nor of how you explored it.
+`)
+	for _, name := range names {
+		if team[name] != "" {
+			fmt.Fprintf(&b, "\nThe team describes %s already, and your description of it is added after theirs: say what theirs leaves out, never what it says.\n\n%s\n", name, team[name])
+		}
+	}
+	return b.String()
 }
 
 // describePrompt is all the describing agent is told: the project, not

@@ -152,11 +152,48 @@ type Plan struct {
 	Kind     string   `json:"kind"`
 	Summary  string   `json:"summary"`
 	Concerns []string `json:"concerns"`
-	Blocks   []Block  `json:"blocks"`
+	// Index names repositories in the person's index, and Describe has
+	// an agent describe repositories of it, before any block opens.
+	Index    []IndexStep   `json:"index"`
+	Describe *DescribeStep `json:"describe"`
+	Blocks   []Block       `json:"blocks"`
 
 	ID      string   `json:"id,omitempty"`
 	Status  string   `json:"status,omitempty"`
 	Results []string `json:"results,omitempty"`
+}
+
+// Indexed is a task's spec as it is checked before the plan's index is
+// made: a repository the plan indexes said by its address.
+func (p Plan) Indexed(s RunSpec) RunSpec {
+	repos := slices.Clone(s.Repos)
+	for i, r := range repos {
+		for _, step := range p.Index {
+			if step.Env == s.Env && step.Name == r.Repo {
+				repos[i].Repo = step.URL
+			}
+		}
+	}
+	s.Repos = repos
+	return s
+}
+
+// IndexStep names a forge's repository in the person's index for an env,
+// taken by no new task unasked; Description says what it is, or null.
+type IndexStep struct {
+	Env         string  `json:"env"`
+	Name        string  `json:"name"`
+	URL         string  `json:"url"`
+	Description *string `json:"description"`
+}
+
+// DescribeStep has an agent of the env - Agent, or null for the one that
+// plans - read the repositories of its index, all in one session, and
+// describe each.
+type DescribeStep struct {
+	Env   string   `json:"env"`
+	Repos []string `json:"repos"`
+	Agent *string  `json:"agent"`
 }
 
 // A block is where terminals open: a new session of tabs, a new tab of the
@@ -258,10 +295,12 @@ type field struct {
 }
 
 var (
-	runFields    = []field{{"kind", false}, {"name", true}, {"env", false}, {"sandbox", true}, {"agent", true}, {"model", true}, {"effort", true}, {"resume", false}, {"rm", false}, {"prompt", false}, {"repos", false}}
-	repoFields   = []field{{"repo", false}, {"source", false}, {"branch", false}}
-	branchFields = []field{{"name", false}, {"create", false}, {"from", true}}
-	planFields   = []field{{"kind", false}, {"summary", false}, {"concerns", false}, {"blocks", false}}
+	runFields      = []field{{"kind", false}, {"name", true}, {"env", false}, {"sandbox", true}, {"agent", true}, {"model", true}, {"effort", true}, {"resume", false}, {"rm", false}, {"prompt", false}, {"repos", false}}
+	repoFields     = []field{{"repo", false}, {"source", false}, {"branch", false}}
+	branchFields   = []field{{"name", false}, {"create", false}, {"from", true}}
+	planFields     = []field{{"kind", false}, {"summary", false}, {"concerns", false}, {"index", false}, {"describe", true}, {"blocks", false}}
+	indexFields    = []field{{"env", false}, {"name", false}, {"url", false}, {"description", true}}
+	describeFields = []field{{"env", false}, {"repos", false}, {"agent", true}}
 )
 
 // exactly refuses an object that lacks one of its fields, says one it has
@@ -427,6 +466,20 @@ func ReadPlan(data []byte) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	index, err := list(m["index"], "plan.index")
+	if err != nil {
+		return Plan{}, err
+	}
+	for i, step := range index {
+		if _, err := exactly(step, indexFields, fmt.Sprintf("index[%d]", i)); err != nil {
+			return Plan{}, err
+		}
+	}
+	if m["describe"] != nil {
+		if _, err := exactly(m["describe"], describeFields, "describe"); err != nil {
+			return Plan{}, err
+		}
+	}
 	for i, b := range blocks {
 		if err := shapeBlock(b, fmt.Sprintf("blocks[%d]", i)); err != nil {
 			return Plan{}, err
@@ -548,8 +601,39 @@ func (p Plan) CheckTree() error {
 			return fmt.Errorf("plan: concerns[%d] is empty; concerns is [] when there is none", i)
 		}
 	}
-	if len(p.Blocks) == 0 {
-		return fmt.Errorf("plan: blocks open nothing")
+	if len(p.Blocks) == 0 && len(p.Index) == 0 && p.Describe == nil {
+		return fmt.Errorf("plan: it does nothing - no index, no describe, no blocks")
+	}
+	named := map[string]bool{}
+	for i, step := range p.Index {
+		at := fmt.Sprintf("index[%d]", i)
+		switch {
+		case step.Env == "":
+			return fmt.Errorf("%s: env names the env it is indexed for", at)
+		case ValidName(step.Name) != nil:
+			return fmt.Errorf("%s: name %q is no repository name: %v", at, step.Name, ValidName(step.Name))
+		case named[step.Env+"/"+step.Name]:
+			return fmt.Errorf("%s: %s is indexed twice", at, step.Name)
+		}
+		if _, err := CloneURL(step.URL); err != nil || !strings.Contains(step.URL, "://") && !strings.Contains(step.URL, "@") {
+			return fmt.Errorf("%s: url %q is no forge's address", at, step.URL)
+		}
+		named[step.Env+"/"+step.Name] = true
+	}
+	if d := p.Describe; d != nil {
+		if d.Env == "" || len(d.Repos) == 0 {
+			return fmt.Errorf("describe: says its env and the repositories to describe, or is null")
+		}
+		seen := map[string]bool{}
+		for _, r := range d.Repos {
+			if seen[r] || strings.TrimSpace(r) == "" {
+				return fmt.Errorf("describe: %q is said twice, or is empty", r)
+			}
+			seen[r] = true
+		}
+		if d.Agent != nil && !plannedName.MatchString(*d.Agent) {
+			return fmt.Errorf("describe: agent %q is no agent's name", *d.Agent)
+		}
 	}
 	choices, origins := 0, 0
 	for i, b := range p.Blocks {

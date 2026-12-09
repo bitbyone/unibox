@@ -208,6 +208,10 @@ func (o *options) decidePlan(ctx context.Context, id string) error {
 		_ = o.paths.DecidePlan(id, "rejected", []string{err.Error()})
 		return err
 	}
+	if err := o.applySteps(ctx, sp.Plan); err != nil {
+		_ = o.paths.DecidePlan(id, "rejected", []string{err.Error()})
+		return err
+	}
 	results := []string{}
 	if launcher := unibox.FindLauncher(); launcher != nil {
 		results = unibox.LaunchPlan(ctx, launcher, o.exe(), unibox.Opening{Dir: o.paths.PlanDir(), Terminal: sp.Terminal}, sp.Plan)
@@ -423,6 +427,9 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			continue
 		}
 		unmount()
+		if err := o.applySteps(ctx, plan); err != nil {
+			return err
+		}
 		if plan.Opens() {
 			if launcher == nil {
 				return o.printPlanCommands(plan)
@@ -448,6 +455,8 @@ func (o *options) planSocket(ctx context.Context, sandbox, env string, catalog f
 		return o.validateSpec(ctx, data, func(string) (unibox.Catalog, error) { return catalog() })
 	}
 	o.repoCalls(br, env)
+	// unibox do's agent indexes in the plan, approved with it.
+	br.Index = nil
 	dir, err := br.Start()
 	if err != nil {
 		return "", func() {}
@@ -467,6 +476,69 @@ func (o *options) planSocket(ctx context.Context, sandbox, env string, catalog f
 			br.Close()
 		})
 	}
+}
+
+// applySteps makes what an approved plan does before its terminals open:
+// its repositories indexed, then described all in one session, a spinner
+// saying what it does.
+func (o *options) applySteps(ctx context.Context, p unibox.Plan) error {
+	for i, step := range p.Index {
+		var got unibox.Indexed
+		err := o.spinning(func(progress func(string)) (err error) {
+			progress(fmt.Sprintf("indexing %s (%d of %d)", step.Name, i+1, len(p.Index)))
+			name := step.Name
+			got, err = o.indexRepo(ctx, step.Env, unibox.IndexRequest{Name: &name, URL: step.URL, Description: step.Description})
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("indexing %s: %w", step.Name, err)
+		}
+		if got.Added {
+			fmt.Fprintf(o.output, "indexed %s for env %s: %s\n", got.Name, got.Env, got.URL)
+		} else {
+			fmt.Fprintf(o.output, "%s was indexed already, as %s\n", step.URL, got.Name)
+		}
+	}
+	d := p.Describe
+	if d == nil {
+		return nil
+	}
+	var said map[string]string
+	var missing []string
+	err := o.spinning(func(progress func(string)) (err error) {
+		was := o.manager.Progress
+		o.manager.Progress = progress
+		defer func() { o.manager.Progress = was }()
+		agent := ""
+		if d.Agent != nil {
+			agent = *d.Agent
+		}
+		said, missing, err = o.manager.DescribeRepos(ctx, d.Env, d.Repos, agent, func(what string) { progress("describing · " + what) })
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("describing: %w", err)
+	}
+	for _, name := range d.Repos {
+		text, ok := said[name]
+		if !ok {
+			continue
+		}
+		places, err := o.manager.LocateRepo(ctx, name, d.Env)
+		if err != nil {
+			return err
+		}
+		for _, at := range places {
+			if err := o.manager.SetRepoDescription(at.Scope, at.Name, text); err != nil {
+				return err
+			}
+		}
+		fmt.Fprintf(o.output, "described %s\n", name)
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(o.log, "not described: %s; unibox repo describe <name> --ai describes one\n", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 // repoCalls has a socket resolve a repository by its address and index
@@ -510,7 +582,7 @@ var asked = map[string]bool{"arg_missing": true, "author_missing": true, "networ
 // checkout it cannot mount - is said before the person approves it.
 func (o *options) checkPlanned(ctx context.Context, p unibox.Plan) error {
 	for _, s := range p.Specs() {
-		_, needs, err := o.checkSpec(ctx, s)
+		_, needs, err := o.checkSpec(ctx, p.Indexed(s))
 		if err != nil {
 			var failed *unibox.Failure
 			if errors.As(err, &failed) && asked[failed.Code] {

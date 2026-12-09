@@ -147,7 +147,9 @@ func (o *options) validateSpec(ctx context.Context, data []byte, catalog func(en
 		if err := c.CheckPlan(&p); err != nil {
 			return result, unibox.Fail(4, "spec_invalid", "%v", err)
 		}
-		specs = p.Specs()
+		for _, s := range p.Specs() {
+			specs = append(specs, p.Indexed(s))
+		}
 	}
 	for _, s := range specs {
 		req, needs, err := o.checkSpec(ctx, s)
@@ -224,9 +226,28 @@ func planText(p unibox.Plan) string {
 	if len(p.Concerns) > 0 {
 		fmt.Fprintln(&b, portHelp.Render("  it cannot start with concerns: redefine what you asked, or change it"))
 	}
+	if len(p.Index) > 0 {
+		fmt.Fprintf(&b, "\nindex for you, taken by no task unasked:\n")
+		for _, step := range p.Index {
+			fmt.Fprintf(&b, "  %s  %s  %s\n", portOn.Render(step.Name), step.URL, portHelp.Render("env "+step.Env))
+			if step.Description != nil && *step.Description != "" {
+				fmt.Fprintln(&b, portHelp.Render("    "+*step.Description))
+			}
+		}
+	}
+	if d := p.Describe; d != nil {
+		agent := "the planning agent"
+		if d.Agent != nil {
+			agent = *d.Agent
+		}
+		fmt.Fprintf(&b, "\ndescribe in one session of %s, env %s:\n  %s\n", agent, d.Env, strings.Join(d.Repos, ", "))
+	}
 	for _, blk := range p.Blocks {
 		fmt.Fprintln(&b)
 		writeBlock(&b, blk, "", true)
+	}
+	if len(p.Blocks) == 0 {
+		fmt.Fprintln(&b, portHelp.Render("\nopens no terminal"))
 	}
 	fmt.Fprintln(&b)
 	return b.String()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -71,5 +72,46 @@ func TestTheDescribingAgentIsToldTheTeamsToAddToIt(t *testing.T) {
 	}
 	if without := describePrompt("fe", "/work/x/fe", ""); strings.Contains(without, "The team describes it") || !strings.Contains(without, "Leave out its technologies") {
 		t.Fatal(without)
+	}
+}
+
+// TestTheDoAgentDescribesRepositoriesAllInOneSession: one task holds them
+// all, one agent's answer describes each, and the task is gone after; one
+// it left out is said so.
+func TestTheDoAgentDescribesRepositoriesAllInOneSession(t *testing.T) {
+	_, host := remoteFixture(t)
+	host, _ = filepath.EvalSymlinks(host)
+	_, other := remoteFixture(t)
+	other, _ = filepath.EvalSymlinks(other)
+	m, _ := managerFixture(t)
+	sandboxes := filepath.Dir(m.Config.Envs["dev"].Files[0])
+	write(t, filepath.Join(sandboxes, "dev.unibox.yaml"), "repos:\n  fe-my2n: "+host+"\n  audit-log: "+other+"\n")
+	bin := t.TempDir()
+	asked := filepath.Join(t.TempDir(), "asked")
+	mustWriteExecutable(t, filepath.Join(bin, "claude"), []byte(`#!/bin/sh
+printf '%s\n' "$*" >> `+Quote(asked)+`
+cat <<'JSON'
+{"type":"result","is_error":false,"result":"{\"fe-my2n\": \"The ng frontend.\\n\\nCalled FE.\", \"audit-log\": \"\"}"}
+JSON
+`))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	said, missing, err := m.DescribeRepos(ctx, "dev", []string{"fe-my2n", "audit-log"}, "", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if said["fe-my2n"] != "The ng frontend.\n\nCalled FE." || len(said) != 1 || !slices.Equal(missing, []string{"audit-log"}) {
+		t.Fatalf("%q %q", said, missing)
+	}
+	b, _ := os.ReadFile(asked)
+	if strings.Count(string(b), "--output-format") != 1 || !strings.Contains(string(b), "fe-my2n, at ") || !strings.Contains(string(b), "audit-log, at ") {
+		t.Fatalf("asked other than once of both: %s", b)
+	}
+	state, _ := m.Paths.ReadState()
+	if tasks := state.Sandboxes["dev"].Tasks; len(tasks) != 0 {
+		t.Fatalf("%+v", tasks)
 	}
 }

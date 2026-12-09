@@ -88,6 +88,20 @@ terminal it supports so far. Run in another terminal with Rex installed,
 it opens them in a session of their own, which you find in Rex; without
 Rex, unibox do says so before it plans anything.
 
+## Indexing and describing repositories
+
+A plan need not start tasks. Asked to index - "index every repository
+in the GitLab group https://gitlab.example.com/team" - the agent lists
+the group through the forge's API, asks unibox which of them your index
+has, and plans the rest to be indexed for the env, `default: off`. Asked
+also to say what is in them, it plans them described: one agent reads
+them all in one session once they are indexed, and writes each one's
+description, a spinner saying what it does. You see both in the plan,
+and nothing is indexed before you start it.
+
+An agent in a task, asked to work with a repository you give by its
+address, indexes it at once instead, as it talks with you.
+
 ## Planning in a conversation
 
 For work you would rather talk through, `unibox do --chat "..."` starts

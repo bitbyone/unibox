@@ -552,8 +552,12 @@ func TestAPlanShowsWhereEachTaskOpens(t *testing.T) {
 		}},
 		{Type: unibox.BlockTab, Title: "docs", Children: []unibox.Block{{Type: unibox.BlockPane, Spec: spec("docs")}}},
 	}}
+	notes := "the team's notes"
+	p.Index = []unibox.IndexStep{{Env: "my2n-dev", Name: "notes", URL: "https://forge/team/notes.git", Description: &notes}}
+	p.Describe = &unibox.DescribeStep{Env: "my2n-dev", Repos: []string{"notes", "ledger"}}
 	got := planText(p)
-	for _, want := range []string{"! feat/old is no branch to start from", "cannot start with concerns", "here, split from this terminal:", "side by side 50 · 50",
+	for _, want := range []string{"index for you, taken by no task unasked:", "notes  https://forge/team/notes.git  env my2n-dev", "    the team's notes",
+		"describe in one session of the planning agent, env my2n-dev:\n  notes, ledger", "! feat/old is no branch to start from", "cannot start with concerns", "here, split from this terminal:", "side by side 50 · 50",
 		"ledger  env my2n-dev", "here, in this terminal", "ledger @ feat/refunds · new from main · cloned", "audit-log @ main · mounted", "new tab docs", "no repository", "│ Look at it's tests"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s\nwant %q", got, want)

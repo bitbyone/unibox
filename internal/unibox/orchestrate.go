@@ -217,7 +217,57 @@ func (c Catalog) CheckPlan(p *Plan) error {
 	if refused != nil {
 		return refused
 	}
+	if err := c.checkSteps(*p); err != nil {
+		return err
+	}
 	return c.CheckPlannedRepos(*p)
+}
+
+// checkSteps refuses an index of a name the env has, or of an env there is
+// not, and a describe of a repository neither the env's index nor the
+// plan's has, or by an agent its sandbox lacks.
+func (c Catalog) checkSteps(p Plan) error {
+	env := func(name string) (CatalogEnv, bool) {
+		i := slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Name == name })
+		if i < 0 {
+			return CatalogEnv{}, false
+		}
+		return c.Envs[i], true
+	}
+	for _, step := range p.Index {
+		e, ok := env(step.Env)
+		if !ok {
+			return fmt.Errorf("index %s: there is no env %q", step.Name, step.Env)
+		}
+		if _, ok := e.Repos[step.Name]; ok {
+			return fmt.Errorf("index %s: env %s has a repository of that name already; resolve the address, and index it only where the env lacks it, by a name it has not", step.Name, e.Name)
+		}
+		for name, r := range e.Repos {
+			if sameAddress(r.URL, step.URL) {
+				return fmt.Errorf("index %s: env %s has %s as %s already; plan it by that name", step.Name, e.Name, step.URL, name)
+			}
+		}
+	}
+	if d := p.Describe; d != nil {
+		e, ok := env(d.Env)
+		if !ok {
+			return fmt.Errorf("describe: there is no env %q", d.Env)
+		}
+		for _, r := range d.Repos {
+			if _, ok := e.Repos[r]; !ok && !p.indexes(d.Env, r) {
+				return fmt.Errorf("describe: env %s has no repository %s, nor does the plan index it", e.Name, r)
+			}
+		}
+		if d.Agent != nil && len(e.Agents) > 0 && !slices.Contains(e.Agents, *d.Agent) {
+			return fmt.Errorf("describe: env %s's sandbox has no agent %s; its agents are %s", e.Name, *d.Agent, strings.Join(e.Agents, ", "))
+		}
+	}
+	return nil
+}
+
+// indexes says whether the plan indexes a repository of that name for env.
+func (p Plan) indexes(env, name string) bool {
+	return slices.ContainsFunc(p.Index, func(s IndexStep) bool { return s.Env == env && s.Name == name })
 }
 
 // CheckSpec refuses a task's spec that names what the catalog does not
@@ -295,6 +345,12 @@ func (c Catalog) CheckPlannedRepos(p Plan) error {
 			// A checkout of the person's is mounted as it is, in any env;
 			// cloned, it is the forge's, which another env may not reach.
 			checkout := r.Source == SourceMount && slices.Contains(c.Checkouts, r.Repo)
+			if p.indexes(s.Env, r.Repo) {
+				if r.Source == SourceMount {
+					return fmt.Errorf("task %s: %s is indexed by its address, which is cloned; its source is clone", s.TaskName(), r.Repo)
+				}
+				continue
+			}
 			if !ok && !recent && !checkout {
 				return fmt.Errorf("task %s: env %s has no repository %q; choose one of its repos by name, a recent one by source, or one of the checkouts", s.TaskName(), env.Name, r.Repo)
 			}
@@ -549,22 +605,35 @@ func (br *Broker) mux() *http.ServeMux {
 	})
 	mux.HandleFunc("POST /resolve", func(w http.ResponseWriter, r *http.Request) {
 		var asked struct {
-			Source string `json:"source"`
+			Source  string   `json:"source"`
+			Sources []string `json:"sources"`
 		}
 		if br.Resolve == nil {
 			refuse(w, http.StatusNotImplemented, fmt.Errorf("unibox resolves no repository here"))
 			return
 		}
-		if err := decodeBody(w, r, &asked); err != nil || strings.TrimSpace(asked.Source) == "" {
-			refuse(w, http.StatusBadRequest, fmt.Errorf(`the body is {"source": "<address>"}`))
+		if err := decodeBody(w, r, &asked); err != nil || (strings.TrimSpace(asked.Source) == "") == (len(asked.Sources) == 0) {
+			refuse(w, http.StatusBadRequest, fmt.Errorf(`the body is {"source": "<address>"}, or {"sources": ["<address>", ...]} for several`))
 			return
 		}
-		res, err := br.Resolve(r.Context(), asked.Source)
-		if err != nil {
-			refuse(w, http.StatusUnprocessableEntity, err)
+		if asked.Source != "" {
+			res, err := br.Resolve(r.Context(), asked.Source)
+			if err != nil {
+				refuse(w, http.StatusUnprocessableEntity, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, res)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		all := []Resolution{}
+		for _, source := range asked.Sources {
+			res, err := br.Resolve(r.Context(), source)
+			if err != nil {
+				res = Resolution{Source: source, Error: err.Error()}
+			}
+			all = append(all, res)
+		}
+		writeJSON(w, http.StatusOK, all)
 	})
 	mux.HandleFunc("POST /repos", func(w http.ResponseWriter, r *http.Request) {
 		var asked IndexRequest
@@ -702,7 +771,8 @@ you go on with your work here meanwhile.
 
 - What unibox knows of a repository by its address - indexed by which
   name, held lately, and whether the forge answers for it, with its
-  default branch:
+  default branch; {"sources": [...]} asks of several at once, answered
+  in a list:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"source": "https://forge.example.com/team/repo.git"}' http://unibox/resolve
 
@@ -740,14 +810,10 @@ unibox answers you at the socket in $UNIBOX_SOCKET while you plan:
 
 - What unibox knows of a repository by its address - indexed by which
   name, held lately, and whether the forge answers for it, with its
-  default branch:
+  default branch; {"sources": [...]} asks of several at once, answered
+  in a list:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"source": "https://forge.example.com/team/repo.git"}' http://unibox/resolve
-
-- Index a forge's repository in the person's index for the env, taken by
-  no new task unless planned; the answer says its name:
-
-      curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d '{"name": "repo", "url": "https://forge.example.com/team/repo.git", "description": null}' http://unibox/repos
 
 - Check your plan before you answer - written to a file, say
   /tmp/plan.json - as unibox will check it: against the catalog, the
@@ -757,8 +823,9 @@ unibox answers you at the socket in $UNIBOX_SOCKET while you plan:
 
       curl -s --unix-socket "$UNIBOX_SOCKET" -H 'Content-Type: application/json' -d @/tmp/plan.json http://unibox/validate
 
-It takes no plan to put to the person: you answer with the plan, and
-unibox puts it to them.
+It indexes nothing and takes no plan to put to the person: what to index
+goes into the plan's index, and you answer with the plan, which unibox
+puts to them.
 `
 
 // PlanFormat is how the agent planning for unibox do writes a plan, and
@@ -801,6 +868,13 @@ const doWords = `- Here (the context's here) is where the person asks from: the 
   with here true holds here's checkout on its branch.
 - Origin is the terminal the person asked in, which a task of the plan
   may run in.
+- A repository the person names by its address - a forge's URL - you
+  ask unibox of, at the socket: POST /resolve says whether the env's
+  index has it and by which name, and whether the forge answers for it.
+  Indexed, plan it by that name. Not indexed and reachable, put it in
+  the plan's index, and plan it by that name. Index nothing the person
+  did not ask for, and no directory.
+- A plan need not open tasks: it may only index, or describe, or both.
 
 `
 
@@ -810,6 +884,14 @@ const taskWords = `- This task (the catalog's context.task, one of its tasks) is
   branches.
 - Origin is your own terminal, where you run: in a plan you put, origin
   is always null, and the tasks open beside it or elsewhere.
+- A repository the person names by its address - a forge's URL - you
+  ask unibox of, at the socket: POST /resolve says whether the env's
+  index has it and by which name, and whether the forge answers for it.
+  Indexed, use it by that name. Not indexed and reachable, index it at
+  once - POST /repos, by a short name of its path and a description of
+  what the person says of it, or null - and use it by the name unibox
+  answers. Index nothing the person did not ask for, and no directory.
+  A plan you put has index [].
 
 `
 
@@ -860,6 +942,8 @@ allowed and there is no value - and no other field is.
       "kind": "` + PlanSpecKind + `",
       "summary": "what the plan does, in a line",
       "concerns": [],
+      "index": [],
+      "describe": null,
       "blocks": [ ...blocks... ]
     }
 
@@ -944,13 +1028,23 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
 - A checkout another task mounts (mounted in the catalog's tasks) stays
   on that task's branch: another branch of it is cloned, and the plan's
   own tasks mount one checkout on one branch.
-- A repository the person names by its address - a forge's URL - you ask
-  unibox of, at the socket: POST /resolve says whether the env's index
-  has it and by which name, and whether the forge answers for it.
-  Indexed, plan it by that name. Not indexed and reachable, index it -
-  POST /repos, with a short name of its path and a description of what
-  the person says of it, or null - and plan it by the name unibox
-  answers. Index nothing the person did not name, and no directory.
+- index: the repositories to name in the person's index before anything
+  else, each {"env": "...", "name": "...", "url": "...", "description":
+  "..." or null} - a forge's address the env's index lacks, resolved
+  first, by a short name of its path, taken by no new task unasked. A
+  task of the plan holds it by that name. [] when there is none.
+- describe: null, or {"env": "...", "repos": [...], "agent": "..." or
+  null} - an agent of the env, null for the one that plans, reads these
+  repositories - the env's index's or the plan's index's - all in one
+  session after the index is made, and describes each in the index: for
+  "describe them", "inspect what is in them", "say what they are".
+- blocks: where the terminals open; [] for a plan that opens none, as
+  one that only indexes and describes.
+- A forge's group or organisation the person names - "every repository
+  in this GitLab group" - is listed through the forge's API: GitLab's
+  https://HOST/api/v4/groups/GROUP/projects?include_subgroups=true&per_page=100&page=N,
+  its path URL-encoded, page by page; GitHub's gh api, or
+  https://api.github.com/orgs/ORG/repos. Resolve them all at once.
 
 `
 
@@ -1021,6 +1115,11 @@ const doExamples = `Examples, the blocks alone (SPEC is a task's spec)
 - "two tasks side by side here":
   [{"type": "split", "direction": "columns", "sizes": [50, 50], "children":
     [{"type": "origin", "spec": SPEC}, {"type": "pane", "spec": SPEC}]}]
+- "index every repository in the GitLab group
+  https://gitlab.example.com/team": the group's projects listed through
+  the forge's API, resolved all at once, those the env lacks in index,
+  each by its path's name; describe null; blocks [].
+- "... and inspect what is in them": as above, with describe of them all.
 ` + gridExample + `- "continue my task for this branch", with two such tasks:
   [{"type": "choice", "children": [{"type": "origin", "spec": SPEC}, {"type": "origin", "spec": SPEC}]}]
 ` + mixedExample

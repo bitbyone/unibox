@@ -54,7 +54,10 @@ func splitOf(direction string, sizes []int, children ...Block) Block {
 	return Block{Type: BlockSplit, Direction: direction, Sizes: sizes, Children: children}
 }
 func planOf(blocks ...Block) Plan {
-	return Plan{Kind: PlanSpecKind, Summary: "the work", Concerns: []string{}, Blocks: blocks}
+	if blocks == nil {
+		blocks = []Block{}
+	}
+	return Plan{Kind: PlanSpecKind, Summary: "the work", Concerns: []string{}, Index: []IndexStep{}, Blocks: blocks}
 }
 
 func TestAPlanNamesOnlyWhatThePersonHas(t *testing.T) {
@@ -144,7 +147,7 @@ func TestAPlanIsATreeOfWhereTerminalsOpen(t *testing.T) {
 		"holds origin, or none": planOf(choice(originOf(sp("a")), tabOf("t", paneOf(sp("b"))))),
 		"tabs alone":            planOf(Block{Type: BlockSession, Name: "s", Children: []Block{paneOf(sp("a"))}}),
 		"concerns[0]":           {Kind: PlanSpecKind, Summary: "s", Concerns: []string{""}, Blocks: []Block{originOf(sp("a"))}},
-		"open nothing":          planOf(),
+		"does nothing":          planOf(),
 	} {
 		if err := p.CheckTree(); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)
@@ -210,7 +213,7 @@ func TestASpecSaysEveryField(t *testing.T) {
 	if _, err := ReadPlan([]byte(strings.Replace(string(data), `"spec":{`, `"spec":null,"x":{`, 1))); err == nil {
 		t.Fatal("a pane of no task")
 	}
-	if _, err := ReadPlan([]byte(`{"kind":"unibox.plan/v1","summary":"s","concerns":[],"blocks":[{"type":"origin"}]}`)); err == nil || !strings.Contains(err.Error(), "spec is missing") {
+	if _, err := ReadPlan([]byte(`{"kind":"unibox.plan/v1","summary":"s","concerns":[],"index":[],"describe":null,"blocks":[{"type":"origin"}]}`)); err == nil || !strings.Contains(err.Error(), "spec is missing") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -753,11 +756,64 @@ func TestASocketResolvesAndIndexesARepository(t *testing.T) {
 			t.Errorf("%s %s: %d", route, body, status)
 		}
 	}
-	for _, text := range []string{TaskSpawnInstructions, planPrompt(catalogFixture(), PlanRequest{Request: "x", Socket: "/tmp/s"}, nil)} {
-		for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("an agent is not told %q", want)
-			}
+	// A task's agent indexes at once; unibox do's, in the plan it answers.
+	do := planPrompt(catalogFixture(), PlanRequest{Request: "x", Socket: "/tmp/s"}, nil)
+	for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve", "index [].", `"sources"`} {
+		if !strings.Contains(TaskSpawnInstructions, want) {
+			t.Errorf("a task's agent is not told %q", want)
 		}
+	}
+	for _, want := range []string{"http://unibox/resolve", "put it in\n  the plan's index", "api/v4/groups", `"sources"`} {
+		if !strings.Contains(do, want) {
+			t.Errorf("unibox do's agent is not told %q", want)
+		}
+	}
+	if strings.Contains(do, "http://unibox/repos") {
+		t.Error("unibox do's agent is told to index at once")
+	}
+}
+
+// TestAPlanIndexesAndDescribesBeforeItOpens: a plan may only index and
+// describe; what it indexes is a name the env lacks of an address it
+// lacks, which its tasks hold cloned and its describe reads.
+func TestAPlanIndexesAndDescribesBeforeItOpens(t *testing.T) {
+	t.Parallel()
+	c := catalogFixture()
+	step := IndexStep{Env: "dev", Name: "notes", URL: "https://forge/team/notes.git"}
+	only := planOf()
+	only.Index = []IndexStep{step}
+	only.Describe = &DescribeStep{Env: "dev", Repos: []string{"notes", "payments"}}
+	if err := c.CheckPlan(&only); err != nil {
+		t.Fatal(err)
+	}
+	held := planOf(originOf(sp("notes-work", taken("notes", SourceClone, "main"))))
+	held.Index = []IndexStep{step}
+	if err := c.CheckPlan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if got := held.Indexed(held.Specs()[0]); got.Repos[0].Repo != step.URL {
+		t.Fatalf("a repository the plan indexes is checked by its address: %+v", got.Repos)
+	}
+	for want, change := range map[string]func(p *Plan){
+		"of that name already": func(p *Plan) { p.Index[0].Name = "payments" },
+		"as payments already":  func(p *Plan) { p.Index[0].URL = "https://forge/payments" },
+		"no env":               func(p *Plan) { p.Index[0].Env = "prod" },
+		"indexed twice":        func(p *Plan) { p.Index = append(p.Index, p.Index[0]) },
+		"no forge's address":   func(p *Plan) { p.Index[0].URL = "/home/me/notes" },
+		"has no repository":    func(p *Plan) { p.Describe.Repos = []string{"nope"} },
+		"has no agent codex":   func(p *Plan) { p.Describe.Agent = ptr("codex") },
+		"which is cloned":      func(p *Plan) { p.Blocks = []Block{originOf(sp("w", taken("notes", SourceMount, "main")))} },
+	} {
+		p := planOf()
+		p.Index = []IndexStep{step}
+		p.Describe = &DescribeStep{Env: "dev", Repos: []string{"notes"}}
+		change(&p)
+		if err := c.CheckPlan(&p); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	data, _ := json.Marshal(only)
+	if _, err := ReadPlan([]byte(strings.Replace(string(data), `,"description":null`, "", 1))); err == nil || !strings.Contains(err.Error(), "description is missing") {
+		t.Fatalf("%v", err)
 	}
 }
