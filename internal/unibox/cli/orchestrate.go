@@ -342,6 +342,19 @@ func planText(p unibox.Plan, inPlace bool) string {
 	return b.String()
 }
 
+// askedText is what the person asked, verbatim and unindented to copy,
+// then each change they asked of the plan since.
+func askedText(said []string) string {
+	var b strings.Builder
+	fmt.Fprintln(&b, listTitle.Render("You asked"))
+	fmt.Fprintln(&b, said[0])
+	for _, change := range said[1:] {
+		fmt.Fprintln(&b, portHelp.Render("then:"), change)
+	}
+	fmt.Fprintln(&b)
+	return b.String()
+}
+
 func branchSuffix(branch string) string {
 	if branch == "" {
 		return ""
@@ -402,6 +415,9 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 		return err
 	}
 	replans := 0
+	// What the person said, kept above every plan as they said it, to
+	// copy and ask again.
+	said := []string{strings.TrimSpace(request)}
 	for {
 		var plan unibox.Plan
 		err := o.spinning(func(progress func(string)) (err error) {
@@ -434,6 +450,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			req.Before, req.Change = &before, refused.Error()
 			continue
 		}
+		fmt.Fprint(o.output, askedText(said))
 		fmt.Fprint(o.output, planText(plan, plan.InPlace()))
 		if refused != nil {
 			fmt.Fprintf(o.log, "%s\n\n", refused)
@@ -459,6 +476,7 @@ func (o *options) doHeadless(cmd *cobra.Command, request, agent string, asked un
 			}
 			before := plan
 			req.Before, req.Change = &before, change
+			said = append(said, strings.TrimSpace(change))
 			continue
 		}
 		// Checked again as it starts; refused, the agent plans it anew.
