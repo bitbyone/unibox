@@ -185,7 +185,7 @@ func (o *options) doctorCommand() *cobra.Command {
 				continue
 			}
 			add(area, "files", "pass", strings.Join(env.SBX.Files, ", "), "")
-			if b := unibox.OnBranch(ctx, env.Config.Repo); b != "" && env.Config.Source != "" {
+			if b := env.Config.TriedBranch(ctx); b != "" {
 				add(area, "branch", "warn", "its files and kits are branch "+b+"'s, being tried", "unibox env branch --default -e "+name+" goes back")
 			}
 			// Left be, as they may be a newer unibox's; a typo shows here.

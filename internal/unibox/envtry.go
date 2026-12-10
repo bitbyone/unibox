@@ -160,3 +160,16 @@ func Retarget(files []string, from, to string) []string {
 	}
 	return out
 }
+
+// TriedBranch is the branch an env's files are tried from: one of its own
+// checkout's in a worktree, or one other than its remote's default a clone
+// of unibox's is on; "" when it is on what it should be.
+func (ec EnvConfig) TriedBranch(ctx context.Context) string {
+	if ec.Trying != nil {
+		return ec.Trying.Branch
+	}
+	if ec.Source == "" {
+		return ""
+	}
+	return OnBranch(ctx, ec.Repo)
+}

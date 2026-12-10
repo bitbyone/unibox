@@ -60,7 +60,8 @@ stay through the recreate, on the branch and back. A repository you
 cloned yourself is never switched: the branch - its remote's, or one of
 the checkout's own - is tried in a worktree of unibox's, which every env
 of the checkout is taken from meanwhile, and the checkout stays as you
-left it. `unibox env` shows it as `your checkout → trying <branch>`;
+left it. `unibox env` shows it as `your checkout → trying <branch>`,
+and the lists, the commands and `unibox doctor` tell of it as above;
 `unibox env update` follows the branch there, and `--default` goes back
 to your checkout and takes the worktree away - kept, should you have
 changed anything in it.

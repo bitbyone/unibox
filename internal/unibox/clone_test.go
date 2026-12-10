@@ -126,4 +126,10 @@ func TestABranchBeingTriedIsToldLikeAnUpdate(t *testing.T) {
 	if n := c.BranchNotices(ctx); len(n) != 0 {
 		t.Fatalf("%+v", n)
 	}
+	// Unless a branch of it is tried in a worktree.
+	c.Envs = map[string]EnvConfig{"dev": {Repo: t.TempDir(), Trying: &EnvTry{Branch: "feat/refunds", Repo: dir}}}
+	n = c.BranchNotices(ctx)
+	if len(n) != 1 || n[0].What != "env dev on branch feat/refunds" || n[0].Run != "unibox env branch --default -e dev" {
+		t.Fatalf("%+v", n)
+	}
 }

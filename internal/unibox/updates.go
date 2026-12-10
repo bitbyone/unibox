@@ -387,16 +387,14 @@ func (u Updates) Notices(unibox, sbx string, repos map[string][]string) []Notice
 	return out
 }
 
-// BranchNotices tell of each env repository unibox cloned that is on a
-// branch other than its remote's default one, being tried, and how to go
-// back; a checkout of the person's is on what branch they choose.
+// BranchNotices tell of each env repository on a branch being tried, and
+// how to go back: a clone of unibox's on a branch other than its remote's
+// default one, or a checkout of the person's whose branch is tried in a
+// worktree. The branch a checkout of the person's is on is theirs to choose.
 func (c Config) BranchNotices(ctx context.Context) []Notice {
 	out := []Notice{}
-	for repo, envs := range c.ReposOfEnvs() {
-		if c.Envs[envs[0]].Source == "" {
-			continue
-		}
-		branch := OnBranch(ctx, repo)
+	for _, envs := range c.ReposOfEnvs() {
+		branch := c.Envs[envs[0]].TriedBranch(ctx)
 		if branch == "" {
 			continue
 		}
