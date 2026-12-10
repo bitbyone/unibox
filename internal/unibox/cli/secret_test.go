@@ -30,7 +30,11 @@ func fakeSBX(t *testing.T) (log string) {
 echo "$*" >> ` + unibox.Quote(log) + `
 case "$1 $2" in
 "settings get")
-	if [ "$3" = feature.ssh ] && [ -f ` + unibox.Quote(filepath.Join(dir, "editor-ssh")) + ` ]; then echo '{"value":{"enabled":true}}'; else echo '{"value":false}'; fi ;;
+	if [ "$3" = feature.ssh ] && [ -f ` + unibox.Quote(filepath.Join(dir, "editor-ssh")) + ` ]; then echo '{"value":{"enabled":true}}'
+	elif [ "$3" = ssh.agentForwardingEnabled ] && [ -f ` + unibox.Quote(filepath.Join(dir, "ssh-forward")) + ` ]; then echo '{"value":true}'
+	else echo '{"value":false}'; fi ;;
+"settings set")
+	if [ "$3 $4" = "ssh.agentForwardingEnabled false" ]; then rm -f ` + unibox.Quote(filepath.Join(dir, "ssh-forward")) + `; fi ;;
 "version "|"--version ") echo "sbx version v$(cat ` + unibox.Quote(filepath.Join(dir, "version")) + ` 2>/dev/null || echo 0.51.0) 1234abc" ;;
 "diagnose --format")
 	if [ -f ` + unibox.Quote(filepath.Join(dir, "policy-unchosen")) + ` ]; then echo '{"checks":[{"name":"Global network policy","status":"fail","message":"not initialized"}]}'; exit 1; fi
@@ -445,6 +449,30 @@ func TestInitTakesEditorsOverSSHThatSbxHasOnAlready(t *testing.T) {
 	}
 	if strings.Contains(calls(t, log), "settings set feature.ssh") {
 		t.Fatal("sbx's setting was set again")
+	}
+}
+
+// TestInitGivesAResetSbxTheSSHAgentAnsweredBefore: a reset sbx forwards
+// the SSH agent again; init, asking nothing of what was answered, turns
+// it off again rather than stopping at it.
+func TestInitGivesAResetSbxTheSSHAgentAnsweredBefore(t *testing.T) {
+	log := fakeSBX(t)
+	t.Setenv("ACCESSIBLE", "1")
+	paths := unibox.Paths{Config: t.TempDir(), Cache: t.TempDir()}
+	off := false
+	if err := paths.SaveConfig(unibox.Config{SSHAgentOn: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(log), "ssh-forward"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Dir(filepath.Dir(teamEnv(t)))
+	_, said, _ := runAt(t, paths, "1\n1\n1\nperson\ny\n2\nn\n", "init", repo)
+	if strings.Contains(said, "sbx forwards your SSH agent") || strings.Contains(said, "SSH agent in sandboxes") {
+		t.Fatalf("%s", said)
+	}
+	if c := calls(t, log); !strings.Contains(c, "settings set ssh.agentForwardingEnabled false\n") {
+		t.Fatalf("%s", c)
 	}
 }
 

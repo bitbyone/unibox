@@ -146,7 +146,9 @@ func (o *options) askSetting(cmd *cobra.Command, team map[string]bool, q setting
 		fmt.Fprintf(o.log, "  %s: %s, as the team says\n", q.title, yesNo(recommended))
 		return o.setSetting(cmd, q.key, recommended)
 	case has && *said == recommended, !has && said != nil:
-		return nil
+		// Answered before: sbx is given it again, as a reset or reinstalled
+		// sbx has its own default, which would refuse the next step.
+		return o.reapplySetting(cmd, q.key, *said)
 	case has:
 		q.picks = teamFirst(q.picks, yesNo(recommended))
 		q.preset = yesNo(recommended)
@@ -177,6 +179,29 @@ func (o *options) askSetting(cmd *cobra.Command, team map[string]bool, q setting
 		return nil
 	}
 	return o.setSetting(cmd, q.key, v)
+}
+
+// reapplySetting gives sbx a setting the person answered before, where
+// sbx says otherwise now.
+func (o *options) reapplySetting(cmd *cobra.Command, key string, v bool) error {
+	sbx := o.manager.SBX
+	if !sbx.Present() {
+		return nil
+	}
+	ctx := cmd.Context()
+	switch key {
+	case "ssh_agent":
+		return o.setSSHAgent(cmd, v)
+	case "ssh_sandbox":
+		if now, err := sbx.EditorSSH(ctx); err != nil || now == v {
+			return err
+		}
+		return o.setEditorSSH(cmd, v)
+	}
+	if now, err := sbx.Setting(ctx, unibox.SBXSettings[key]); err == nil && now == strconv.FormatBool(v) {
+		return nil
+	}
+	return o.setSetting(cmd, key, v)
 }
 
 func yesNo(v bool) string {
