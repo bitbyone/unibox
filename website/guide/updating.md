@@ -57,7 +57,20 @@ as it tells of updates, and so does each command after it finishes;
 `unibox env ls` and `unibox doctor` show it too. `unibox env update` follows the branch as it changes, rebased or
 not; when the branch is merged and gone, it says to go back. Your tasks
 stay through the recreate, on the branch and back. A repository you
-cloned yourself is switched with `git switch`, not here.
+cloned yourself is never switched: the branch - its remote's, or one of
+the checkout's own - is tried in a worktree of unibox's, which every env
+of the checkout is taken from meanwhile, and the checkout stays as you
+left it. `unibox env` shows it as `your checkout → trying <branch>`;
+`unibox env update` follows the branch there, and `--default` goes back
+to your checkout and takes the worktree away - kept, should you have
+changed anything in it.
+
+### New envs on a branch
+
+A branch, or a pull, may bring sbxenv files no env is set up from yet.
+`unibox env` lists them under the envs as *not set up*, and `i` on one
+sets it up, as `unibox init --file` does; `i` on an env runs
+`unibox init` for its repository again, which skips what is done.
 
 ## Told what is newer
 

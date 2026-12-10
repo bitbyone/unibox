@@ -36,6 +36,18 @@ type EnvConfig struct {
 	DoAgent  string `yaml:"do_agent,omitempty" json:"do_agent,omitempty"`
 	DoModel  string `yaml:"do_model,omitempty" json:"do_model,omitempty"`
 	DoEffort string `yaml:"do_effort,omitempty" json:"do_effort,omitempty"`
+	// Trying is a branch of the person's own checkout tried in a worktree of
+	// unibox's, which Files and Repo name meanwhile; it keeps the checkout's
+	// own, given back when the person goes back to it.
+	Trying *EnvTry `yaml:"trying,omitempty" json:"trying,omitempty"`
+}
+
+// EnvTry is a branch of an env's own checkout being tried: the branch, and
+// the checkout's repository and files the env goes back to.
+type EnvTry struct {
+	Branch string   `yaml:"branch" json:"branch"`
+	Repo   string   `yaml:"repo" json:"repo"`
+	Files  []string `yaml:"files" json:"files"`
 }
 
 // EnvSecret is how an env's own token is read on the host.

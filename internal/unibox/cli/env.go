@@ -144,10 +144,14 @@ left as it is, saying why.`, RunE: func(cmd *cobra.Command, args []string) error
 			}
 		}
 		own := map[string]bool{}
+		tried := map[string]*unibox.EnvTry{}
 		for _, name := range sorted(cfg.Envs) {
 			if ec := cfg.Envs[name]; ec.Repo != "" && (len(args) == 0 || cfg.Envs[args[0]].Repo == ec.Repo) {
 				repos[ec.Repo] = append(repos[ec.Repo], name)
 				own[ec.Repo] = own[ec.Repo] || ec.Source == ""
+				if ec.Trying != nil {
+					tried[ec.Repo] = ec.Trying
+				}
 			}
 		}
 		if len(repos) == 0 {
@@ -166,6 +170,26 @@ left as it is, saying why.`, RunE: func(cmd *cobra.Command, args []string) error
 		// pulled now, though the pull fails on another.
 		defer func() { o.paths.CaughtUp(caughtUp) }()
 		for _, repo := range sorted(repos) {
+			// A branch of the person's checkout tried in a worktree follows
+			// the branch; the checkout itself is theirs.
+			if t := tried[repo]; t != nil {
+				moved, err := unibox.UpdateTryWorktree(cmd.Context(), t.Repo, repo, t.Branch)
+				switch {
+				case err != nil:
+					said = append(said, fmt.Sprintf("%s: branch %s tried, not updated: %v", tildePath(t.Repo), t.Branch, err))
+					continue
+				case !moved:
+					said = append(said, fmt.Sprintf("%s: branch %s tried, up to date", tildePath(t.Repo), t.Branch))
+					continue
+				}
+				said, updated = append(said, fmt.Sprintf("%s: branch %s tried, updated", tildePath(t.Repo), t.Branch)), true
+				more, err := o.envRepoChanges(repo, repos[repo], values, state)
+				if err != nil {
+					return err
+				}
+				said = append(said, more...)
+				continue
+			}
 			if own[repo] {
 				if why := unibox.Untouched(cmd.Context(), repo); why != "" {
 					said = append(said, repo+": not updated, "+why)
@@ -216,7 +240,11 @@ kits, and says which sandboxes that changes, offering to recreate them.
 Every env of the repository goes with it. unibox env update follows the
 branch, rebased or not; --default goes back. Without a branch, it offers
 the remote's branches, newest first, at a terminal, and lists them
-elsewhere. A checkout of your own is switched with git, not here.`, RunE: func(cmd *cobra.Command, args []string) error {
+elsewhere. An env of your own checkout is never switched there: the
+branch - its remote's, or one of the checkout's own - is tried in a
+worktree of unibox's, which every env of the checkout is taken from
+meanwhile; --default, or the checkout's own branch, goes back to it and
+takes the worktree away.`, RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
 		name, err := o.envName(branchEnv)
 		if err != nil {
@@ -229,10 +257,10 @@ elsewhere. A checkout of your own is switched with git, not here.`, RunE: func(c
 			return fmt.Errorf("there is no env %s; unibox env ls lists them", name)
 		case ec.Repo == "":
 			return unibox.Fail(4, "not_a_repository", "env %s is in no git repository, so it has no branch to try", name)
-		case ec.Source == "":
-			return unibox.Fail(4, "own_checkout", "env %s is in your own checkout %s; switch its branch there with git switch", name, tildePath(ec.Repo))
 		case toDefault && len(args) == 1:
 			return fmt.Errorf("name a branch or say --default, not both")
+		case ec.Source == "":
+			return o.tryOwnBranch(cmd, name, ec, firstArg(args), toDefault)
 		}
 		repo := ec.Repo
 		branches, current, main, err := unibox.EnvBranches(ctx, repo, o.canAsk(), o.input, o.log)
@@ -266,54 +294,14 @@ elsewhere. A checkout of your own is switched with git, not here.`, RunE: func(c
 		if err := unibox.SwitchBranch(ctx, repo, want); err != nil {
 			return err
 		}
-		names := []string{}
-		for _, n := range sorted(cfg.Envs) {
-			if cfg.Envs[n].Repo == repo {
-				names = append(names, n)
-			}
-		}
-		values, err := o.paths.LoadEnvValues()
-		if err != nil {
-			return err
-		}
-		state, err := o.paths.ReadState()
-		if err != nil {
-			return err
-		}
-		said := []string{fmt.Sprintf("%s: on branch %s, for env(s) %s", tildePath(repo), want, strings.Join(names, ", "))}
+		back := ""
 		if want != main && main != "" {
-			said[0] += "; unibox env branch --default goes back"
+			back = "unibox env branch --default goes back"
 		}
-		more, err := o.envRepoChanges(repo, names, values, state)
-		if err != nil {
-			return err
-		}
-		said = append(said, more...)
-		if !o.canAsk() {
-			return o.success(strings.Join(said, "\n"))
-		}
-		fmt.Fprintln(o.output, strings.Join(said, "\n"))
-		// Asked here, as trying a branch is mostly for a sandbox made from it.
-		for _, n := range names {
-			env, err := cfg.LoadEnv(n)
-			if err != nil || !changed(state, env, values) {
-				continue
-			}
-			sandbox := env.SandboxName()
-			yes, err := o.askYes(fmt.Sprintf("Recreate sandbox %s from branch %s now? Its tasks stay", sandbox, want), true)
-			if err != nil {
-				return err
-			}
-			if yes {
-				if err := o.runStep(cmd, "sandbox", "recreate", sandbox); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return o.onEnvBranch(cmd, repo, want, back)
 	}}
 	branch.Flags().StringVarP(&branchEnv, "env", "e", "", "Env whose repository goes on the branch (default: the context's)")
-	branch.Flags().BoolVar(&toDefault, "default", false, "Go back to the remote's default branch")
+	branch.Flags().BoolVar(&toDefault, "default", false, "Go back to the remote's default branch, or for your own checkout to the checkout")
 	c.AddCommand(branch)
 
 	c.AddCommand(&cobra.Command{Use: "show [env]", Args: cobra.MaximumNArgs(1), Short: "Show what an env's files declare and what you set", RunE: func(cmd *cobra.Command, args []string) error {
@@ -550,6 +538,59 @@ func (o *options) askBranch(repo string, branches []unibox.EnvBranch, current, m
 	return value, nil
 }
 
+// onEnvBranch says what a repository's envs' files on another branch
+// change - values, sandboxes, new sbxenv files - and offers to recreate the
+// sandboxes that change; back says how to go back, or nothing.
+func (o *options) onEnvBranch(cmd *cobra.Command, repo, want, back string) error {
+	cfg := o.manager.Config
+	names := []string{}
+	for _, n := range sorted(cfg.Envs) {
+		if cfg.Envs[n].Repo == repo {
+			names = append(names, n)
+		}
+	}
+	values, err := o.paths.LoadEnvValues()
+	if err != nil {
+		return err
+	}
+	state, err := o.paths.ReadState()
+	if err != nil {
+		return err
+	}
+	said := []string{fmt.Sprintf("%s: on branch %s, for env(s) %s", tildePath(repo), want, strings.Join(names, ", "))}
+	if back != "" {
+		said[0] += "; " + back
+	}
+	more, err := o.envRepoChanges(repo, names, values, state)
+	if err != nil {
+		return err
+	}
+	said = append(said, more...)
+	if !o.canAsk() {
+		return o.success(strings.Join(said, "\n"))
+	}
+	fmt.Fprintln(o.output, strings.Join(said, "\n"))
+	// Asked here, as trying a branch is mostly for a sandbox made from it.
+	for _, n := range names {
+		env, err := cfg.LoadEnv(n)
+		if err != nil || !changed(state, env, values) {
+			continue
+		}
+		sandbox := env.SandboxName()
+		yes, err := o.askYes(fmt.Sprintf("Recreate sandbox %s from branch %s now? Its tasks stay", sandbox, want), true)
+		if err != nil {
+			return err
+		}
+		if yes {
+			if err := o.runStep(cmd, "sandbox", "recreate", sandbox); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
 // envRepoChanges says what a repository's new files change for its envs:
 // values they now ask for, sandboxes to recreate, new sbxenv files.
 func (o *options) envRepoChanges(repo string, names []string, values unibox.EnvValues, state unibox.State) ([]string, error) {
@@ -585,6 +626,11 @@ func (o *options) envRepoChanges(repo string, names []string, values unibox.EnvV
 
 // envRepoBranchText is envRepoText with the branch being tried, if any.
 func envRepoBranchText(ctx context.Context, ec unibox.EnvConfig) string {
+	if t := ec.Trying; t != nil {
+		mine := ec
+		mine.Repo = t.Repo
+		return envRepoText(mine) + " → trying " + t.Branch
+	}
 	if ec.Source != "" {
 		if b := unibox.OnBranch(ctx, ec.Repo); b != "" {
 			return envRepoText(ec) + " @ " + b

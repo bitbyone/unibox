@@ -102,11 +102,15 @@ An env names one or more sbxenv files, merged by sbx in order. Kept in
   sandboxes it changes; every env of the repository goes with it.
   Without a branch, pick one at a terminal (newest first, `/` filters),
   or list them elsewhere. `--default` goes back. `update` follows the
-  branch, rebased or not. A checkout of your own is switched with git.
+  branch, rebased or not. A checkout of your own is not switched: the
+  branch is tried in a worktree of unibox's the envs are taken from
+  meanwhile, and `--default` goes back to the checkout.
 - `rm` - forget an env; files and sandbox stay.
 
 List keys: `enter` show, `space` make default, `u` update, `b` try a
-branch, `c` create a sandbox, `d` forget.
+branch, `c` create a sandbox, `i` init, `d` forget. The sbxenv files of
+the envs' repositories no env is set up from are listed as *not set up*;
+`i` sets one up.
 
 ### `unibox var`
 

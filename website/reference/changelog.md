@@ -5,6 +5,24 @@ release and say what to do. Every release's archives are on
 [GitHub](https://github.com/bitbyone/unibox/releases); `brew upgrade
 unibox` or `scoop update unibox` takes the latest.
 
+## Unreleased
+
+### New
+
+- **Try a branch of your own checkout.** `unibox env branch` and `b` in
+  `unibox env` try a branch of a repository you cloned yourself in a
+  worktree of unibox's, leaving your checkout as it is; `--default` goes
+  back to it. [Try a branch](/guide/updating#try-a-branch)
+- **New envs show in `unibox env`.** The sbxenv files a branch or a pull
+  brings, which no env is set up from yet, are listed as *not set up*,
+  and `i` sets one up - or, on an env, runs `unibox init` again.
+
+### Fixed
+
+- `unibox init` gives a reset or reinstalled sbx the settings you answered
+  before - the SSH agent's forwarding among them - rather than stopping
+  at sbx's own default.
+
 ## 0.12 <Badge type="tip" text="2026-12-10" />
 
 Ready for sbx 0.55.

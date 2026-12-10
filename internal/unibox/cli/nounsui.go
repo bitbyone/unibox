@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -105,6 +106,7 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			{key: "u", name: "update", help: "update"},
 			{key: "b", name: "branch", help: "try a branch"},
 			{key: "c", name: "create", help: "create a sandbox"},
+			{key: "i", name: "init", help: "init"},
 			{key: "d", name: "rm", help: "forget", confirm: "forget env %s? its files and sandbox stay"},
 		}}
 		inUse := o.defaultEnv()
@@ -119,10 +121,24 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			m.rows = append(m.rows, []string{mark, sandbox, strconv.Itoa(len(cfg.Envs[name].Files)), envRepoBranchText(cmd.Context(), cfg.Envs[name])})
 			m.ids = append(m.ids, name)
 		}
+		// The sbxenv files of their repositories no env is set up from yet:
+		// a branch switched to, or a pull, may have brought them.
+		for _, f := range newEnvFiles(cfg) {
+			m.rows = append(m.rows, []string{portOff.Render(unibox.EnvNameFor(f.file) + " (not set up)"), "-", "1", portOff.Render(envRepoBranchText(cmd.Context(), cfg.Envs[f.env]))})
+			m.ids = append(m.ids, newEnvID+f.file)
+		}
 		return m, nil
 	}
 	act := func(action, name string) (string, error) {
+		if file, ok := strings.CutPrefix(name, newEnvID); ok {
+			if action != "init" {
+				return "env " + unibox.EnvNameFor(file) + " is not set up yet; i sets it up", nil
+			}
+			return errListDone, o.initEnvFile(cmd, file)
+		}
 		switch action {
+		case "init":
+			return errListDone, o.initIn(cmd, o.manager.Config.Envs[name].Repo)
 		case "show":
 			return errListDone, o.runStep(cmd, "env", "show", name)
 		case "default":
@@ -145,6 +161,69 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 		return "", nil
 	}
 	return o.actList(cmd, build, act, leave)
+}
+
+// newEnvID marks a row of an sbxenv file no env is set up from.
+const newEnvID = "new:"
+
+type newEnvFile struct{ file, env string }
+
+// newEnvFiles are the sbxenv files in the repositories of the envs set up
+// that no env is set up from, each with an env of its repository.
+func newEnvFiles(cfg unibox.Config) []newEnvFile {
+	out := []newEnvFile{}
+	seen := map[string]bool{}
+	for _, name := range sorted(cfg.Envs) {
+		repo := cfg.Envs[name].Repo
+		if repo == "" || seen[repo] {
+			continue
+		}
+		seen[repo] = true
+		found, err := unibox.FindSBXEnvs(repo)
+		if err != nil {
+			continue
+		}
+		for _, f := range found {
+			if _, ok := cfg.EnvOf(f); !ok {
+				out = append(out, newEnvFile{f, name})
+			}
+		}
+	}
+	return out
+}
+
+// initEnvFile sets up an env from one sbxenv file, as unibox init --file
+// does.
+func (o *options) initEnvFile(cmd *cobra.Command, file string) error {
+	return o.initIn(cmd, unibox.RepoRoot(cmd.Context(), filepath.Dir(file)), "--file", file)
+}
+
+// initIn runs unibox init in a repository; envs it sets up in a worktree of
+// a branch tried go back with the others of the checkout.
+func (o *options) initIn(cmd *cobra.Command, repo string, more ...string) error {
+	if err := o.runStep(cmd, append([]string{"init", repo}, more...)...); err != nil {
+		return err
+	}
+	cfg, err := o.paths.LoadConfig()
+	if err != nil {
+		return err
+	}
+	var tried *unibox.EnvTry
+	for _, ec := range cfg.Envs {
+		if ec.Repo == repo && ec.Trying != nil {
+			tried = ec.Trying
+		}
+	}
+	if tried == nil {
+		return nil
+	}
+	for name, ec := range cfg.Envs {
+		if ec.Repo == repo && ec.Trying == nil {
+			ec.Trying = &unibox.EnvTry{Branch: tried.Branch, Repo: tried.Repo, Files: unibox.Retarget(ec.Files, repo, tried.Repo)}
+			cfg.Envs[name] = ec
+		}
+	}
+	return o.saveConfig(cfg)
 }
 
 // contextUI is unibox context at a terminal: the sandboxes and envs, the
