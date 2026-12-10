@@ -5,7 +5,7 @@ release and say what to do. Every release's archives are on
 [GitHub](https://github.com/bitbyone/unibox/releases); `brew upgrade
 unibox` or `scoop update unibox` takes the latest.
 
-## Unreleased
+## 0.13 <Badge type="tip" text="2026-12-10" />
 
 ### New
 
@@ -23,7 +23,7 @@ unibox` or `scoop update unibox` takes the latest.
   before - the SSH agent's forwarding among them - rather than stopping
   at sbx's own default.
 
-## 0.12 <Badge type="tip" text="2026-12-10" />
+## 0.12 <Badge type="info" text="2026-12-10" />
 
 Ready for sbx 0.55.
 
