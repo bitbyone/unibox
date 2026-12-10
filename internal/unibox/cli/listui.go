@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -432,6 +433,24 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 // errListDone, said by an action, ends the list: the action took the
 // terminal or printed what is to stay.
 const errListDone = "\x00done"
+
+// teeStep runs a command of unibox as a list's action on the terminal, as
+// runStep does - it may ask there - and gives what it said on its output,
+// a line, for the list to show under it once it is drawn again.
+func (o *options) teeStep(cmd *cobra.Command, args ...string) (string, error) {
+	var said bytes.Buffer
+	out := o.output
+	o.output = io.MultiWriter(out, &said)
+	defer func() { o.output = out }()
+	err := o.runStep(cmd, args...)
+	lines := []string{}
+	for _, l := range strings.Split(said.String(), "\n") {
+		if l = strings.TrimSpace(ansi.Strip(l)); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, " · "), err
+}
 
 // quietStep runs a command of unibox as a list's action, keeping what it
 // says, which would land among the list's lines, and gives its last line.

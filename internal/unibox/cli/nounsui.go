@@ -134,11 +134,17 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			if action != "init" {
 				return "env " + unibox.EnvNameFor(file) + " is not set up yet; i sets it up", nil
 			}
-			return errListDone, o.initEnvFile(cmd, file)
+			return "", o.initEnvFile(cmd, file)
 		}
 		switch action {
 		case "init":
-			return errListDone, o.initIn(cmd, o.manager.Config.Envs[name].Repo)
+			// This env alone, not every env of its repository.
+			ec := o.manager.Config.Envs[name]
+			more := []string{}
+			for _, f := range ec.Files {
+				more = append(more, "--file", f)
+			}
+			return "", o.initIn(cmd, cmp.Or(ec.Repo, filepath.Dir(ec.Files[0])), more...)
 		case "show":
 			return errListDone, o.runStep(cmd, "env", "show", name)
 		case "default":
@@ -147,8 +153,9 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			// A pull may ask on the terminal.
 			return "", o.runStep(cmd, "env", "update", name)
 		case "branch":
-			// It offers the branches, then asks to recreate.
-			return errListDone, o.runStep(cmd, "env", "branch", "-e", name)
+			// It offers the branches, then asks to recreate; the list then
+			// shows the envs on the branch.
+			return o.teeStep(cmd, "env", "branch", "-e", name)
 		case "create":
 			args, err := o.askCreate(name)
 			if err != nil {
