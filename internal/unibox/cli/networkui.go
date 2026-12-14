@@ -39,7 +39,7 @@ func (o *options) networkUI(cmd *cobra.Command, sandbox string) error {
 			{key: "a", name: "allow", help: "allow host…", any: true},
 			{key: "n", name: "deny", help: "deny host…", any: true},
 			{key: "s", name: "move", help: "move to another scope"},
-			{key: "d", name: "rm", help: "remove", confirm: "take %s away?", confirmName: ruleFor},
+			{key: "d", name: "rm", help: "remove", confirm: "take %s away?", confirmName: ruleFor, inPlace: true},
 			{key: "x", name: "export", help: "write for a kit", any: true},
 		}, narrowWhat: "this sandbox", pickable: true}
 		// Grouped from the narrowest: what is said for this sandbox, its
@@ -185,7 +185,7 @@ func (o *options) everyNetworkUI(cmd *cobra.Command) error {
 			{key: "a", name: "allow", help: "allow host…", any: true},
 			{key: "n", name: "deny", help: "deny host…", any: true},
 			{key: "s", name: "move", help: "move to an env or a sandbox"},
-			{key: "d", name: "rm", help: "remove", confirm: "take %s away from every sandbox?", confirmName: ruleFor},
+			{key: "d", name: "rm", help: "remove", confirm: "take %s away from every sandbox?", confirmName: ruleFor, inPlace: true},
 		}, pickable: true}
 		for _, r := range o.manager.NetworkRulesOf(unibox.NetScope{}) {
 			decision := portOn.Render(r.Decision())

@@ -153,7 +153,7 @@ $ unibox skill
 [blue]>[/] [dim]•[/]  [b]pdf          offered by acme   https://github.com/anthropics/skills.git  Reads PDFs[/]
   [dim]•[/]  frontend     on host · claude  ~/.claude/skills/frontend                 Builds UIs
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]1/2[/] installed/to install from · [key]enter[/] install/uninstall
+[key]/[/] filter · [key]←/→ h/l[/] tab · [key]enter[/] install/uninstall
 [key]E[/] for the env · [key]G[/] for every env · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]r[/] add a source · [key]s[/] move · [key]d[/] remove yours · [key]u[/] update · [key]q[/] quit
 ```
 

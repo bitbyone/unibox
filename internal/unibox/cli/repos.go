@@ -481,7 +481,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 		}
 		m := listModel{title: title, header: []string{"REPO", "LOCATION", "ROLE", "REF", "DEFAULT", "FROM", "ABOUT"}, actions: []listAction{
 			{key: "n", name: "new", help: "new task with it"},
-			{key: "enter", name: "default", help: "off/on/always"},
+			{key: "enter", name: "default", help: "off/on/always", inPlace: true},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
 			{key: "w", name: "describe", help: "describe"},

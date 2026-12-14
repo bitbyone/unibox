@@ -101,6 +101,9 @@ Every list follows these, so one learnt is every one learnt:
   own, in every list; no action
   takes one of these keys, so a list a person has not used before moves
   as every other does.
+- **The keys under a list are its own.** Moving, `1`/`2` and the like,
+  the same in every list, are not repeated there; tabs, `/`, `v`,
+  `space` and the list's actions are.
 - **`space` picks several rows, and nothing else.** Switching the row
   under the cursor - installed or not, on or off, always/on/off - is
   `enter`; a list whose `enter` opens the row says the default by `m`.
@@ -305,7 +308,10 @@ Every list follows these, so one learnt is every one learnt:
   `reloadEvery` (the network list, for refused hosts), never while it
   asks about a row nor after it ends (`reloads`), as an action changes
   what it reads. Every list's title has the context in its right corner
-  (`contextCorner`, `titleLine`), where it matters or not. Nothing may write to the terminal while a list is drawn. An action that takes the terminal or asks
+  (`contextCorner`, `titleLine`), where it matters or not. Nothing may write to the terminal while a list is drawn. An action that asks nothing more is
+  `inPlace`: it runs while the list stays drawn, saying "working…", and
+  the rows are read again after, as ending and drawing the list anew
+  flickers. An action that takes the terminal or asks
   more ends the list and runs as its command would; without a terminal
   or with `--json` the noun lists as `ls` does.
 - **Commands are a noun, then a verb** (`unibox sandbox stop`); only

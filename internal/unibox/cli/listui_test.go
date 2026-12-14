@@ -366,3 +366,45 @@ func TestRowsPickedStandInAPanelOfTheirOwnThatAKeyActsOnWhole(t *testing.T) {
 		t.Fatalf("%v", m.pickedIDs())
 	}
 }
+
+func TestAnActionInPlaceKeepsTheListDrawnAndReadsItAgain(t *testing.T) {
+	t.Parallel()
+	installed := map[string]bool{}
+	read := func() listModel {
+		m := listModel{header: []string{"SKILL"}, upperLabel: "installed", lowerLabel: "to install from"}
+		for _, id := range []string{"a", "b", "c"} {
+			m.rows, m.ids, m.upper = append(m.rows, []string{id}), append(m.ids, id), append(m.upper, installed[id])
+		}
+		return m
+	}
+	m := read()
+	m.actions = []listAction{
+		{key: "enter", name: "install", help: "install", inPlace: true},
+		{key: "d", name: "rm", help: "remove", confirm: "forget %s?", inPlace: true},
+	}
+	m.run = func(_ int, action, id string, _ []string) actedInPlace {
+		installed[id] = !installed[id]
+		return actedInPlace{note: action + " " + id, fresh: read()}
+	}
+	var tm tea.Model = listKeys(m, "j")
+	tm, cmd := tm.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	got := tm.(listModel)
+	if got.chosen != nil || !got.working || cmd == nil || got.View() == "" {
+		t.Fatalf("the list ended or was not drawn while the action ran: %+v", got.chosen)
+	}
+	if again := listKeys(got, "j"); again.cursor != got.cursor {
+		t.Fatal("a key moved the cursor while the action ran")
+	}
+	tm, _ = tm.Update(cmd())
+	got = tm.(listModel)
+	// b went up; the cursor stays where it was, on the next row.
+	if got.working || !slices.Equal(got.upperRows(), []int{1}) || got.id() != "c" || !strings.Contains(got.note, "install b") {
+		t.Fatalf("%v %q %q", got.upperRows(), got.id(), got.note)
+	}
+	// Confirmed, it runs in place too.
+	asking := listKeys(got, "d")
+	tm, cmd = asking.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	if tm.(listModel).chosen != nil || cmd == nil {
+		t.Fatal("a confirmed action in place ended the list")
+	}
+}

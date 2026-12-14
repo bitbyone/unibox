@@ -29,6 +29,10 @@ type listAction struct {
 	confirmName func(id string) string
 	// any is an action that needs no row, such as adding one.
 	any bool
+	// inPlace is an action that asks nothing more: it runs while the list
+	// stays drawn, whose rows are then read again, rather than ending the
+	// list and drawing it anew, which the terminal shows as a flicker.
+	inPlace bool
 }
 
 // listModel is a noun's list at a terminal: a table, one row under the
@@ -109,6 +113,18 @@ type listModel struct {
 	// sandbox was refused.
 	reload  func() (listModel, error)
 	reloads *reloads
+	// run carries out an inPlace action on the tab shown, for the row id
+	// or those picked, and reads the list again; working says it runs.
+	run     func(tab int, action, id string, picked []string) actedInPlace
+	working bool
+}
+
+// actedInPlace is what an inPlace action said, and the list read after it.
+type actedInPlace struct {
+	note   string
+	fresh  listModel
+	err    error
+	picked bool
 }
 
 // tabLoaded is a tab's list, read while another was shown.
@@ -130,6 +146,7 @@ func (m listModel) withTab(t listModel) listModel {
 	}
 	t.narrow = m.narrow && t.wide != nil
 	t.reloads = m.reloads
+	t.run = m.run
 	t.settle()
 	return t
 }
@@ -348,7 +365,7 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// While a question about a row waits for its answer, the rows stay
 		// as they were asked about.
-		if m.pending != nil {
+		if m.pending != nil || m.working {
 			return m, m.nextReload()
 		}
 		return m, m.readAgain()
@@ -365,10 +382,30 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reloaded:
 		// A reading that failed leaves the rows as they were; the next may
 		// not.
-		if msg.err == nil && m.pending == nil {
+		if msg.err == nil && m.pending == nil && !m.working {
 			m = m.takeRows(msg.m)
 		}
 		return m, m.nextReload()
+	case actedInPlace:
+		m.working, m.note = false, msg.note
+		if msg.err != nil {
+			m.note = portErr.Render(msg.err.Error())
+		}
+		if msg.fresh.ids != nil || msg.fresh.rows != nil {
+			// A row the action moved to the other panel is not followed:
+			// the next one is under the cursor, as after any action.
+			above, top, cursor := m.above, m.top, m.cursor
+			if msg.err == nil && msg.picked {
+				m.picked = nil
+			}
+			panelled := m.upper != nil
+			m = m.takeRows(msg.fresh)
+			if panelled && m.upper != nil {
+				m.above, m.top, m.cursor = above, top, cursor
+				m.settle()
+			}
+		}
+		return m, nil
 	}
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
@@ -377,12 +414,15 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.loading && key.String() != "ctrl+c" && key.String() != "q" && tabKey(key.String(), len(m.tabs), m.tab, true) < 0 {
 		return m, nil
 	}
+	if m.working {
+		// The action runs on; the list takes no key until it is done.
+		return m, nil
+	}
 	if m.pending != nil {
 		a := m.pending
 		m.pending = nil
 		if key.String() == "y" {
-			m.chosen = a
-			return m, tea.Quit
+			return m.start(a)
 		}
 		return m, nil
 	}
@@ -479,10 +519,33 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pending = &m.actions[i]
 			return m, nil
 		}
-		m.chosen = &m.actions[i]
-		return m, tea.Quit
+		return m.start(&m.actions[i])
 	}
 	return m, nil
+}
+
+// start carries out an action: in place while the list stays drawn, or
+// by ending the list for the command to carry it out.
+func (m listModel) start(a *listAction) (tea.Model, tea.Cmd) {
+	if !a.inPlace || m.run == nil {
+		m.chosen = a
+		return m, tea.Quit
+	}
+	var picked []string
+	if m.above {
+		picked = m.pickedIDs()
+	}
+	m.working, m.note = true, portHelp.Render("working…")
+	run, tab, name, id, r := m.run, m.tab, a.name, m.id(), m.reloads
+	return m, func() tea.Msg {
+		// A reading of the list in the background waits, as the action
+		// changes what it reads.
+		if r != nil {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+		}
+		return run(tab, name, id, picked)
+	}
 }
 
 // id is the ID of the row under the cursor, "" with none.
@@ -523,15 +586,12 @@ func (m listModel) View() string {
 		if m.note != "" {
 			foot = strings.Split(m.note, "\n")
 		}
-		help := []string{"↑/↓ j/k", "move", "/", "filter"}
+		help := []string{"/", "filter"}
 		if m.query != "" {
 			help = append(help, "esc", "clear filter")
 		}
 		if len(m.tabs) > 1 {
 			help = append(help, "←/→ h/l", "tab")
-		}
-		if m.upper != nil {
-			help = append(help, "1/2", m.upperLabel+"/"+m.lowerLabel)
 		}
 		if m.wide != nil {
 			if m.narrow {
@@ -732,6 +792,30 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		}
 		if m.upper != nil && panelled {
 			m.above, m.top, m.cursor = above, top, cursor
+		}
+		m.run = func(t int, action, id string, picked []string) actedInPlace {
+			b, do := build, act
+			mu.Lock()
+			if s, ok := specs[t]; ok {
+				b, do = s.build, s.act
+			}
+			mu.Unlock()
+			// Nothing may write to the terminal while the list is drawn.
+			out, log, mlog := o.output, o.log, o.manager.Log
+			o.output, o.log, o.manager.Log = io.Discard, io.Discard, io.Discard
+			defer func() { o.output, o.log, o.manager.Log = out, log, mlog }()
+			o.picked = picked
+			note, err := do(action, id)
+			o.picked = nil
+			if errors.Is(err, errCancelled) {
+				note, err = "", nil
+			}
+			fresh, berr := b()
+			if berr != nil {
+				return actedInPlace{note: note, err: cmp.Or(err, berr), picked: len(picked) > 0}
+			}
+			fresh = decorate(fresh, t)
+			return actedInPlace{note: note, fresh: fresh, err: err, picked: len(picked) > 0}
 		}
 		a, done, err := o.runList(cmd, m)
 		if err != nil {

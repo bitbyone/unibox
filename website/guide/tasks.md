@@ -188,7 +188,7 @@ $ unibox task
   [dim]•[/]  spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  clone  [dim]default[/]          Product specification
 
 [dim]1 picked[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
+[key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] add them · [key]q[/] cancel
 adding 1 repositories to task login
 added web to task login at /work/login/web
 ```

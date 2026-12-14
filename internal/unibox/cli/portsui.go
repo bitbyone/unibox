@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/tobola/unibox/internal/unibox"
 )
 
@@ -340,7 +342,22 @@ func (m portsModel) turn(to func(bool) bool) (tea.Model, tea.Cmd) {
 	}
 }
 
+// View draws the list cut to the terminal's width: a line that wrapped
+// would leave the list no longer drawn over in place, and the terminal
+// would redraw it whole at the next switch.
 func (m portsModel) View() string {
+	v := m.view()
+	if m.width <= 0 || v == "" {
+		return v
+	}
+	lines := strings.Split(strings.TrimSuffix(v, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, m.width-1, "…")
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func (m portsModel) view() string {
 	if m.done {
 		return ""
 	}
@@ -364,7 +381,7 @@ func (m portsModel) View() string {
 	nameW, specW, startW, urlW := 4, 7, 0, 0
 	url := func(r unibox.PortState) string { return cmp.Or(strings.Join(portURLs(r), " "), "-") }
 	for _, r := range m.rows {
-		nameW, specW, startW, urlW = max(nameW, len(r.Name)), max(specW, len(r.Spec)), max(startW, len(atStart(r))), max(urlW, len(url(r)))
+		nameW, specW, startW, urlW = max(nameW, len(r.Name)), max(specW, len(r.Spec)), max(startW, len(atStart(r))), max(urlW, len(url(r)), len(urlRoom(r)))
 	}
 	tabKeys := []string{}
 	if len(m.tabs) > 1 {
@@ -374,7 +391,7 @@ func (m portsModel) View() string {
 	if m.narrow {
 		view = []string{"v", "show all"}
 	}
-	keys := helpLines(m.width, append(append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), view...), "enter/x", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "s", "move yours", "q", "done")...)
+	keys := helpLines(m.width, append(append(tabKeys, view...), "enter/x", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "s", "move yours", "q", "done")...)
 	// The title, the lines of how many more, the blank one, the note, the
 	// keys and the line the cursor is left on take the rest.
 	groups := map[string]bool{}
@@ -466,3 +483,20 @@ func atStart(r unibox.PortState) string {
 
 // portURLs are the addresses a port is published at, for a browser.
 func portURLs(p unibox.PortState) []string { return p.URLs() }
+
+// urlRoom is as long as the address a port off would be published at, so
+// switching it on leaves the columns where they are.
+func urlRoom(r unibox.PortState) string {
+	s, err := unibox.ParsePortSpec(r.Spec)
+	if err != nil || !strings.HasPrefix(cmp.Or(s.Protocol, "tcp"), "tcp") {
+		return ""
+	}
+	host, port := cmp.Or(s.HostIP, "127.0.0.1"), "65535"
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if s.HostPort > 0 {
+		port = strconv.Itoa(s.HostPort)
+	}
+	return "http://" + host + ":" + port
+}

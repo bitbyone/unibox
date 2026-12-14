@@ -242,7 +242,7 @@ func (m tasksModel) View() string {
 			fmt.Sprintf("Write '%s' to delete it, with its work: %s█", forceWord, m.typed))
 		foot = append(foot, helpLines(m.width, "enter", "delete", "esc", "back")...)
 	default:
-		keys := []string{"↑/↓ j/k", "move"}
+		keys := []string{}
 		if len(m.tabs) > 1 {
 			keys = append(keys, "←/→ h/l", "tab")
 		}

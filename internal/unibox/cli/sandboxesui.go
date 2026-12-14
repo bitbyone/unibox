@@ -147,7 +147,7 @@ func (m sandboxesModel) View() string {
 	case "remove":
 		foot = []string{fmt.Sprintf("Remove sandbox %s? [y/N]", name)}
 	default:
-		keys := []string{"↑/↓ j/k", "move"}
+		keys := []string{}
 		if len(m.tabs) > 1 {
 			keys = append(keys, "←/→ h/l", "tab")
 		}

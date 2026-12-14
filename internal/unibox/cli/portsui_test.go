@@ -3,11 +3,15 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/tobola/unibox/internal/unibox"
+	"github.com/tobola/unibox/internal/unibox/api"
 )
 
 // pressPort gives the ports list a key and what the switch it starts says.
@@ -181,5 +185,35 @@ func TestAPortOfThePersonsIsAddedWithAAndForgottenWithR(t *testing.T) {
 	pressPort(&m, "r")
 	if len(removed) != 1 || removed[0] != "api" || len(m.rows) != 1 {
 		t.Fatalf("%v %+v", removed, m.rows)
+	}
+}
+
+func TestSwitchingAPortMovesNoColumnAndNoLineWraps(t *testing.T) {
+	t.Parallel()
+	off := []unibox.PortState{{Name: "vite", Spec: "5173:5173", Named: true, Description: strings.Repeat("the dev server of the front end ", 4)}, {Name: "api", Spec: "8080", Named: true}}
+	on := slices.Clone(off)
+	on[0].On, on[0].Published = true, []api.PublishedPort{{HostIP: "127.0.0.1", HostPort: 5173, SandboxPort: 5173, Protocol: "tcp"}}
+	on[1].On, on[1].Published = true, []api.PublishedPort{{HostIP: "127.0.0.1", HostPort: 54321, SandboxPort: 8080, Protocol: "tcp"}}
+	view := func(rows []unibox.PortState) []string {
+		m := portsModel{sandbox: "dev", all: rows, width: 90, height: 30}
+		m.rows = m.arranged()
+		return strings.Split(ansi.Strip(m.View()), "\n")
+	}
+	before, after := view(off), view(on)
+	for _, l := range append(slices.Clone(before), after...) {
+		if lipgloss.Width(l) >= 90 {
+			t.Fatalf("a line wraps: %q", l)
+		}
+	}
+	col := func(lines []string) int {
+		for _, l := range lines {
+			if strings.Contains(l, "vite") {
+				return strings.Index(l, "the dev server")
+			}
+		}
+		return -1
+	}
+	if col(before) < 0 || col(before) != col(after) {
+		t.Fatalf("the description stood at %d and moved to %d:\n%s\n%s", col(before), col(after), strings.Join(before, "\n"), strings.Join(after, "\n"))
 	}
 }

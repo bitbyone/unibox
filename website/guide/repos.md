@@ -97,7 +97,7 @@ $ unibox repo
   spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  -     [dim]off (yours)[/]  the env's         Product specification
   web       [dim]https://github.com/acme/web.git[/]       work     -     [dim]off[/]          the env's         The web front end
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]n[/] new task with it · [key]enter[/] off/on/always · [key]a[/] add · [key]d[/] remove yours · [key]q[/] quit
+[key]/[/] filter · [key]n[/] new task with it · [key]enter[/] off/on/always · [key]a[/] add · [key]d[/] remove yours · [key]q[/] quit
 ```
 
 ## task new
@@ -134,7 +134,7 @@ $ unibox task new
   [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                       The web front end
 
 [dim]3 picked · new branches in 1, created on the remote in 1[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 - Each repository gets its own branch: `b` types the one under the

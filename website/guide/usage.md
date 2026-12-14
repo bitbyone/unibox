@@ -56,7 +56,7 @@ $ unibox task new .
   [dim]•[/]  web       [dim]https://github.com/acme/web.git[/]       work     clone  [dim]default[/]                      The web front end
 
 [dim]3 picked[/]
-[key]↑/↓ j/k[/] move · [key]1/2[/] picked/the rest · [key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
+[key]space[/] pick · [key]c[/] work/context · [key]m[/] mount/clone · [key]b[/] branch · [key]B[/] branch of picked · [key]p[/] remote · [key]t[/] task name · [key]r[/] hide recent · [key]e[/] expand · [key]/[/] search · [key]enter[/] start · [key]q[/] cancel
 ```
 
 [Repository index](./repos) explains the roles and defaults.
@@ -77,7 +77,7 @@ $ unibox task
 [blue]>[/] [b]api-4c1d2e9a                dev      claude  ready  0         api@fix/session-timeout, adrs@main[/]
   pricing (pricing-3f2a9c1e)  dev      codex   ready  1         payments@feat/pricing, spec@default, adrs@main
 
-[key]↑/↓ j/k[/] move · [key]enter[/] resume · [key]t[/] new task · [key]a[/] attach agent · [key]r[/] add repos · [key]s[/] shell · [key]n[/] rename · [key]d[/] remove · [key]q[/] quit
+[key]enter[/] resume · [key]t[/] new task · [key]a[/] attach agent · [key]r[/] add repos · [key]s[/] shell · [key]n[/] rename · [key]d[/] remove · [key]q[/] quit
 ```
 
 ## Check the setup

@@ -57,11 +57,16 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   task has the repository; one the env names already is only switched on.
   [A project's ports](/guide/ports#a-project-s-ports)
 - **Either of an env's sandboxes as the default.** `unibox env` lists a
-  row for each sandbox of an env, and `space` there or in `unibox
+  row for each sandbox of an env, and `m` there or in `unibox
   sandbox` makes that sandbox the one commands work in when not told.
 
 ### Improvements
 
+- **Lists do not flicker.** Installing a skill, switching a
+  repository's default, making a sandbox the default or removing a
+  network rule happens while the list stays drawn, and switching a port
+  in `unibox port` moves no column. The keys under a list leave out
+  moving and `1`/`2`, the same everywhere.
 - **Allow refused hosts wider, and several at once.** `a` on a host
   `unibox network` lists as refused offers it as refused, on any port, or
   with its subdomains; `space` picks rows into `[1] picked`, where `a`,

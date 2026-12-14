@@ -587,7 +587,7 @@ func (m taskPickModel) View() string {
 	case m.filtering:
 		help = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
 	default:
-		keys := []string{"↑/↓ j/k", "move", "1/2", "picked/the rest", "space", "pick", "c", "work/context", "m", "mount/clone", "b", "branch", "B", "branch of picked", "p", "remote"}
+		keys := []string{"space", "pick", "c", "work/context", "m", "mount/clone", "b", "branch", "B", "branch of picked", "p", "remote"}
 		if m.adding == "" {
 			keys = append(keys, "t", "task name")
 		}

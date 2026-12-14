@@ -12,7 +12,7 @@ $ unibox sandbox
 [blue]>[/] [b][ok]dev (default)[/]  dev  claude  running  2      1[/]
   dev-big        dev  claude  stopped  0      0
 
-[key]↑/↓ j/k[/] move · [key]enter[/] tasks · [key]m[/] make default · [key]s[/] shell · [key]p[/] ports · [key]i[/] inspect · [key]r[/] resources · [key]b[/] keep running · [key]x[/] stop · [key]c[/] recreate · [key]d[/] remove · [key]q[/] quit
+[key]enter[/] tasks · [key]m[/] make default · [key]s[/] shell · [key]p[/] ports · [key]i[/] inspect · [key]r[/] resources · [key]b[/] keep running · [key]x[/] stop · [key]c[/] recreate · [key]d[/] remove · [key]q[/] quit
 ```
 
 Lists open from `unibox` (the tasks, as `task`), `sandbox`, `task new`, `repo`,
@@ -81,7 +81,7 @@ $ unibox repo
   [dim]── every env · 1[/]
   notes     https://github.com/jdoe/notes.git     work     -     on
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]v[/] only this env · [key]n[/] new task with it · [key]enter[/] off/on/always · [key]a[/] add · [key]q[/] quit
+[key]/[/] filter · [key]←/→ h/l[/] tab · [key]v[/] only this env · [key]n[/] new task with it · [key]enter[/] off/on/always · [key]a[/] add · [key]q[/] quit
 ```
 
 The Global tab of `unibox repo`, `var` and `skill` shows what you say for

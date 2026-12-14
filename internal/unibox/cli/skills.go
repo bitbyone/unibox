@@ -778,16 +778,16 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			return listModel{}, err
 		}
 		m := listModel{title: title, header: []string{"", "SKILL", "WHY", "SOURCE", "ABOUT"}, actions: []listAction{
-			{key: "enter", name: "install", help: "install/uninstall"},
-			{key: "E", name: "install-env", help: "for the env"},
-			{key: "G", name: "install-every", help: "for every env"},
+			{key: "enter", name: "install", help: "install/uninstall", inPlace: true},
+			{key: "E", name: "install-env", help: "for the env", inPlace: true},
+			{key: "G", name: "install-every", help: "for every env", inPlace: true},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "n", name: "new", help: "write new", any: true},
 			{key: "o", name: "edit", help: "edit"},
 			{key: "r", name: "source", help: "add a source", any: true},
 			{key: "s", name: "move", help: "move to another scope"},
-			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?"},
-			{key: "u", name: "update", help: "update", any: true},
+			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?", inPlace: true},
+			{key: "u", name: "update", help: "update", any: true, inPlace: true},
 		}, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; enter installs a skill below"}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "install-env" || a.name == "install-every" })
@@ -877,7 +877,7 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			case unibox.FromYoursSandbox:
 				return o.quietStep(cmd, "skill", "install", name, "-", "-s", sandbox)
 			default:
-				return "", fmt.Errorf("skill %s is the team's; space uninstalls it for you", name)
+				return "", fmt.Errorf("skill %s is the team's; enter uninstalls it for you", name)
 			}
 			return o.quietStep(cmd, args...)
 		case "update":
