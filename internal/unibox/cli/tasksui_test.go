@@ -220,7 +220,7 @@ func TestALockedTaskIsRedAndNotRemoved(t *testing.T) {
 	}
 	m := tasksModel{rows: rows, width: 160, height: 40}
 	view := ansi.Strip(m.View())
-	for _, want := range []string{"CREATED", "3h ago", "ready, locked", "l unlock"} {
+	for _, want := range []string{"CREATED", "3h ago", "ready, locked", "p unlock"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("%q is not in the list:\n%s", want, view)
 		}
@@ -228,8 +228,14 @@ func TestALockedTaskIsRedAndNotRemoved(t *testing.T) {
 	if !strings.Contains(m.View(), taskLocked.Render("t1")) {
 		t.Errorf("the locked task is not red:\n%s", m.View())
 	}
-	if m := press(m, "l"); m.chosen == nil || m.chosen.kind != "lock" || m.chosen.task.ID != "t1" {
-		t.Fatalf("l chose %+v", m.chosen)
+	if m := press(m, "p"); m.chosen == nil || m.chosen.kind != "lock" || m.chosen.task.ID != "t1" {
+		t.Fatalf("p chose %+v", m.chosen)
+	}
+	// l is moving, never an action: it turns to the next tab.
+	tabbed := m
+	tabbed.tabs = []string{"All", "dev"}
+	if got := press(tabbed, "l"); got.chosen != nil || !got.turned || got.turnTo != 1 {
+		t.Fatalf("l in tabs: %+v", got)
 	}
 	m = press(m, "d")
 	if m.mode != tasksLocked || !strings.Contains(ansi.Strip(m.View()), "is locked, kept from removal") {

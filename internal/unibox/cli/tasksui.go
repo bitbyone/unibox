@@ -75,7 +75,7 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	key, ok := msg.(tea.KeyMsg)
 	if ok && m.mode == tasksList {
-		if to := tabKey(key.String(), len(m.tabs), m.tab, false); to >= 0 {
+		if to := tabKey(key.String(), len(m.tabs), m.tab, true); to >= 0 {
 			m.turned, m.turnTo = true, to
 			return m, tea.Quit
 		}
@@ -159,7 +159,7 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return choose("shell", "")
 		case "n":
 			return choose("rename", "")
-		case "l":
+		case "p":
 			return choose("lock", "")
 		case "d", "x":
 			if row.Locked {
@@ -193,7 +193,7 @@ func (m tasksModel) View() string {
 	var b strings.Builder
 	b.WriteString(titleLine(tabsTitle("Tasks", m.tabs, m.tab, m.tabMark-1, m.width, m.context), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
 	if len(m.rows) == 0 {
-		b.WriteString("\n" + portHelp.Render("  no tasks in this sandbox") + "\n\n" + strings.Join(helpLines(m.width, "←/→", "tab", "q", "quit"), "\n") + "\n")
+		b.WriteString("\n" + portHelp.Render("  no tasks in this sandbox") + "\n\n" + strings.Join(helpLines(m.width, "←/→ h/l", "tab", "q", "quit"), "\n") + "\n")
 		return b.String()
 	}
 	cols := [][]string{{"TASK", "SANDBOX", "AGENT", "STATE", "CREATED", "SESSIONS", "REPOSITORIES"}}
@@ -231,7 +231,7 @@ func (m tasksModel) View() string {
 	case tasksRemove:
 		foot = []string{fmt.Sprintf("Remove task %s from sandbox %s? [y/N]", cmp.Or(row.Alias, row.ID), row.Sandbox)}
 	case tasksLocked:
-		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" is locked, kept from removal; l unlocks it"), m.width),
+		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" is locked, kept from removal; p unlocks it"), m.width),
 			helpLines(m.width, "any key", "back")...)
 	case tasksRemoveFailed:
 		foot = append(wrapped(portErr.Render("Task "+cmp.Or(row.Alias, row.ID)+" was not removed: "+m.removeErr), m.width),
@@ -243,9 +243,9 @@ func (m tasksModel) View() string {
 	default:
 		keys := []string{"↑/↓ j/k", "move"}
 		if len(m.tabs) > 1 {
-			keys = append(keys, "←/→", "tab")
+			keys = append(keys, "←/→ h/l", "tab")
 		}
-		foot = helpLines(m.width, append(keys, "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "l", lockWord(row.Locked), "d", "remove", "q", "quit")...)
+		foot = helpLines(m.width, append(keys, "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "p", lockWord(row.Locked), "d", "remove", "q", "quit")...)
 	}
 	header, blocks := tallTable(cols, m.cursor, m.width)
 	heights := []int{}

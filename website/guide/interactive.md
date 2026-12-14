@@ -54,8 +54,8 @@ tab what lies where. A filter typed after `/` stays as the tab turns.
 
 Where the tabs do not fit the terminal's width, those around the one
 shown stand in the title, and `‹ 3` and `4 ›` say how many more lie
-either side. In `unibox task`, where `l` locks a task, `←`/`→` and `tab`
-alone turn.
+either side. Moving always comes first: `h`/`j`/`k`/`l`, the arrows,
+`tab` and `1`/`2` act on no row in any list.
 
 ## Two panels
 

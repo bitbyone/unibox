@@ -90,6 +90,10 @@ Every list follows these, so one learnt is every one learnt:
   panel; the cursor stays where it was, on the next row, so several are
   switched one after another. A first column marks each `✓` or `•`, and
   a column says whose say it is where layers decide it.
+- **Moving comes first.** `↑`/`↓` `j`/`k` move, `←`/`→` `h`/`l` and `tab`
+  turn tabs, `1`/`2` change panels, `/` filters, in every list; no action
+  takes one of these keys, so a list a person has not used before moves
+  as every other does.
 - **Space switches for the narrowest scope the tab shows**; a capital
   letter widens it (`E` the env, `G` every env). Every key runs the
   subcommand a person would type, so the list and the command line never

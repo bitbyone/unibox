@@ -248,7 +248,7 @@ unibox task unlock login     # removable again
 A locked task is removed by nothing - not `task rm`, not even with
 `--force`, not `--rm` when its session ends, not removing its sandbox, not
 `unibox destroy` - until it is unlocked. In the list of tasks it is red and
-its state says **locked**; `l` locks or unlocks the one under the cursor.
+its state says **locked**; `p` locks or unlocks the one under the cursor.
 The list and `task ls` also say when each task was made (**CREATED**); a
 task made before unibox kept that says `-`.
 

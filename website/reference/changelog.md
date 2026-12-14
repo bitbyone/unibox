@@ -13,6 +13,8 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 - **`←`/`→` turn tabs in `unibox port`.** They switched a port off and
   on; `space` or `x` switches it, as before.
+- **`p` locks a task in `unibox task`.** `l` was it; `h`/`l` turn tabs
+  there now, as in every list.
 
 ### New
 
