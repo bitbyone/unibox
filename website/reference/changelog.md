@@ -12,7 +12,7 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 ### Breaking changes
 
 - **`←`/`→` turn tabs in `unibox port`.** They switched a port off and
-  on; `space` or `x` switches it, as before.
+  on; `enter` or `x` switches it.
 - **`p` locks a task in `unibox task`.** `l` was it; `h`/`l` turn tabs
   there now, as in every list.
 - **`space` only picks several rows.** `enter` installs a skill in
@@ -41,7 +41,7 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   running sandboxes get a moved rule, port or skill at once.
   [Moving](/guide/interactive#moving-things-between-scopes)
 - **Your repositories for every env, switched.**
-  `unibox repo default <name> on -g`, and `space` on the Global tab of
+  `unibox repo default <name> on -g`, and `enter` on the Global tab of
   `unibox repo`.
 - **Skills by env, and by sandbox.** The team names the agent skills an
   env's sandboxes get under `skills:` in its unibox.yaml files - from a
