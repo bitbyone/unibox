@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -300,7 +301,7 @@ func netTarget(s unibox.NetScope) string {
 }
 
 func (o *options) networkMoveCommand(sandboxFlagValue *string, scopeOf func() (unibox.NetScope, error)) *cobra.Command {
-	return &cobra.Command{Use: "move host sandbox|env|every|env:<name>|sandbox:<name>", Args: cobra.ExactArgs(2), Short: "Move a rule of yours to the sandbox alone, every sandbox of its env, or every sandbox", Long: `Move your rule for a host to another scope. It is the rule a sandbox has
+	return &cobra.Command{Use: "move host... sandbox|env|every|env:<name>|sandbox:<name>", Args: cobra.MinimumNArgs(2), Short: "Move rules of yours to the sandbox alone, every sandbox of its env, or every sandbox", Long: `Move your rule for each host to another scope. It is the rule a sandbox has
 - -s's, the context's - wherever you said it, or with -e or -g the one
 you said for an env's sandboxes or every sandbox. It moves to the
 sandbox alone, every sandbox of its env, every sandbox, or an env or a
@@ -309,42 +310,60 @@ sandbox named, env:<name> or sandbox:<name>.`, Example: "  unibox network move r
 		if err != nil {
 			return err
 		}
-		name, from := scope.Sandbox, scope
-		if name != "" {
-			var ok bool
-			if from, ok = o.manager.ScopeOfRule(name, args[0]); !ok {
-				return fmt.Errorf("sandbox %s has no rule of yours for %s; unibox network ls lists them", name, args[0])
-			}
-		}
-		to, err := o.netScope(name, args[1])
+		hosts, target := args[:len(args)-1], args[len(args)-1]
+		name := scope.Sandbox
+		to, err := o.netScope(name, target)
 		if err != nil {
 			return err
 		}
-		if from == to {
-			return o.success(fmt.Sprintf("the rule for %s is %s's already", args[0], to))
+		froms := make([]unibox.NetScope, len(hosts))
+		for i, host := range hosts {
+			froms[i] = scope
+			if name != "" {
+				var ok bool
+				if froms[i], ok = o.manager.ScopeOfRule(name, host); !ok {
+					return fmt.Errorf("sandbox %s has no rule of yours for %s; unibox network ls lists them", name, host)
+				}
+			}
 		}
-		if _, err := o.manager.MoveNetworkRule(cmd.Context(), from, to, args[0]); err != nil {
-			return err
+		moved := []string{}
+		for i, host := range hosts {
+			if froms[i] == to {
+				continue
+			}
+			if _, err := o.manager.MoveNetworkRule(cmd.Context(), froms[i], to, host); err != nil {
+				return err
+			}
+			moved = append(moved, host)
 		}
-		return o.success(fmt.Sprintf("the rule for %s is %s's now", args[0], to))
+		if len(moved) == 0 {
+			return o.success(fmt.Sprintf("%s %s's already", rulesFor(hosts), to))
+		}
+		return o.success(fmt.Sprintf("%s %s's now", rulesFor(moved), to))
 	}}
 }
 
-// askNetMove asks where a rule of a sandbox's moves to.
-func (o *options) askNetMove(host, sandbox string, from unibox.NetScope) (string, error) {
+// askNetMove asks where rules of a sandbox's move to, said where froms
+// are; where all are said is not offered.
+func (o *options) askNetMove(hosts, sandbox string, froms []unibox.NetScope) (string, error) {
 	picks := []pick{}
 	env := o.sandboxEnv(sandbox)
+	same := !slices.ContainsFunc(froms, func(f unibox.NetScope) bool { return f != froms[0] })
 	for _, p := range []pick{
 		{"sandbox", "sandbox " + sandbox + " alone"},
 		{"env", "every sandbox of env " + env},
 		{"every", "every sandbox"},
 	} {
-		if p.value == netTarget(from) || p.value == "env" && env == "" {
+		if same && p.value == netTarget(froms[0]) || p.value == "env" && env == "" {
 			continue
 		}
 		picks = append(picks, p)
 	}
-	return o.askPick("Move the rule for "+host+" to", "now "+from.String()+"'s", picks, picks[len(picks)-1].value)
+	now := "now said in several places"
+	if same {
+		now = "now " + froms[0].String() + "'s"
+	}
+	return o.askPick("Move "+ruleFor(hosts)+" to", now, picks, picks[len(picks)-1].value)
 }
 
 // netScopeFlags are the flags of a rule's scope, as allow, deny and rm
@@ -382,4 +401,12 @@ func (o *options) moveStep(cmd *cobra.Command, noun, what, name, env string, fro
 		return "", err
 	}
 	return o.quietStep(cmd, noun, "move", name, to, "-e", env, "--from", scopeTarget(from))
+}
+
+// rulesFor says the rules for hosts, and is or are after them.
+func rulesFor(hosts []string) string {
+	if len(hosts) == 1 {
+		return "the rule for " + hosts[0] + " is"
+	}
+	return "the rules for " + strings.Join(hosts, ", ") + " are"
 }

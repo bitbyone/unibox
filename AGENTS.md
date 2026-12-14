@@ -89,7 +89,13 @@ Every list follows these, so one learnt is every one learnt:
   cross from one to the other. Switching a row moves it to the other
   panel; the cursor stays where it was, on the next row, so several are
   switched one after another. A first column marks each `✓` or `•`, and
-  a column says whose say it is where layers decide it.
+  a column says whose say it is where layers decide it. A list whose
+  rows are acted on rather than switched, and that may want several at
+  once (the network's hosts), picks them by `space` into such a panel
+  (`pickable`), `[1] picked`; a key in it acts on every row picked, one in
+  `[2]` on its row alone (`acted`). The picks stay until an action on
+  them is done. What a list says of itself beyond its rows - the hosts
+  the kits allow - is `sub`, dim under the title, never beside the tabs.
 - **Moving comes first.** `↑`/`↓` `j`/`k` move, `←`/`→` `h`/`l` and `tab`
   turn tabs, `1`/`2` change panels, `/` filters, `v` narrows to the env's
   own, in every list; no action

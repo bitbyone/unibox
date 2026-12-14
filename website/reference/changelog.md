@@ -58,6 +58,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **Allow refused hosts wider, and several at once.** `a` on a host
+  `unibox network` lists as refused offers it as refused, on any port, or
+  with its subdomains; `space` picks rows into `[1] picked`, where `a`,
+  `n`, `s` and `d` act on them all. [Network](/guide/network)
 - **Lists leave nothing behind.** Leaving `unibox task`, `sandbox`, `repo`
   and the other lists prints nothing; `ls` and `--json` print. Turning a
   tab keeps the list drawn, a loader in its place while the tab is read.

@@ -118,6 +118,25 @@ var updateNotice string
 // which it shows in its right corner, under the context.
 func noticeLine(width int) string { return rightAligned(updateNotice, width) }
 
+// subLine is the line under a list's title: what the list says of itself,
+// dimly, at the left, and the notice at the right, which it gives way to.
+func subLine(sub string, width int) string {
+	if sub == "" {
+		return noticeLine(width)
+	}
+	sub = portHelp.Render(sub)
+	if updateNotice == "" || width <= 0 {
+		return sub
+	}
+	notice := ansi.Truncate(updateNotice, width-1, "…")
+	room := width - 1 - lipgloss.Width(notice) - 3
+	if room < 10 {
+		return noticeLine(width)
+	}
+	sub = ansi.Truncate(sub, room, "…")
+	return sub + strings.Repeat(" ", width-1-lipgloss.Width(sub)-lipgloss.Width(notice)) + notice
+}
+
 // rightAligned stands s at the right of a line width wide, cut to fit.
 func rightAligned(s string, width int) string {
 	if s == "" || width <= 0 {

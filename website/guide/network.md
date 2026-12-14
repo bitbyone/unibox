@@ -48,7 +48,10 @@ usually the quickest way to see what to allow. `--all` adds the env's and
 sbx's default hosts. `unibox network` alone at a terminal is the same as a
 list to act in, read again every few seconds, so a host the agent is
 refused while you watch shows up there: `a` allows the one under the
-cursor.
+cursor - as it was refused, on any port (`apt.postgresql.org` for
+`apt.postgresql.org:80`), its sibling subdomains (`*.postgresql.org`) or
+its domain's at any depth (`**.postgresql.org`), picked from a short
+list - and on any other row asks for a host to type.
 
 ## Block or remove
 
@@ -83,7 +86,10 @@ sandbox named (`env:<name>`, `sandbox:<name>`).
 a tab for each sandbox, whose rules stand grouped - this sandbox, this
 env, every sandbox, sbx's, then what was refused - and `v` shows the
 sandbox's own alone. `s` moves the rule under the cursor, `a` and `n`
-ask for which sandboxes a new one is.
+ask for which sandboxes a new one is. `space` picks rows into a panel of
+their own, `[1] picked`; `1` goes there, where `a`, `n`, `s` and `d` act
+on every row picked - refused hosts allowed at once, rules moved to
+every sandbox together. `unibox network move` takes several hosts too.
 
 ## Hand rules over to the env
 

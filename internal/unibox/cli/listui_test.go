@@ -323,3 +323,46 @@ func TestTurningATabKeepsTheListAndItsHeightWhileTheTabIsRead(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestRowsPickedStandInAPanelOfTheirOwnThatAKeyActsOnWhole(t *testing.T) {
+	t.Parallel()
+	rows := func(ids ...string) ([][]string, []string) {
+		r := [][]string{}
+		for _, id := range ids {
+			r = append(r, []string{id})
+		}
+		return r, ids
+	}
+	r, ids := rows("a.com", "b.com", "c.com")
+	m := listModel{title: "network", sub: "the env's kits allow 4 hosts", header: []string{"HOST"}, rows: r, ids: ids,
+		group: []string{"this sandbox", "refused", "refused"}, pickable: true, tabs: []string{"Global", "dev"}, tab: 1,
+		actions: []listAction{{key: "d", name: "rm", help: "remove", confirm: "take %s away?"}}}
+	// Picking takes a row up and leaves the cursor on the next.
+	m = listKeys(m, "j", " ")
+	if got := m.pickedIDs(); !slices.Equal(got, []string{"b.com"}) || m.id() != "c.com" || m.above {
+		t.Fatalf("picked %v, cursor on %s", got, m.id())
+	}
+	v := ansi.Strip(m.View())
+	for _, want := range []string{"[1] picked", "[2] the rest", "── refused · 1", "space pick", "the env's kits allow 4 hosts"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("%q not in\n%s", want, v)
+		}
+	}
+	m = listKeys(m, " ")
+	asking := listKeys(m, "1", "d")
+	if asking.pending == nil || !strings.Contains(ansi.Strip(asking.View()), "take the 2 picked away?") {
+		t.Fatalf("%s", ansi.Strip(asking.View()))
+	}
+	// A reading keeps what is picked, and the title the tabs gave.
+	r, ids = rows("a.com", "b.com", "c.com", "d.com")
+	m = listKeys(m, "1").takeRows(listModel{title: "network of sandbox dev", header: []string{"HOST"}, rows: r, ids: ids,
+		group: []string{"this sandbox", "refused", "refused", "refused"}})
+	if !slices.Equal(m.pickedIDs(), []string{"b.com", "c.com"}) || m.title != "network" || !m.above || len(m.visible()) != 2 {
+		t.Fatalf("%v %q %v", m.pickedIDs(), m.title, m.visible())
+	}
+	// Space in the panel puts a row back; with none picked, it is gone.
+	m = listKeys(m, " ", " ")
+	if len(m.pickedIDs()) != 0 || m.upper != nil || m.above {
+		t.Fatalf("%v", m.pickedIDs())
+	}
+}

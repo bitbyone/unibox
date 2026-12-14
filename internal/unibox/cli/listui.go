@@ -36,7 +36,10 @@ type listAction struct {
 // the command carries out as its own subcommand would, and draws the list
 // again.
 type listModel struct {
-	title  string
+	title string
+	// sub is said dimly under the title: what the list leaves out, such
+	// as the hosts the env's kits allow.
+	sub    string
 	header []string
 	rows   [][]string
 	ids    []string
@@ -76,6 +79,11 @@ type listModel struct {
 	upperLabel, lowerLabel, upperEmpty string
 	above                              bool
 	top                                int
+	// pickable lists take rows by space into an upper panel of their own,
+	// picked, which an action taken in it acts on whole - the hosts to
+	// allow at once - while one taken in the lower one acts on its row.
+	pickable bool
+	picked   map[string]bool
 	// group, when set, names the layer each row comes from - this env,
 	// its env repo, every env - under a heading of its own, the rows
 	// given in the order the groups stand. wide says of a row that it is
@@ -117,6 +125,9 @@ func (m listModel) withTab(t listModel) listModel {
 	t.width, t.height, t.context = m.width, m.height, m.context
 	t.tabs, t.tab, t.tabMark, t.tabLoad = m.tabs, m.tab, m.tabMark, m.tabLoad
 	t.query, t.filtering, t.expanded = m.query, m.filtering, m.expanded
+	if len(m.tabs) > 0 {
+		t.title = m.title
+	}
 	t.narrow = m.narrow && t.wide != nil
 	t.reloads = m.reloads
 	t.settle()
@@ -169,13 +180,76 @@ func (m listModel) readAgain() tea.Cmd {
 
 // takeRows takes a fresh reading's rows, keeping the cursor on the row it
 // was on, and the filter, the question asked and the note as they are.
+// A list in tabs keeps the title the tabs gave it.
 func (m listModel) takeRows(fresh listModel) listModel {
-	at := m.id()
-	m.title, m.header, m.rows, m.ids, m.long = fresh.title, fresh.header, fresh.rows, fresh.ids, fresh.long
-	if i := slices.Index(m.ids, at); i >= 0 {
+	at, above := m.id(), m.above
+	if len(m.tabs) == 0 {
+		m.title = fresh.title
+	}
+	m.sub, m.header, m.rows, m.ids, m.long, m.under = fresh.sub, fresh.header, fresh.rows, fresh.ids, fresh.long, fresh.under
+	m.group, m.wide = fresh.group, fresh.wide
+	if m.pickable {
+		m.pickUpper()
+	} else {
+		m.upper = fresh.upper
+	}
+	switch i := slices.Index(m.ids, at); {
+	case i < 0:
+	case above && m.upper != nil && m.upper[i]:
+		m.top = max(slices.Index(m.upperRows(), i), 0)
+	default:
 		m.cursor = max(slices.Index(m.visible(), i), 0)
 	}
 	m.cursor = min(m.cursor, max(len(m.visible())-1, 0))
+	m.settle()
+	return m
+}
+
+// pickUpper puts the rows picked in the upper panel; with none picked
+// the list is one panel again.
+func (m *listModel) pickUpper() {
+	if len(m.pickedIDs()) == 0 {
+		m.upper, m.above = nil, false
+		return
+	}
+	m.upper = make([]bool, len(m.ids))
+	for i, id := range m.ids {
+		m.upper[i] = m.picked[id]
+	}
+	m.upperLabel, m.lowerLabel = "picked", "the rest"
+}
+
+// pickedIDs are the IDs of the rows picked that the list has, in its
+// order.
+func (m listModel) pickedIDs() []string {
+	ids := []string{}
+	for _, id := range m.ids {
+		if m.picked[id] {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// pick takes the row under the cursor into the picked panel, or out of
+// it.
+func (m listModel) pick() listModel {
+	id := m.id()
+	if id == "" {
+		return m
+	}
+	picked := maps.Clone(m.picked)
+	if picked == nil {
+		picked = map[string]bool{}
+	}
+	if picked[id] {
+		delete(picked, id)
+	} else {
+		picked[id] = true
+	}
+	m.picked = picked
+	m.pickUpper()
+	m.settle()
 	return m
 }
 
@@ -394,6 +468,9 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chosen = &listAction{name: fmt.Sprintf("tab:%d", to), any: true}
 		return m, tea.Quit
 	}
+	if m.pickable && key.String() == " " {
+		return m.pick(), nil
+	}
 	for i, a := range m.actions {
 		if a.key != key.String() || (!a.any && m.id() == "") {
 			continue
@@ -436,6 +513,9 @@ func (m listModel) View() string {
 		if m.pending.confirmName != nil {
 			name = m.pending.confirmName(name)
 		}
+		if n := len(m.pickedIDs()); m.above && n > 0 {
+			name = fmt.Sprintf("the %d picked", n)
+		}
 		foot = []string{fmt.Sprintf(m.pending.confirm+" [y/N]", name)}
 	case m.filtering:
 		foot = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
@@ -463,6 +543,13 @@ func (m listModel) View() string {
 		if m.long != nil {
 			help = append(help, "e", "expand")
 		}
+		if m.pickable {
+			if m.above {
+				help = append(help, "space", "unpick")
+			} else {
+				help = append(help, "space", "pick")
+			}
+		}
 		for _, a := range m.actions {
 			help = append(help, displayKey(a.key), a.help)
 		}
@@ -476,7 +563,7 @@ func (m listModel) View() string {
 		}
 		title = lead + tabBar(m.tabs, m.tab, m.tabMark-1, tabRoom(m.width, m.context)-lipgloss.Width(lead))
 	}
-	lines := []string{titleLine(title, m.context, m.width), noticeLine(m.width)}
+	lines := []string{titleLine(title, m.context, m.width), subLine(m.sub, m.width)}
 	if m.loading {
 		lines = append(lines, "", portHelp.Render("  loading…"))
 		for len(lines)+len(foot)+1 < m.frame {
@@ -585,6 +672,7 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 	}
 	note, at, query := "", "", ""
 	narrow := false
+	var picked map[string]bool
 	var expanded map[string]bool
 	// Shown in tabs, the list is a tab's, and reads another's while it is
 	// shown; after an action it goes on in the tab it is in.
@@ -635,6 +723,10 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		m = decorate(m, tab)
 		m.note, m.query, m.expanded = note, query, expanded
 		m.narrow = narrow && m.wide != nil
+		if m.pickable {
+			m.picked = picked
+			m.pickUpper()
+		}
 		if i := slices.Index(m.ids, at); i >= 0 && m.upper == nil {
 			m.cursor = max(slices.Index(m.visible(), i), 0)
 		}
@@ -663,9 +755,17 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		at, query, expanded = done.id(), done.query, done.expanded
 		above, top, cursor, panelled = done.above, done.top, done.cursor, done.upper != nil
 		id := at
+		// What is picked stays so until an action on it is done.
+		picked = done.picked
+		if done.above {
+			o.picked = done.pickedIDs()
+		}
 		note, err = act(a.name, id)
+		o.picked = nil
 		if errors.Is(err, errCancelled) {
 			note, err = "", nil
+		} else if err == nil && done.above {
+			picked = nil
 		}
 		if err != nil {
 			note = portErr.Render(err.Error())
@@ -769,6 +869,9 @@ func (m listModel) panels(visible []int, taken int) []string {
 	for _, st := range starts[len(upper):] {
 		lowStarts = append(lowStarts, st-split)
 	}
+	if m.group != nil && len(visible) > 0 {
+		low, lowStarts = m.headed(low, lowStarts, visible)
+	}
 	label := func(key, text string, active bool) string {
 		if active {
 			return "  " + helpKey.Render("["+key+"]") + " " + portCursor.Render(text)
@@ -786,7 +889,11 @@ func (m listModel) panels(visible []int, taken int) []string {
 			room = starts[m.top+1] - starts[m.top]
 		}
 		first, end := aboutWindow(starts[:len(upper)], m.top, len(top), room+pickedRoom-1)
-		lines = append(lines, label("1", fmt.Sprintf("%s · %d", m.upperLabel, len(upper)), m.above))
+		text := fmt.Sprintf("%s · %d", m.upperLabel, len(upper))
+		if m.pickable {
+			text += " · a key here acts on them all"
+		}
+		lines = append(lines, label("1", text, m.above))
 		lines = append(lines, scrolled(top[first:end], first, end, len(top))...)
 	}
 	if m.height <= 0 || listRoom(m.height, taken+len(lines)+6) > listMinLines {
@@ -831,4 +938,16 @@ func (m listModel) headed(rows []string, starts []int, visible []int) ([]string,
 		out = append(out, rows[starts[k]:end]...)
 	}
 	return out, at
+}
+
+// acted are the rows an action of a list acts on: those picked, when it
+// was taken in their panel, or the one under the cursor.
+func (o *options) acted(id string) []string {
+	if len(o.picked) > 0 {
+		return o.picked
+	}
+	if id == "" {
+		return nil
+	}
+	return []string{id}
 }

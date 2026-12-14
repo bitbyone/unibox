@@ -476,7 +476,7 @@ unibox network ls [-s <sandbox>] [--all]
 unibox network allow <host...> [-s <sandbox> | -e <env> | -g] [--protocol tcp|udp|tcp,udp]
 unibox network deny <host...> [-s <sandbox> | -e <env> | -g] [--protocol tcp|udp|tcp,udp]
 unibox network rm <host...> [-s <sandbox> | -e <env> | -g]
-unibox network move <host> sandbox|env|every|env:<name>|sandbox:<name> [-s <sandbox> | -e <env> | -g]
+unibox network move <host>... sandbox|env|every|env:<name>|sandbox:<name> [-s <sandbox> | -e <env> | -g]
 unibox network export [-s <sandbox>]
 ```
 
@@ -496,7 +496,10 @@ lack, and the hosts refused lately commented out, as a kit's
 `network-policy@2` entry; `--json` gives them as `allow`, `deny` and
 `refused`. The list has a Global tab of your rules for every sandbox,
 then one for each sandbox, its rules grouped by scope. List keys: `a`
-allow, `n` deny, `s` move, `d` remove, `x` export, `v` the sandbox's own.
+allow (a refused host as refused, on any port or with its subdomains;
+any other typed), `n` deny, `s` move, `d` remove, `x` export, `v` the
+sandbox's own, `space` pick: in `[1] picked` the keys act on every row
+picked.
 
 ### `unibox repo`
 

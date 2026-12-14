@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,6 +92,16 @@ func TestANetworkRuleOfEverySandboxIsEachSandboxsAndMoves(t *testing.T) {
 	if out, _, err := run(t, paths, "", "network", "ls", "--json"); err != nil || !strings.Contains(out, `"scope": "sandbox"`) {
 		t.Fatalf("%v %s", err, out)
 	}
+	// Several move at once, each from where it is said.
+	if _, _, err := run(t, paths, "", "network", "allow", "a.example.com", "b.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, err := run(t, paths, "", "network", "move", "a.example.com", "b.example.com", "registry.npmjs.org", "every"); err != nil || !strings.Contains(out, "are every sandbox's now") {
+		t.Fatalf("%v %s", err, out)
+	}
+	if cfg, _ = paths.LoadConfig(); len(cfg.Network) != 3 || len(cfg.Sandboxes["dev"].Network) != 0 {
+		t.Fatalf("%+v %+v", cfg.Network, cfg.Sandboxes)
+	}
 	if _, _, err := run(t, paths, "", "network", "allow", "x.example.com", "-g", "-s", "dev"); err == nil {
 		t.Fatal("-g and -s were taken together")
 	} // A rule sbx was given for the sandbox itself is no rule of every
@@ -100,5 +111,26 @@ func TestANetworkRuleOfEverySandboxIsEachSandboxsAndMoves(t *testing.T) {
 	}
 	if strings.Contains(calls(t, log), "--resource ads.example.com") {
 		t.Fatalf("%s", calls(t, log))
+	}
+}
+
+func TestARefusedHostIsWidenedToAnyPortOrItsSubdomains(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ host, how, want string }{
+		{"apt.postgresql.org:80", "exact", "apt.postgresql.org:80"},
+		{"apt.postgresql.org:80", "port", "apt.postgresql.org"},
+		{"apt.postgresql.org:80", "sub", "*.postgresql.org"},
+		{"_http._tcp.apt.postgresql.org", "deep", "**.postgresql.org"},
+		{"cdn.example.co.uk:443", "deep", "**.example.co.uk"},
+		{"example.com:443", "sub", "example.com"},
+		{"example.co.uk", "sub", "example.co.uk"},
+		{"10.0.0.1:5432", "deep", "10.0.0.1"},
+	} {
+		if got := widenHost(c.host, c.how); got != c.want {
+			t.Errorf("%s %s: %s, not %s", c.host, c.how, got, c.want)
+		}
+	}
+	if got := widenHosts([]string{"a.npmjs.org:443", "b.npmjs.org"}, "sub"); !slices.Equal(got, []string{"*.npmjs.org"}) {
+		t.Fatalf("%v", got)
 	}
 }
