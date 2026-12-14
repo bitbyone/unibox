@@ -408,3 +408,39 @@ func TestAnActionInPlaceKeepsTheListDrawnAndReadsItAgain(t *testing.T) {
 		t.Fatal("a confirmed action in place ended the list")
 	}
 }
+
+// TestATabTurnedFromReadsNoMore: a reading of a tab that reads again,
+// scheduled before turning to one that does not, is dropped, and turning
+// back starts its own.
+func TestATabTurnedFromReadsNoMore(t *testing.T) {
+	t.Parallel()
+	var sandbox func() listModel
+	sandbox = func() listModel {
+		m := listModel{header: []string{"HOST"}, rows: [][]string{{"a.com"}}, ids: []string{"a.com"}}
+		m.reload = func() (listModel, error) { return sandbox(), nil }
+		return m
+	}
+	global := listModel{header: []string{"HOST"}, rows: [][]string{}, ids: []string{}}
+	load := func(tab int) (listModel, error) {
+		if tab == 0 {
+			return global, nil
+		}
+		return sandbox(), nil
+	}
+	m := sandbox()
+	m.tabs, m.tab, m.tabLoad, m.reloads = []string{"Global", "dev"}, 1, load, &reloads{}
+	tick := m.Init()().(reloadTick)
+	var tm tea.Model = m
+	tm, cmd := tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")})
+	tm, _ = tm.Update(cmd())
+	if tm.(listModel).tab != 0 || tm.(listModel).reload != nil {
+		t.Fatalf("%+v", tm.(listModel).tab)
+	}
+	if _, cmd := tm.Update(tick); cmd != nil {
+		t.Fatal("the tab turned from read again")
+	}
+	tm, cmd = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	if _, cmd = tm.Update(cmd()); cmd == nil {
+		t.Fatal("a tab that reads again started no reading")
+	}
+}

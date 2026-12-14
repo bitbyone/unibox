@@ -113,6 +113,10 @@ type listModel struct {
 	// sandbox was refused.
 	reload  func() (listModel, error)
 	reloads *reloads
+	// reloadGen counts the tabs turned: a reading, or the tick before
+	// one, of a tab turned from is dropped, and a tab that reads again
+	// starts its own.
+	reloadGen int
 	// run carries out an inPlace action on the tab shown, for the row id
 	// or those picked, and reads the list again; working says it runs.
 	run     func(tab int, action, id string, picked []string) actedInPlace
@@ -145,7 +149,7 @@ func (m listModel) withTab(t listModel) listModel {
 		t.title = m.title
 	}
 	t.narrow = m.narrow && t.wide != nil
-	t.reloads = m.reloads
+	t.reloads, t.reloadGen = m.reloads, m.reloadGen
 	t.run = m.run
 	t.settle()
 	return t
@@ -168,22 +172,27 @@ func (r *reloads) stop() {
 	r.mu.Unlock()
 }
 
-type reloadTick struct{}
+type reloadTick struct{ gen int }
 
 type reloaded struct {
 	m   listModel
 	err error
+	gen int
 }
 
 func (m listModel) nextReload() tea.Cmd {
 	if m.reload == nil {
 		return nil
 	}
-	return tea.Tick(reloadEvery, func(time.Time) tea.Msg { return reloadTick{} })
+	gen := m.reloadGen
+	return tea.Tick(reloadEvery, func(time.Time) tea.Msg { return reloadTick{gen} })
 }
 
 func (m listModel) readAgain() tea.Cmd {
-	reload, r := m.reload, m.reloads
+	reload, r, gen := m.reload, m.reloads, m.reloadGen
+	if reload == nil || r == nil {
+		return nil
+	}
 	return func() tea.Msg {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -191,7 +200,7 @@ func (m listModel) readAgain() tea.Cmd {
 			return nil
 		}
 		fresh, err := reload()
-		return reloaded{fresh, err}
+		return reloaded{fresh, err, gen}
 	}
 }
 
@@ -360,7 +369,7 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
 	case reloadTick:
-		if m.chosen != nil || m.done {
+		if m.chosen != nil || m.done || msg.gen != m.reloadGen {
 			return m, nil
 		}
 		// While a question about a row waits for its answer, the rows stay
@@ -378,8 +387,12 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.rows, m.ids, m.note = nil, nil, portErr.Render(msg.err.Error())
 			return m, nil
 		}
-		return m.withTab(msg.m), nil
+		m = m.withTab(msg.m)
+		return m, m.nextReload()
 	case reloaded:
+		if msg.gen != m.reloadGen {
+			return m, nil
+		}
 		// A reading that failed leaves the rows as they were; the next may
 		// not.
 		if msg.err == nil && m.pending == nil && !m.working {
@@ -499,6 +512,7 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// The list stays, its rows a loader, until the tab is read.
 			m.frame = strings.Count(m.View(), "\n")
 			m.tab, m.loading, m.note = to, true, ""
+			m.reloadGen++
 			load := m.tabLoad
 			return m, func() tea.Msg {
 				t, err := load(to)
@@ -704,9 +718,8 @@ func (o *options) runList(cmd *cobra.Command, m listModel) (*listAction, listMod
 	m.cursor = min(m.cursor, max(len(m.visible())-1, 0))
 	m.settle()
 	m.context = o.contextCorner()
-	if m.reload != nil {
-		m.reloads = &reloads{}
-	}
+	// Every list has it, as a tab turned to may read again.
+	m.reloads = &reloads{}
 	lipgloss.HasDarkBackground()
 	out, err := tea.NewProgram(m, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
 	if m.reloads != nil {

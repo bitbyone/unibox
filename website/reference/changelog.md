@@ -81,6 +81,9 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Fixes
 
+- `unibox network` no longer crashes when turned from a sandbox's tab to
+  the Global one, and a sandbox's tab turned to shows the hosts refused
+  as they come.
 - A plan of `unibox do` or an agent's request may switch the ports of, or
   start a task in, any sandbox of an env, not only the one named as the
   env names it; the agent was told a second sandbox of the env did not
