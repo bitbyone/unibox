@@ -115,7 +115,7 @@ An env names one or more sbxenv files, merged by sbx in order. Kept in
 `ls` and the list have a row for each sandbox of an env, and one for an
 env with none made yet (*not made*): the default is one sandbox, so of
 two sandboxes of one env either may be it.
-List keys: `enter` show, `space` make the row's sandbox the default (the
+List keys: `enter` show, `m` make the row's sandbox the default (the
 context, as `unibox context use -s`), `u` update, `b` try a
 branch, `c` create a sandbox, `i` init, `d` forget. The sbxenv files of
 the envs' repositories no env is set up from are listed as *not set up*;
@@ -438,7 +438,7 @@ unibox sandbox rm <sandbox> [--force]
 - `rm` - remove after checking for sessions and unpushed work; `--force`
   discards them, and removes an adopted sandbox.
 
-List keys: `enter` tasks, `space` make default (the context commands work
+List keys: `enter` tasks, `m` make default (the context commands work
 in when not told), `s` shell, `p` ports, `i` inspect, `r`
 resources (then offers a recreate), `b` keep running, `x` stop, `c` recreate, `d` remove.
 
@@ -459,7 +459,7 @@ the next start goes back to the named ports in the files (see
 port; `--map` (repeatable) a mapping no file names, as
 `[[HOST_IP:]HOST_PORT:]SANDBOX_PORT[/PROTOCOL]`. `ls` lists ports, where
 each is named, and URLs. The list has a tab for each sandbox. List keys:
-`space` or `x` switch, `←`/`→` (`h`/`l`) another sandbox's tab, `s` move
+`enter` or `x` switch, `←`/`→` (`h`/`l`) another sandbox's tab, `s` move
 a port of yours (`e` the env, `r` its env repo, `g` every env; as
 `port move`), `m` on at a host port typed there (as `name=HOST_PORT`), `d` on
 or off at each start, for you (as `port default`), `enter` or `q` leave.
@@ -565,7 +565,7 @@ of yours; the team's stay.
 The list has a tab of your repositories for every env, then one for each
 env, whose rows are grouped by where each is named - this env, its env
 repo, every env - and `v` shows the env's own alone. List keys: `/`
-filter, `n` new task with it, `space` off/on/always, `a` add, `w`
+filter, `n` new task with it, `enter` off/on/always, `a` add, `w`
 describe, `i` describe by AI, `d` remove yours, `s` move yours, `v`
 only this env. `move` moves a repository of yours to the env alone, every
 env of its env repo, or every env. `recent` lists the repositories your tasks in the
@@ -609,7 +609,7 @@ change reaches the env's running sandboxes at once, and a stopped one as
 it starts. The list has a tab of your skills for every env, then one for
 each sandbox of each env; what the tab's sandbox gets installed stands
 above what it may install from, which the filter searches. List keys:
-`/` filter, `1`/`2` installed or to install from, `space` install or
+`/` filter, `1`/`2` installed or to install from, `enter` install or
 uninstall for the tab (a skill of the host is taken and installed), `E`
 for every sandbox of the env, `G` for every env, `a` add, `n` write new,
 `o` edit, `r` add a source, `s` move yours, `d` remove yours, `u`

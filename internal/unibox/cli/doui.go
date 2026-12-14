@@ -226,7 +226,7 @@ func (m doFormModel) pickModel(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		move(-1)
 	case "down", "j":
 		move(1)
-	case "enter", " ":
+	case "enter":
 		take()
 	case "/":
 		m.filtering = true

@@ -134,7 +134,7 @@ the agents on this machine not taken yet. The filter (`/`) searches what
 may be installed; what is installed stays in sight. `1` and `2` go
 between the two, each keeping its row.
 
-`space` installs or uninstalls the skill under the cursor for the tab -
+`enter` installs or uninstalls the skill under the cursor for the tab -
 its sandbox alone, or on the first tab every env - and moves it up or
 down; `E` does it for every sandbox of the env, `G` for every env. WHY
 says whose say it is: the team's, yours for every env, the env repo or
@@ -153,7 +153,7 @@ $ unibox skill
 [blue]>[/] [dim]•[/]  [b]pdf          offered by acme   https://github.com/anthropics/skills.git  Reads PDFs[/]
   [dim]•[/]  frontend     on host · claude  ~/.claude/skills/frontend                 Builds UIs
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]1/2[/] installed/to install from · [key]space[/] install/uninstall
+[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]1/2[/] installed/to install from · [key]enter[/] install/uninstall
 [key]E[/] for the env · [key]G[/] for every env · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]r[/] add a source · [key]s[/] move · [key]d[/] remove yours · [key]u[/] update · [key]q[/] quit
 ```
 

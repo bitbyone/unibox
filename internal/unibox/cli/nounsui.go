@@ -124,7 +124,7 @@ func (o *options) envUI(cmd *cobra.Command) error {
 		}
 		m := listModel{title: "envs", header: []string{"ENV", "SANDBOX", "FILES", "REPO"}, actions: []listAction{
 			{key: "enter", name: "show", help: "show"},
-			{key: " ", name: "default", help: "make default"},
+			{key: "m", name: "default", help: "make default"},
 			{key: "u", name: "update", help: "update"},
 			{key: "b", name: "branch", help: "try a branch"},
 			{key: "c", name: "create", help: "create a sandbox"},

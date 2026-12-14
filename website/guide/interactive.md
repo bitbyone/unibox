@@ -12,7 +12,7 @@ $ unibox sandbox
 [blue]>[/] [b][ok]dev (default)[/]  dev  claude  running  2      1[/]
   dev-big        dev  claude  stopped  0      0
 
-[key]↑/↓ j/k[/] move · [key]enter[/] tasks · [key]space[/] make default · [key]s[/] shell · [key]p[/] ports · [key]i[/] inspect · [key]r[/] resources · [key]b[/] keep running · [key]x[/] stop · [key]c[/] recreate · [key]d[/] remove · [key]q[/] quit
+[key]↑/↓ j/k[/] move · [key]enter[/] tasks · [key]m[/] make default · [key]s[/] shell · [key]p[/] ports · [key]i[/] inspect · [key]r[/] resources · [key]b[/] keep running · [key]x[/] stop · [key]c[/] recreate · [key]d[/] remove · [key]q[/] quit
 ```
 
 Lists open from `unibox` (the tasks, as `task`), `sandbox`, `task new`, `repo`,
@@ -28,7 +28,7 @@ some lie below.
 Every list says in its top right corner the sandbox and env commands work
 in when not told - the context `unibox context use` sets, `UNIBOX_SANDBOX`,
 or the only one - also in a list that does not depend on it, such as
-`unibox secret --all`. `space` in `unibox sandbox`, and on a row of
+`unibox secret --all`. `m` in `unibox sandbox`, and on a row of
 `unibox env` - one row for each sandbox of an env - sets it: of two
 sandboxes of one env, either may be the default. Keys that do not fit
 the terminal's width wrap onto the next line.
@@ -81,7 +81,7 @@ $ unibox repo
   [dim]── every env · 1[/]
   notes     https://github.com/jdoe/notes.git     work     -     on
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]v[/] only this env · [key]n[/] new task with it · [key]space[/] off/on/always · [key]a[/] add · [key]q[/] quit
+[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]v[/] only this env · [key]n[/] new task with it · [key]enter[/] off/on/always · [key]a[/] add · [key]q[/] quit
 ```
 
 The Global tab of `unibox repo`, `var` and `skill` shows what you say for

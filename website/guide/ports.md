@@ -24,7 +24,7 @@ $ unibox port
   [dim]off[/]  vite      start off  5173:5173  -                      the Vite dev server
   [dim]off[/]  devtools  start off  9222:9222  -                      Chrome DevTools
 
-[key]↑/↓ j/k[/] move · [key]←/h[/] off · [key]→/l[/] on · [key]space[/] switch · [key]m[/] on another host port · [key]d[/] on/off at start · [key]a[/] add yours · [key]r[/] forget yours · [key]enter/q[/] done
+[key]↑/↓ j/k[/] move · [key]←/→ h/l[/] tab · [key]enter/x[/] switch · [key]m[/] on another host port · [key]d[/] on/off at start · [key]a[/] add yours · [key]r[/] forget yours · [key]q[/] done
 ```
 
 Add `-s dev` for another sandbox than the default. The sandbox must be

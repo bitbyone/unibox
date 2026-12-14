@@ -97,7 +97,7 @@ $ unibox repo
   spec      [dim]https://github.com/acme/spec.git[/]      [dim]context[/]  -     [dim]off (yours)[/]  the env's         Product specification
   web       [dim]https://github.com/acme/web.git[/]       work     -     [dim]off[/]          the env's         The web front end
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]n[/] new task with it · [key]space[/] off/on/always · [key]a[/] add · [key]d[/] remove yours · [key]q[/] quit
+[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]n[/] new task with it · [key]enter[/] off/on/always · [key]a[/] add · [key]d[/] remove yours · [key]q[/] quit
 ```
 
 ## task new

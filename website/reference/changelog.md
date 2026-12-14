@@ -15,6 +15,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   on; `space` or `x` switches it, as before.
 - **`p` locks a task in `unibox task`.** `l` was it; `h`/`l` turn tabs
   there now, as in every list.
+- **`space` only picks several rows.** `enter` installs a skill in
+  `unibox skill`, switches a repository's default in `unibox repo` and a
+  port in `unibox port` (where `q` leaves); `m` makes a sandbox the
+  default in `unibox sandbox` and `unibox env`.
 - **`r` adds a source of skills in `unibox skill`.** `s` was it; `s`
   moves a thing of yours to another scope in every list now.
 

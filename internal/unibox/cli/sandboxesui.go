@@ -91,7 +91,7 @@ func (m sandboxesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cursor = min(m.cursor+1, len(m.rows)-1)
 	case "enter":
 		return choose("tasks")
-	case " ":
+	case "m":
 		return choose("default")
 	case "s":
 		return choose("shell")
@@ -151,7 +151,7 @@ func (m sandboxesModel) View() string {
 		if len(m.tabs) > 1 {
 			keys = append(keys, "←/→ h/l", "tab")
 		}
-		foot = helpLines(m.width, append(keys, "enter", "tasks", "space", "make default", "s", "shell", "p", "ports", "i", "inspect", "r", "resources", "b", "keep running", "x", "stop", "c", "recreate", "d", "remove", "q", "quit")...)
+		foot = helpLines(m.width, append(keys, "enter", "tasks", "m", "make default", "s", "shell", "p", "ports", "i", "inspect", "r", "resources", "b", "keep running", "x", "stop", "c", "recreate", "d", "remove", "q", "quit")...)
 	}
 	table := strings.Split(strings.TrimSuffix(drawTable(cols, m.cursor), "\n"), "\n")
 	// The title, the header, the lines of how many more, the blank one,

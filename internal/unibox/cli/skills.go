@@ -778,7 +778,7 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			return listModel{}, err
 		}
 		m := listModel{title: title, header: []string{"", "SKILL", "WHY", "SOURCE", "ABOUT"}, actions: []listAction{
-			{key: " ", name: "install", help: "install/uninstall"},
+			{key: "enter", name: "install", help: "install/uninstall"},
 			{key: "E", name: "install-env", help: "for the env"},
 			{key: "G", name: "install-every", help: "for every env"},
 			{key: "a", name: "add", help: "add", any: true},
@@ -788,7 +788,7 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			{key: "s", name: "move", help: "move to another scope"},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?"},
 			{key: "u", name: "update", help: "update", any: true},
-		}, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; space installs a skill below"}
+		}, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; enter installs a skill below"}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "install-env" || a.name == "install-every" })
 		}

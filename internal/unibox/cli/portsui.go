@@ -178,7 +178,7 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.String() {
-		case "ctrl+c", "q", "esc", "enter":
+		case "ctrl+c", "q", "esc":
 			m.done = true
 			return m, tea.Quit
 		case "v":
@@ -191,7 +191,7 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = max(m.cursor-1, 0)
 		case "down", "j":
 			m.cursor = min(m.cursor+1, max(len(m.rows)-1, 0))
-		case " ", "x":
+		case "enter", "x":
 			return m.turn(func(on bool) bool { return !on })
 		case "d":
 			if m.busy || len(m.rows) == 0 || m.setDefault == nil {
@@ -374,7 +374,7 @@ func (m portsModel) View() string {
 	if m.narrow {
 		view = []string{"v", "show all"}
 	}
-	keys := helpLines(m.width, append(append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), view...), "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "s", "move yours", "enter/q", "done")...)
+	keys := helpLines(m.width, append(append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), view...), "enter/x", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "s", "move yours", "q", "done")...)
 	// The title, the lines of how many more, the blank one, the note, the
 	// keys and the line the cursor is left on take the rest.
 	groups := map[string]bool{}

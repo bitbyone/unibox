@@ -101,6 +101,9 @@ Every list follows these, so one learnt is every one learnt:
   own, in every list; no action
   takes one of these keys, so a list a person has not used before moves
   as every other does.
+- **`space` picks several rows, and nothing else.** Switching the row
+  under the cursor - installed or not, on or off, always/on/off - is
+  `enter`; a list whose `enter` opens the row says the default by `m`.
 - **Layers are grouped.** A list whose rows come from layers shows them
   under a heading each (`group`), from the narrowest to the widest - this
   sandbox, this env, its env repo, every env - and all that reaches the

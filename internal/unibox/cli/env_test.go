@@ -68,14 +68,14 @@ func TestEnvsListEachSandboxSoOneOfTwoIsTheDefault(t *testing.T) {
 	}
 }
 
-func TestSpaceMakesTheSandboxUnderTheCursorTheDefault(t *testing.T) {
+func TestMMakesTheSandboxUnderTheCursorTheDefault(t *testing.T) {
 	t.Parallel()
 	var m tea.Model = sandboxesModel{rows: []api.Sandbox{{Name: "dev-a", Env: "dev"}, {Name: "dev-b", Env: "dev"}}, current: "dev-a"}
 	if v := ansi.Strip(m.View()); !strings.Contains(v, "dev-a (default)") || !strings.Contains(v, "make default") {
 		t.Fatalf("%s", v)
 	}
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("m")})
 	if c := m.(sandboxesModel).chosen; c == nil || c.kind != "default" || c.sandbox != "dev-b" {
 		t.Fatalf("%+v", c)
 	}

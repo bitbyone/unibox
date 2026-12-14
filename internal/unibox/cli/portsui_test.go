@@ -85,7 +85,7 @@ func TestDSaysWhetherANamedPortIsOnAtStartForThePerson(t *testing.T) {
 	}
 }
 
-func TestPortsAreSwitchedWithSpaceAndTheArrowsTurnTabs(t *testing.T) {
+func TestPortsAreSwitchedWithEnterAndTheArrowsTurnTabs(t *testing.T) {
 	t.Parallel()
 	rows := []unibox.PortState{{Name: "api", Spec: "8080:8080", Named: true, On: true}, {Name: "vite", Spec: "5173:5173", Named: true}}
 	calls := []string{}
@@ -102,10 +102,11 @@ func TestPortsAreSwitchedWithSpaceAndTheArrowsTurnTabs(t *testing.T) {
 		return append([]unibox.PortState(nil), rows...), "ports of sandbox dev: " + key, nil
 	}}
 	press := func(key string) { t.Helper(); pressPort(&m, key) }
-	// Space switches the port under the cursor.
+	// Enter switches the port under the cursor; space does nothing.
 	press(" ")
+	press("enter")
 	press("j")
-	press(" ")
+	press("enter")
 	press("j") // past the last stays on it
 	if len(calls) != 2 || calls[0] != "api off" || calls[1] != "vite on" || m.cursor != 1 || m.rows[0].On || !m.rows[1].On {
 		t.Fatalf("%v %d %+v", calls, m.cursor, m.rows)
@@ -115,13 +116,13 @@ func TestPortsAreSwitchedWithSpaceAndTheArrowsTurnTabs(t *testing.T) {
 	}
 	// A switch that fails is said, and the list stays as it was.
 	press("k")
-	press(" ")
+	press("x")
 	if m.err == nil || m.rows[0].On || !strings.Contains(m.View(), "host port 8080 is taken") {
 		t.Fatalf("%v %+v", m.err, m.rows)
 	}
-	press("enter")
+	press("q")
 	if !m.done || m.View() != "" {
-		t.Fatal("enter did not end it")
+		t.Fatal("q did not end it")
 	}
 	// With a tab for each sandbox, the arrows turn to another, read while
 	// the list stays.
