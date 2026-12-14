@@ -171,9 +171,11 @@ remove yours, or update them.`, Example: "  unibox skill ls\n  unibox skill add 
 	var addEvery, addEnvRepo bool
 	addCmd := &cobra.Command{Use: "add [name] url|directory", Args: cobra.RangeArgs(1, 2), Short: "Add a skill of yours, from a forge's repository or a directory of this machine", Long: `Add a skill of yours for the env, or with -g for every env: from a git
 repository - --path names its directory there, else the one of its name is
-looked for - or a directory of this machine with a SKILL.md, read as it is
-whenever a sandbox starts. Without a name it is named after the directory.
-A skill of the team's named again is yours from then on, where you say.`, Example: "  unibox skill add https://github.com/anthropics/skills --path skills/pdf\n  unibox skill add ~/notes/skills/review -g\n  unibox skill add frontend-design anthropics/skills --ref main", RunE: func(cmd *cobra.Command, args []string) error {
+looked for; a forge's page of the directory, as GitHub's .../tree/main/
+skills/pdf, says the branch and the path at once - or a directory of this
+machine with a SKILL.md, read as it is whenever a sandbox starts. Without
+a name it is named after the directory.
+A skill of the team's named again is yours from then on, where you say.`, Example: "  unibox skill add https://github.com/anthropics/skills/tree/main/skills/pdf\n  unibox skill add https://github.com/anthropics/skills --path skills/pdf\n  unibox skill add ~/notes/skills/review -g\n  unibox skill add frontend-design anthropics/skills --ref main", RunE: func(cmd *cobra.Command, args []string) error {
 		scope, err := o.repoScope(envFlag, addEvery, addEnvRepo)
 		if err != nil {
 			return err
@@ -189,6 +191,9 @@ A skill of the team's named again is yours from then on, where you say.`, Exampl
 		} else if strings.HasPrefix(source, ".") || strings.HasPrefix(source, "/") || strings.HasPrefix(source, "~") {
 			return fmt.Errorf("%s is no directory of this machine; give a skill's directory, or a forge's address", source)
 		} else {
+			if repo, ref, dir, ok := unibox.TreeAddress(cmd.Context(), source); ok {
+				source, skill.Ref, skill.Path = repo, cmp.Or(skill.Ref, ref), cmp.Or(skill.Path, dir)
+			}
 			if skill.URL, err = skillAddress(source); err != nil {
 				return err
 			}
@@ -499,7 +504,10 @@ func (o *options) skillSourceCommand(envFlag *string) *cobra.Command {
 	c := &cobra.Command{Use: "source", Short: "Name or forget a repository of skills of yours, offered to the envs as the team's are"}
 	var src unibox.SkillSource
 	var every, envRepo bool
-	add := &cobra.Command{Use: "add name url|owner/repo|directory", Args: cobra.ExactArgs(2), Short: "Name a repository of skills, or a directory of them, whose skills the envs offer", RunE: func(cmd *cobra.Command, args []string) error {
+	add := &cobra.Command{Use: "add name url|owner/repo|directory", Args: cobra.ExactArgs(2), Short: "Name a repository of skills, or a directory of them, whose skills the envs offer", Long: `Name a repository of skills of yours, whose every skill the envs offer
+to install: a git address, GitHub's owner/repo, a forge's page of the
+directory holding them - which says the branch and --path too - or a
+directory of this machine.`, Example: "  unibox skill source add spring https://github.com/rrezartprebreza/spring-boot-skills/tree/main/skills\n  unibox skill source add mine ~/skills -g", RunE: func(cmd *cobra.Command, args []string) error {
 		scope, err := o.repoScope(*envFlag, every, envRepo)
 		if err != nil {
 			return err
@@ -507,8 +515,14 @@ func (o *options) skillSourceCommand(envFlag *string) *cobra.Command {
 		s := src
 		if p, err := unibox.ExpandPath(args[1]); err == nil && isDirectory(p) {
 			s.URL = tildePath(p)
-		} else if s.URL, err = skillAddress(args[1]); err != nil {
-			return err
+		} else {
+			source := args[1]
+			if repo, ref, dir, ok := unibox.TreeAddress(cmd.Context(), source); ok {
+				source, s.Ref, s.Path = repo, cmp.Or(s.Ref, ref), cmp.Or(s.Path, dir)
+			}
+			if s.URL, err = skillAddress(source); err != nil {
+				return err
+			}
 		}
 		if err := o.manager.SetSkillSource(scope, args[0], s); err != nil {
 			return err
@@ -918,8 +932,11 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			if action == "source" {
 				what = "Where the skills are"
 			}
-			source, err := o.askText(what, "A git address or GitHub's owner/repository, or a directory of this machine", "", func(s string) error {
+			source, err := o.askText(what, "A git address, a forge's page of the directory, GitHub's owner/repository, or a directory of this machine", "", func(s string) error {
 				if p, err := unibox.ExpandPath(s); err == nil && isDirectory(p) {
+					return nil
+				}
+				if unibox.IsTreeAddress(s) {
 					return nil
 				}
 				_, err := skillAddress(s)
@@ -936,7 +953,8 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 				}
 				args = []string{"skill", "source", "add", name, source}
 			}
-			if p, err := unibox.ExpandPath(source); err != nil || !isDirectory(p) {
+			// A forge's page of the directory says the branch and the path.
+			if p, err := unibox.ExpandPath(source); !unibox.IsTreeAddress(source) && (err != nil || !isDirectory(p)) {
 				dir, err := o.askText("Its directory in the repository", "Empty for the whole repository, or the one of its name", "", nil)
 				if err != nil {
 					return "", err

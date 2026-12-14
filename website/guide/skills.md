@@ -83,13 +83,17 @@ every env of the env's repository (`--env-repo`), for one env, or for one
 sandbox (`-s`), and win over the team's:
 
 ```sh
-unibox skill add https://github.com/anthropics/skills.git --path skills/pdf -g
+unibox skill add https://github.com/anthropics/skills/tree/main/skills/pdf -g
 unibox skill add ~/notes/skills/review           # a directory of yours, read as it is
 unibox skill install code-review no              # your say over the team's, for the env
 unibox skill install code-review -               # the team's again
 unibox skill install probe yes -s dev-b          # in sandbox dev-b alone
 unibox skill rm pdf -g
 ```
+
+The address of a skill's page on GitHub or GitLab - `.../tree/main/skills/pdf`,
+or its `SKILL.md`'s - says the repository, the branch and the directory
+at once; `--ref` and `--path` say them otherwise.
 
 A say for one sandbox lets two sandboxes of one env differ - to see what
 a skill changes in an agent's work, say. It goes with the sandbox when the
@@ -100,7 +104,7 @@ as the team's are: every skill in it is offered, to install where you
 like.
 
 ```sh
-unibox skill source add mine https://github.com/jdoe/agent-skills.git --path skills -g
+unibox skill source add mine https://github.com/jdoe/agent-skills/tree/main/skills -g
 unibox skill source add drafts ~/skills -g
 unibox skill source rm drafts -g
 ```

@@ -596,7 +596,8 @@ The agent skills an env's sandboxes get: the team's under `skills:` and
 every env, for every env of the env's repository (`--env-repo`) or for
 one, over the team's. `add` names a skill of a git repository - GitHub's
 `owner/repo` is short for its address, `--path` the skill's directory
-there - or a directory of this machine with a `SKILL.md`; unnamed, it is
+there, and a forge's page of the directory (`.../tree/main/skills/pdf`)
+says the branch and the path at once - or a directory of this machine with a `SKILL.md`; unnamed, it is
 named after the directory. `install` says whether the env's sandboxes get
 a skill, or with `-s` one sandbox alone, over its env; `-` takes your say
 back. `source add` names a repository of skills of yours, or a directory of

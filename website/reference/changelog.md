@@ -62,6 +62,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **A skill by its page's address.** `unibox skill add` and `skill
+  source add` take the address of a directory on GitHub or GitLab, as
+  `https://github.com/OWNER/REPO/tree/main/skills/pdf`, for the
+  repository, branch and path at once. [Skills](/guide/skills)
 - **Lists do not flicker.** Installing a skill, switching a
   repository's default, making a sandbox the default or removing a
   network rule happens while the list stays drawn, and switching a port
