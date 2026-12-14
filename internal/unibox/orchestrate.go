@@ -55,21 +55,50 @@ type Catalog struct {
 	Branches map[string]string `json:"branches,omitempty"`
 }
 
-// CatalogEnv is an env, the sandbox it makes and the repositories its
-// tasks can take: by name from its index, or by source from those its
-// tasks held lately.
+// CatalogEnv is an env, the sandbox its tasks go to and the others it
+// has, and the repositories its tasks can take: by name from its index,
+// or by source from those its tasks held lately.
 type CatalogEnv struct {
-	Name    string `json:"name"`
-	Sandbox string `json:"sandbox"`
+	Name string `json:"name"`
+	// Sandbox is the one a task goes to unless it names another of
+	// Sandboxes, every one the env has: the context's, when it is this
+	// env's, else the env's own.
+	Sandbox   string           `json:"sandbox"`
+	Sandboxes []CatalogSandbox `json:"sandboxes,omitempty"`
 	// Agent is the agent a task runs unless it names another of Agents,
-	// those its sandbox has.
+	// those Sandbox has.
 	Agent  string                 `json:"agent,omitempty"`
 	Agents []string               `json:"agents,omitempty"`
 	Repos  map[string]CatalogRepo `json:"repos"`
 	Recent []CatalogRecent        `json:"recent,omitempty"`
-	// Ports are the ports the env names, and of its sandbox running,
-	// which are published now and where.
+	// Ports are the ports the env names, and of Sandbox running, which
+	// are published now and where.
 	Ports []CatalogPort `json:"ports,omitempty"`
+}
+
+// CatalogSandbox is a sandbox of an env: its agents, and the env's ports
+// published in it now, by name, at their addresses.
+type CatalogSandbox struct {
+	Name   string              `json:"name"`
+	Agent  string              `json:"agent,omitempty"`
+	Agents []string            `json:"agents,omitempty"`
+	On     map[string][]string `json:"on,omitempty"`
+}
+
+// Has says whether sandbox is one of the env's.
+func (e CatalogEnv) Has(sandbox string) bool {
+	return sandbox == e.Sandbox || slices.ContainsFunc(e.Sandboxes, func(s CatalogSandbox) bool { return s.Name == sandbox })
+}
+
+// AgentsOf are the agents of one of the env's sandboxes, "" its own.
+func (e CatalogEnv) AgentsOf(sandbox string) []string {
+	if sandbox == "" || sandbox == e.Sandbox {
+		return e.Agents
+	}
+	if i := slices.IndexFunc(e.Sandboxes, func(s CatalogSandbox) bool { return s.Name == sandbox }); i >= 0 {
+		return e.Sandboxes[i].Agents
+	}
+	return nil
 }
 
 // CatalogPort is a port an env names: its mapping, whether it is on at
@@ -139,21 +168,58 @@ func (m *Manager) CatalogAt(contextEnv, contextSandbox, task string, here Place)
 	if here.Dir != "" {
 		c.Context.Here = &here
 	}
+	state, err := m.Paths.ReadState()
+	if err != nil {
+		return c, err
+	}
+	agents := func(b api.Sandbox) []string {
+		list := slices.Sorted(maps.Keys(b.Agents))
+		if b.Agent != "" && !slices.Contains(list, b.Agent) {
+			list = append(list, b.Agent)
+		}
+		return list
+	}
 	for _, name := range slices.Sorted(maps.Keys(m.Config.Envs)) {
 		env, err := m.Config.LoadEnv(name)
 		if err != nil {
 			continue
 		}
-		e := CatalogEnv{Name: name, Sandbox: env.SandboxName(), Repos: map[string]CatalogRepo{}}
-		if s, err := m.Paths.ReadState(); err == nil {
-			b := s.Sandboxes[e.Sandbox]
-			e.Agent = b.Agent
-			e.Agents = slices.Sorted(maps.Keys(b.Agents))
-			if b.Agent != "" && !slices.Contains(e.Agents, b.Agent) {
-				e.Agents = append(e.Agents, b.Agent)
+		var boxes []string
+		for _, box := range sortedKeys(state.Sandboxes) {
+			if state.Sandboxes[box].Env == name {
+				boxes = append(boxes, box)
 			}
 		}
+		// A task goes where the context is, in its env; else to the
+		// sandbox named as the env names it, or made under another name,
+		// the env's only one.
+		e := CatalogEnv{Name: name, Sandbox: env.SandboxName(), Repos: map[string]CatalogRepo{}}
+		_, made := state.Sandboxes[e.Sandbox]
+		switch {
+		case contextSandbox != "" && slices.Contains(boxes, contextSandbox):
+			e.Sandbox = contextSandbox
+		case !made && len(boxes) == 1:
+			e.Sandbox = boxes[0]
+		}
+		b := state.Sandboxes[e.Sandbox]
+		e.Agent, e.Agents = b.Agent, agents(b)
 		e.Ports = m.catalogPorts(env, e.Sandbox)
+		for _, box := range boxes {
+			cs := CatalogSandbox{Name: box, Agent: state.Sandboxes[box].Agent, Agents: agents(state.Sandboxes[box])}
+			ports := e.Ports
+			if box != e.Sandbox {
+				ports = m.catalogPorts(env, box)
+			}
+			for _, p := range ports {
+				if p.On {
+					if cs.On == nil {
+						cs.On = map[string][]string{}
+					}
+					cs.On[p.Name] = p.URLs
+				}
+			}
+			e.Sandboxes = append(e.Sandboxes, cs)
+		}
 		for repo, r := range env.Repos {
 			e.Repos[repo] = CatalogRepo{URL: r.URL, Path: r.LocalPath(), Description: r.Description, Always: r.Default == "always"}
 		}
@@ -165,10 +231,6 @@ func (m *Manager) CatalogAt(contextEnv, contextSandbox, task string, here Place)
 			}
 		}
 		c.Envs = append(c.Envs, e)
-	}
-	state, err := m.Paths.ReadState()
-	if err != nil {
-		return c, err
 	}
 	c.Tasks = []CatalogTask{}
 	for _, b := range state.Sandboxes {
@@ -341,9 +403,9 @@ func (c Catalog) CheckSteps(steps []Step) error {
 			continue
 		}
 		if fw := st.Forward; fw != nil {
-			i := slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Sandbox == fw.Sandbox })
+			i := slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Has(fw.Sandbox) })
 			if i < 0 {
-				return fmt.Errorf("%s: there is no sandbox %s", at, fw.Sandbox)
+				return fmt.Errorf("%s: there is no sandbox %s; the catalog's envs' sandboxes are the ones there are", at, fw.Sandbox)
 			}
 			e := c.Envs[i]
 			ports := map[string]Port{}
@@ -452,11 +514,11 @@ func (c *Catalog) checkSpec(s RunSpec, taken map[string]bool, there map[string]C
 		return fmt.Errorf("%s: there is no env %q; the catalog's envs are the ones to choose from", label, s.Env)
 	}
 	env := c.Envs[envAt]
-	if s.Sandbox != nil && *s.Sandbox != env.Sandbox {
-		return fmt.Errorf("%s: sandbox %s is not env %s's, which is %s", label, *s.Sandbox, env.Name, env.Sandbox)
+	if s.Sandbox != nil && !env.Has(*s.Sandbox) {
+		return fmt.Errorf("%s: sandbox %s is not env %s's; its sandboxes are in the catalog's env", label, *s.Sandbox, env.Name)
 	}
-	if s.Agent != nil && len(env.Agents) > 0 && !slices.Contains(env.Agents, *s.Agent) {
-		return fmt.Errorf("%s: env %s's sandbox has no agent %s; its agents are %s", label, env.Name, *s.Agent, strings.Join(env.Agents, ", "))
+	if have := env.AgentsOf(deref(s.Sandbox)); s.Agent != nil && len(have) > 0 && !slices.Contains(have, *s.Agent) {
+		return fmt.Errorf("%s: sandbox %s has no agent %s; its agents are %s", label, cmpOr(deref(s.Sandbox), env.Sandbox), *s.Agent, strings.Join(have, ", "))
 	}
 	if s.Resume {
 		have, ok := there[name]
@@ -1225,9 +1287,10 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
 
 - name: lower case letters, digits and dashes, at most 48; never one
   the catalog's tasks have, but for a task resumed, which is its name.
-- env: one of the catalog's envs; sandbox: that env's sandbox.
-- agent: one of the env's agents - the one the person names, else the
-  env's agent. model and effort: null unless the person names them;
+- env: one of the catalog's envs; sandbox: that env's sandbox, or
+  another of its sandboxes the person names.
+- agent: one of that sandbox's agents - the one the person names, else
+  its agent. model and effort: null unless the person names them;
   effort is one of none, minimal, low, medium, high, xhigh or max.
 - resume: true goes on with the task there is of that name; its repos
   are [] - it holds what it held - and its env and sandbox are its own.
@@ -1303,7 +1366,8 @@ The task, SPEC - ` + RunSpecKind + `, exactly as unibox run --spec takes it:
     name or the port in the sandbox it maps. One switched on is published
     on the host port its mapping says, else on its own number - "vite"
     on 5173 - and on another only as "name=HOST_PORT", where the person
-    asks one. sandbox is the context's, unless they name another env's.
+    asks one. sandbox is the context's, unless they name another - one
+    of an env's sandboxes in the catalog.
 - Ports: a plan of ` + ForwardSpecKind + ` steps alone is done as soon as it
   is put, asking the person nothing; every other step they approve. A
   port the env does not name, by name or number, is never switched nor

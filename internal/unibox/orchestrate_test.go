@@ -1053,3 +1053,37 @@ func TestASocketSwitchesPortsUnasked(t *testing.T) {
 		t.Fatalf("%d %+v %v", resp.StatusCode, put, launcher.beside)
 	}
 }
+
+// TestEverySandboxOfAnEnvIsInTheCatalog: an env made into two sandboxes
+// has both in the catalog, its tasks going to the context's, and a plan
+// may forward a port of either or run a task in either.
+func TestEverySandboxOfAnEnvIsInTheCatalog(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	if err := m.Paths.State(func(s *State) error {
+		s.Sandboxes["dev"] = api.Sandbox{Name: "dev", Env: "dev", Agent: "claude"}
+		s.Sandboxes["meetup"] = api.Sandbox{Name: "meetup", Env: "dev", Agent: "copilot"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := m.Catalog("dev", "meetup", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Envs[slices.IndexFunc(c.Envs, func(e CatalogEnv) bool { return e.Name == "dev" })]
+	if e.Sandbox != "meetup" || e.Agent != "copilot" || len(e.Sandboxes) != 2 || !e.Has("dev") {
+		t.Fatalf("%+v", e)
+	}
+	fw := []Step{{Forward: &ForwardSpec{Kind: ForwardSpecKind, Sandbox: "meetup", On: []string{}, Off: []string{}}}}
+	if err := c.CheckSteps(fw); err != nil {
+		t.Fatal(err)
+	}
+	other, claude := "dev", "claude"
+	if err := c.CheckSpec(RunSpec{Kind: RunSpecKind, Env: "dev", Sandbox: &other, Agent: &claude}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CheckSpec(RunSpec{Kind: RunSpecKind, Env: "dev", Agent: &claude}); err == nil {
+		t.Fatal("the context's sandbox took an agent only the other has")
+	}
+}

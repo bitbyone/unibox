@@ -118,8 +118,9 @@ what a task holds changes through unibox alone, never by hand.
 ## Ports
 
 The catalog says each env's ports - the team's and yours, which each
-start publishes, and of a running sandbox, which are published now and
-where. "Open the ports for vite" is done at once, asking nothing: a port
+start publishes, and of each of its running sandboxes, which are
+published now and where. Ports are switched in the sandbox you ask from,
+or another you name, of any env. "Open the ports for vite" is done at once, asking nothing: a port
 the env names, by its name or its number, published on the same number
 on your machine unless you ask another. Naming a port of yours - for the
 env, or for every env when you say so - saying whether each start

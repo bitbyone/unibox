@@ -72,6 +72,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Fixes
 
+- A plan of `unibox do` or an agent's request may switch the ports of, or
+  start a task in, any sandbox of an env, not only the one named as the
+  env names it; the agent was told a second sandbox of the env did not
+  exist.
 - With `UNIBOX_ENV` set, commands work in that env's sandbox, never in
   the context's sandbox of another env; `UNIBOX_SANDBOX` naming a sandbox
   of another env beside it is refused.
