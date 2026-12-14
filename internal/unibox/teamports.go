@@ -65,6 +65,9 @@ const (
 	FromYoursAll     = "yours-all"
 	FromYoursEnvRepo = "yours-env-repo"
 	FromYours        = "yours"
+	// FromProject is a port a repository of a task names in its own
+	// .unibox.yaml.
+	FromProject = "project"
 )
 
 // IsYours says whether a layer is the person's config.yaml rather than a

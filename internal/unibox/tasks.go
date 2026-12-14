@@ -399,6 +399,7 @@ func (m *Manager) AddRepositories(ctx context.Context, req Request) (api.Task, [
 		return t, nil, err
 	}
 	t.Repositories = append(t.Repositories, added...)
+	ported := m.readProjectPorts(ctx, b, &t)
 	// Only this task's record changes; a session started meanwhile has
 	// recorded its run in the same state and must keep it.
 	err = m.Paths.State(func(s *State) error {
@@ -414,6 +415,9 @@ func (m *Manager) AddRepositories(ctx context.Context, req Request) (api.Task, [
 		noteRecent(s, b.Env, added, time.Now())
 		return nil
 	})
+	if err == nil && ported {
+		m.resyncPorts(ctx, b.Name)
+	}
 	return t, added, err
 }
 
@@ -495,6 +499,9 @@ func (m *Manager) RemoveRepository(ctx context.Context, task, repo string, force
 		s.Sandboxes[b.Name] = box
 		return nil
 	})
+	if err == nil && exists && len(r.Ports) > 0 {
+		m.resyncPorts(ctx, b.Name)
+	}
 	return t, err
 }
 
@@ -591,6 +598,9 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 	if err = m.setAuthor(ctx, b, &t, author); err != nil {
 		return b, t, nil, nil, err
 	}
+	// The ports its projects name, read at each start, as a pull may
+	// have changed them.
+	ported := m.readProjectPorts(ctx, b, &t)
 	replaceTask(&b, t)
 	// A task's repositories are those the person works with, offered again
 	// beside the index the next time one is picked.
@@ -603,6 +613,13 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 	})
 	if err != nil {
 		return b, t, nil, nil, err
+	}
+	if ported {
+		m.progress("publishing the ports of task " + t.Name())
+		if g, err := m.waitGuard(ctx, b.Name); err == nil {
+			m.resyncPorts(ctx, b.Name)
+			g.Close()
+		}
 	}
 	success = true
 	return b, t, usage, taskLock, nil
@@ -1204,6 +1221,9 @@ func (m *Manager) removeTask(ctx context.Context, name, task string, force bool)
 		return err
 	}
 	m.forgetConversations(removed)
+	if exists && slices.ContainsFunc(removed.Repositories, func(r api.Repository) bool { return len(r.Ports) > 0 }) {
+		m.resyncPorts(ctx, name)
+	}
 	return nil
 }
 

@@ -741,6 +741,25 @@ never in an sbxenv.
 - **The person's choice wins.** An entry without a mapping
   (`{default: on}`) in config.yaml switches the team's port alone; one
   with `port` gives it another mapping, its description kept.
+- **A project names its own ports** in `.unibox.yaml` at its root
+  (`projectports.go`), a dot apart from an env repository's `unibox.yaml`.
+  It is read in the guest, where the task has the repository, at each
+  prepare and resume and when a repository is added, and kept on the
+  task's repository (`Repository.Ports`), so a start reads nothing.
+  `sandboxPorts` lays them over the env's for the sandbox, as
+  `<repository>-<name>`: one the env has - the same port and protocol in
+  the sandbox - is the env's, switched on by a project with `default:
+  on` unless the person's config.yaml has it off; another project's of
+  the same port is told and left out. A context repository names none. A
+  project's file is anyone's who can push, so its ports are published on
+  the loopback alone, and a bad entry is told and left out, never
+  failing a task. Removing a task or a repository resyncs the ports.
+- **No port stops a start.** A host port taken is published on one the
+  runtime picks and told (`publishPort`); the next start tries its own
+  first and, while it is taken, keeps the one it has (`stoodIn`) rather
+  than taking another. One that cannot be published at all is told and
+  left. syncPorts writes only the ports and their switches into the
+  state, as tasks are prepared beside it.
 
 ## Network
 

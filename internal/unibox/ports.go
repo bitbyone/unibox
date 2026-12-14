@@ -30,6 +30,8 @@ type Port struct {
 	// DefaultFrom the one that says whether it is on at start.
 	From        string `yaml:"-" json:"-"`
 	DefaultFrom string `yaml:"-" json:"-"`
+	// Project is the repository whose .unibox.yaml names the port.
+	Project string `yaml:"-" json:"-"`
 }
 
 // UnmarshalYAML takes a port as its spec alone, on by default, or as
@@ -198,10 +200,17 @@ func wantedPorts(ports map[string]Port, b api.Sandbox) map[string]string {
 }
 
 // syncPorts brings a running sandbox's published ports to what it should
-// have, touching only ports unibox published or should; a port published
-// by hand with sbx port publish stays.
+// have - its env's, and its projects' - touching only ports unibox
+// published or should; a port published by hand with sbx port publish
+// stays. A port whose host port is taken is published on another the
+// runtime picks, and told; one that cannot be published at all is told
+// and left: no port stops a sandbox from starting.
 func (m *Manager) syncPorts(ctx context.Context, b *api.Sandbox, env Env) error {
-	want := wantedPorts(env.Ports, *b)
+	ports, notes := sandboxPorts(env.Ports, *b)
+	for _, n := range notes {
+		fmt.Fprintf(m.Log, "sandbox %s: %s\n", b.Name, n)
+	}
+	want := wantedPorts(ports, *b)
 	if len(want) == 0 && len(b.Ports) == 0 {
 		return nil
 	}
@@ -212,7 +221,7 @@ func (m *Manager) syncPorts(ctx context.Context, b *api.Sandbox, env Env) error 
 	changes, removed := []string{}, false
 	for _, name := range sortedKeys(b.Ports) {
 		spec := b.Ports[name]
-		if want[name] == spec {
+		if want[name] == spec || stoodIn(spec, want[name]) {
 			continue
 		}
 		if parsed, err := ParsePortSpec(spec); err == nil {
@@ -225,26 +234,53 @@ func (m *Manager) syncPorts(ctx context.Context, b *api.Sandbox, env Env) error 
 				}
 			}
 		}
-		changes = append(changes, "- "+name)
+		if _, still := want[name]; !still {
+			changes = append(changes, "- "+name)
+		}
 	}
 	if removed {
 		if actual, err = m.SBX.PublishedPorts(ctx, b.Name); err != nil {
 			return err
 		}
 	}
+	// The env's first, so a project's port gives way where both want one
+	// host port.
+	names := sortedKeys(want)
+	slices.SortStableFunc(names, func(a, c string) int {
+		return cmp.Compare(boolInt(ports[a].From == FromProject), boolInt(ports[c].From == FromProject))
+	})
 	published := map[string]string{}
-	for _, name := range sortedKeys(want) {
+	for _, name := range names {
 		spec := want[name]
 		parsed, err := ParsePortSpec(spec)
 		if err != nil {
-			return err
+			fmt.Fprintf(m.Log, "port %s (%s) of sandbox %s is left out: %v\n", name, spec, b.Name, err)
+			continue
 		}
-		if !slices.ContainsFunc(actual, parsed.matches) {
+		switch was := b.Ports[name]; {
+		case slices.ContainsFunc(actual, parsed.matches):
+		case stoodIn(was, spec):
+			// Published by an earlier start on another host port, as its own
+			// was taken: its own is tried again, and while taken, it stays.
 			if err := m.SBX.PublishPort(ctx, b.Name, spec, m.Log); err != nil {
-				return fmt.Errorf("port %s (%s) of sandbox %s: %w", name, spec, b.Name, err)
+				published[name] = was
+				continue
+			}
+			other, _ := ParsePortSpec(was)
+			for _, q := range actual {
+				if other.matches(q) && q.HostPort != parsed.HostPort {
+					if err := m.SBX.UnpublishPort(ctx, b.Name, q, m.Log); err != nil {
+						return err
+					}
+				}
+			}
+		default:
+			if spec, err = m.publishPort(ctx, b.Name, name, spec, parsed); err != nil {
+				fmt.Fprintf(m.Log, "port %s (%s) of sandbox %s is not published: %v\n", name, want[name], b.Name, err)
+				continue
 			}
 		}
-		if b.Ports[name] != spec {
+		if _, had := b.Ports[name]; !had {
 			changes = append(changes, "+ "+name)
 		}
 		published[name] = spec
@@ -259,15 +295,81 @@ func (m *Manager) syncPorts(ctx context.Context, b *api.Sandbox, env Env) error 
 		return nil
 	}
 	b.Ports = published
-	return m.saveBox(*b)
+	// Only the ports, and how they are switched, are written: tasks
+	// prepared meanwhile have written theirs.
+	return m.Paths.State(func(s *State) error {
+		box, ok := s.Sandboxes[b.Name]
+		if !ok {
+			box = *b
+		}
+		box.Ports, box.PortSwitches, box.PortMaps = b.Ports, b.PortSwitches, b.PortMaps
+		s.Sandboxes[b.Name] = box
+		return nil
+	})
+}
+
+// publishPort publishes a port, and where its host port is taken, on one
+// the runtime picks, which it says; it gives the spec it published.
+func (m *Manager) publishPort(ctx context.Context, sandbox, name, spec string, p PortSpec) (string, error) {
+	err := m.SBX.PublishPort(ctx, sandbox, spec, m.Log)
+	if err == nil || p.HostPort == 0 {
+		return spec, err
+	}
+	// The runtime picks a host port only on its own loopback.
+	other := PortSpec{SandboxPort: p.SandboxPort, Protocol: p.Protocol}
+	if err := m.SBX.PublishPort(ctx, sandbox, other.String(), m.Log); err != nil {
+		return "", err
+	}
+	at := "another host port"
+	if now, err := m.SBX.PublishedPorts(ctx, sandbox); err == nil {
+		for _, q := range now {
+			if other.matches(q) && q.HostPort != p.HostPort {
+				at = fmt.Sprintf("%s:%d", cmp.Or(q.HostIP, "127.0.0.1"), q.HostPort)
+			}
+		}
+	}
+	fmt.Fprintf(m.Log, "port %s of sandbox %s: host port %d is taken, so it is published at %s\n", name, sandbox, p.HostPort, at)
+	return other.String(), nil
+}
+
+// stoodIn says whether a port published as was stands in for spec: on a
+// host port the runtime picked, as spec's own was taken.
+func stoodIn(was, spec string) bool {
+	if was == "" || spec == "" || was == spec {
+		return false
+	}
+	w, err1 := ParsePortSpec(was)
+	s, err2 := ParsePortSpec(spec)
+	return err1 == nil && err2 == nil && w.HostPort == 0 && s.HostPort != 0 && sandboxPortKey(w) == sandboxPortKey(s)
+}
+
+// String is the spec as a person writes it.
+func (p PortSpec) String() string {
+	if p.HostPort != 0 {
+		return p.withHost(p.HostPort)
+	}
+	s := strconv.Itoa(p.SandboxPort)
+	if p.Protocol != "" {
+		s += "/" + p.Protocol
+	}
+	return s
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // PortState is one port of a sandbox as unibox port ls shows it.
 type PortState struct {
 	Name, Spec, Description string
 	// Team is whether the team named it, in its unibox file.
-	Team    bool
-	From    string
+	Team bool
+	From string
+	// Project is the repository whose .unibox.yaml names it.
+	Project string
 	Default bool
 	// DefaultYours says the person's config.yaml decides Default.
 	DefaultYours bool
@@ -287,7 +389,7 @@ func (m *Manager) SandboxPorts(ctx context.Context, name string) ([]PortState, b
 	if b.State == "missing" {
 		return nil, false, Fail(4, "sandbox_not_found", "sandbox %s is not unibox's; unibox sandbox ls lists them", name)
 	}
-	ports := env.Ports
+	ports, _ := sandboxPorts(env.Ports, b)
 	box, exists, err := m.findBox(ctx, b)
 	if err != nil {
 		return nil, false, err
@@ -305,9 +407,12 @@ func (m *Manager) SandboxPorts(ctx context.Context, name string) ([]PortState, b
 	}
 	out := []PortState{}
 	add := func(name string, p Port, named bool) {
-		s := PortState{Name: name, Spec: p.Spec, Description: p.Description, Team: p.Team, From: p.From, Default: p.Default, DefaultYours: IsYours(p.DefaultFrom), Named: named}
+		s := PortState{Name: name, Spec: p.Spec, Description: p.Description, Team: p.Team, From: p.From, Project: p.Project, Default: p.Default, DefaultYours: IsYours(p.DefaultFrom), Named: named}
 		spec := p.Spec
 		if w, on := want[name]; on {
+			if stoodIn(b.Ports[name], w) {
+				w = b.Ports[name]
+			}
 			spec, s.Spec, s.On = w, w, true
 			parsed, _ := ParsePortSpec(spec)
 			for _, q := range actual {
@@ -456,9 +561,10 @@ func (m *Manager) SwitchPorts(ctx context.Context, name string, switches map[str
 	if b.PortMaps == nil {
 		b.PortMaps = map[string]string{}
 	}
+	ports, _ := sandboxPorts(env.Ports, b)
 	for key, on := range switches {
 		key, host, moved := strings.Cut(key, "=")
-		port, named := env.Ports[key]
+		port, named := ports[key]
 		if !named {
 			if _, err := ParsePortSpec(key); moved || err != nil {
 				return fmt.Errorf("env %s has no port %s, and it is not a mapping either; unibox port ls -s %s lists them", env.Name, key, name)
@@ -611,8 +717,9 @@ func (m *Manager) SyncPorts(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	ports, _ := sandboxPorts(env.Ports, b)
 	for key := range b.PortSwitches {
-		if _, named := env.Ports[key]; !named {
+		if _, named := ports[key]; !named {
 			if _, err := ParsePortSpec(key); err != nil {
 				delete(b.PortSwitches, key)
 				delete(b.PortMaps, key)

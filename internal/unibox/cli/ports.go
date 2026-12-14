@@ -197,6 +197,9 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 		ports, _, err := o.manager.SandboxPorts(ctx, name)
 		return ports, note, err
 	}, setDefault: func(key string, on bool) ([]unibox.PortState, string, error) {
+		if ports, err := o.manager.PortsOf(name); err == nil && ports[key].From == unibox.FromProject {
+			return nil, "", fmt.Errorf("port %s is repository %s's, named in its %s; space switches it while the sandbox runs", key, ports[key].Project, unibox.ProjectFile)
+		}
 		b, _, err := o.manager.Definition(unibox.Request{Sandbox: name})
 		if err != nil {
 			return nil, "", err
@@ -278,7 +281,7 @@ func (o *options) listPorts(cmd *cobra.Command, name string) error {
 			if published == nil {
 				published = []api.PublishedPort{}
 			}
-			out = append(out, api.Port{Name: p.Name, Port: p.Spec, Description: p.Description, Team: p.Team, From: p.From, Default: p.Default, DefaultYours: p.DefaultYours, Named: p.Named, On: p.On, Published: published})
+			out = append(out, api.Port{Name: p.Name, Port: p.Spec, Description: p.Description, Team: p.Team, From: p.From, Project: p.Project, Default: p.Default, DefaultYours: p.DefaultYours, Named: p.Named, On: p.On, Published: published})
 		}
 		return o.write(map[string]any{"api_version": api.Version, "sandbox": name, "running": running, "ports": out})
 	}
@@ -307,11 +310,20 @@ func (o *options) listPorts(cmd *cobra.Command, name string) error {
 			now = "stopped"
 		}
 		urls := portURLs(p)
-		from := cmp.Or(repoFrom(p.From), "yours")
+		from := portFrom(p)
 		if !p.Named {
 			from = "-"
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Spec, from, at, now, cmp.Or(strings.Join(urls, " "), "-"), p.Description)
 	}
 	return w.Flush()
+}
+
+// portFrom says where a port is named: a layer of the env's, or the
+// project of a task whose .unibox.yaml names it.
+func portFrom(p unibox.PortState) string {
+	if p.From == unibox.FromProject {
+		return "project " + p.Project
+	}
+	return cmp.Or(repoFrom(p.From), "yours")
 }

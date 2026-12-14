@@ -16,13 +16,18 @@ func (o *options) forward(ctx context.Context, s unibox.ForwardSpec) ([]string, 
 	if err != nil {
 		return nil, err
 	}
+	// The env's ports, and those its tasks' projects name.
+	ports, err := o.manager.PortsOf(s.Sandbox)
+	if err != nil {
+		return nil, err
+	}
 	switches := map[string]bool{}
 	for _, list := range []struct {
 		refs []string
 		on   bool
 	}{{s.On, true}, {s.Off, false}} {
 		for _, ref := range list.refs {
-			key, ok := unibox.ForwardSwitch(env.Ports, ref, list.on)
+			key, ok := unibox.ForwardSwitch(ports, ref, list.on)
 			if !ok {
 				return nil, fmt.Errorf("env %s names no port %s; add it first, as a port of yours", env.Name, ref)
 			}

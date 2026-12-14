@@ -52,6 +52,8 @@ type fakeRuntime struct {
 	settings map[string]string
 	// hostEnv is what the last session gave sbx's own process.
 	hostEnv []string
+	// occupied are host ports something else on the machine listens on.
+	occupied map[int]bool
 }
 
 func (f *fakeRuntime) record(call string) {
@@ -374,6 +376,9 @@ func (f *fakeRuntime) PublishPort(_ context.Context, sandbox, spec string, _ io.
 		if o.HostPort == q.HostPort {
 			return fmt.Errorf("409 Conflict: port %d is already published", q.HostPort)
 		}
+	}
+	if f.occupied[q.HostPort] {
+		return fmt.Errorf("port %d is already in use", q.HostPort)
 	}
 	if f.published == nil {
 		f.published = map[string][]api.PublishedPort{}

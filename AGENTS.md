@@ -185,7 +185,12 @@ about it. Keep command output short: pipe through `head`, `tail` or
   besides by hand are named by `port add` (`a` in the list) and forgotten
   by `port rm` (`r`), which refuse a name an env has and the team's.
   `port default` (`d`) writes only whether one is on at start for the
-  user, and `port on|off` only switches a running sandbox's. The team's
+  user, and `port on|off` only switches a running sandbox's. A project
+  names its own in `.unibox.yaml` at its root (`projectports.go`), read
+  where the task has it and kept on the task, published as
+  `<repo>-<name>` while a task has it; a port the env has is only
+  switched on. A taken host port is published on another and told: no
+  port stops a start. The team's
   `settings:` there are defaults of the person's settings of the whole
   machine (`TeamSettingKeys`, `teamsettings.go`): taken while unsaid, by
   init and `ensure`, and asked again by init where the person's differ.

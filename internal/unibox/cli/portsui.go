@@ -247,7 +247,11 @@ func (m portsModel) View() string {
 		if i == m.cursor {
 			mark, name = cursorMark(), portCursor.Render(name)
 		}
-		line := fmt.Sprintf("%s%s  %s  %-*s  %-*s  %-*s  %s", mark, state, name, startW, atStart(r), specW, r.Spec, urlW, url(r), r.Description)
+		about := r.Description
+		if r.From == unibox.FromProject {
+			about = strings.TrimSuffix("project "+r.Project+" · "+about, " · ")
+		}
+		line := fmt.Sprintf("%s%s  %s  %-*s  %-*s  %-*s  %s", mark, state, name, startW, atStart(r), specW, r.Spec, urlW, url(r), about)
 		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
 	if l := moreBelow(first, end, len(m.rows)); l != "" {

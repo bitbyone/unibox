@@ -21,6 +21,18 @@ type Repository struct {
 	// the forge has none: a branch of the task's alone, which unibox never
 	// pushes.
 	Base string `json:"base,omitempty"`
+	// Ports are those the repository's own .unibox.yaml names, by name,
+	// as unibox last read it.
+	Ports map[string]RepoPort `json:"ports,omitempty"`
+}
+
+// RepoPort is a port a project names in its .unibox.yaml: Port as a
+// person's port says it, what listens there, and whether it is published
+// while a task has the project.
+type RepoPort struct {
+	Port        string `json:"port"`
+	Description string `json:"description,omitempty"`
+	Default     bool   `json:"default"`
 }
 
 type Task struct {
@@ -123,9 +135,11 @@ type Port struct {
 	Port        string `json:"port"`
 	Description string `json:"description,omitempty"`
 	Team        bool   `json:"team,omitempty"`
-	// From is where the port is named: repo, env, yours-all, yours-env-repo
-	// or yours.
+	// From is where the port is named: repo, env, yours-all, yours-env-repo,
+	// yours, or project - the .unibox.yaml of Project, a repository of a
+	// task of the sandbox.
 	From    string `json:"from,omitempty"`
+	Project string `json:"project,omitempty"`
 	Default bool   `json:"default"`
 	// DefaultYours says your config.yaml decides Default.
 	DefaultYours bool            `json:"default_yours,omitempty"`

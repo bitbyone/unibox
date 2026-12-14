@@ -9,6 +9,14 @@ unibox` or `scoop update unibox` takes the latest.
 
 ### New
 
+- **A project names its own ports.** A repository's `.unibox.yaml` says
+  the ports its dev servers listen on, and they are published while a
+  task has the repository; one the env names already is only switched on.
+  [A project's ports](/guide/ports#a-project-s-ports)
+
+- **A taken host port stops nothing.** A port whose host port is taken is
+  published on a free one and told, where it stopped the sandbox from
+  starting before.
 - **Either of an env's sandboxes as the default.** `unibox env` lists a
   row for each sandbox of an env, and `space` there or in `unibox
   sandbox` makes that sandbox the one commands work in when not told.

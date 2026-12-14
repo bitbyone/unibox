@@ -229,6 +229,17 @@ each of its repositories'. Tokens themselves are in none of these files;
 they are in sbx's store. See [Repository index](/guide/repos),
 [Skills](/guide/skills) and [Ports](/guide/ports#named-ports).
 
+## In a project
+
+`.unibox.yaml` at the root of a repository a task holds names the ports
+its dev servers listen on, published while the sandbox has a task with it
+(see [Ports](/guide/ports#a-project-s-ports)):
+
+```yaml
+ports:
+  vite: {port: '5173:5173', description: the dev server, default: on}
+```
+
 ## In the sandbox
 
 | Path | Is |

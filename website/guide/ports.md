@@ -81,3 +81,47 @@ unibox port default spring -        # as the team's files say again
 
 Order, later wins: `unibox.yaml`, `<env>.unibox.yaml`, your top-level
 `ports:`, your `envs.<env>.ports:`.
+
+## A project's ports
+
+A project knows the ports its dev servers listen on. It names them in
+`.unibox.yaml` at its root, as the team names its own:
+
+```yaml
+# fe-my2n/.unibox.yaml
+ports:
+  vite: {port: '5173:5173', description: the dev server, default: on}
+  storybook: {port: '6006:6006', default: off}
+```
+
+Whenever a task with the repository is prepared or resumed, unibox reads
+the file where the task has it - your checkout mounted, or the clone in
+the sandbox - and publishes the ports while the sandbox has a task with
+the project: `fe-my2n-vite`, `fe-my2n-storybook`, from *project
+fe-my2n* in `unibox port`. `default: off` is published by `unibox port
+on` alone. When the last task with the project goes, so do its ports.
+A context repository runs no dev server, and names none.
+
+- A port the env names already - the same port in the sandbox - is the
+  env's: the project only switches it on, while it has `default: on` and
+  your config.yaml does not say the env's is off.
+- Of two projects naming one port in the sandbox, the first task's stands;
+  the other is told and left out.
+- A project's port is published on this machine's loopback alone: one
+  that names another host address is told and left out, as a project's
+  file is anyone's who can push to the repository.
+- Other keys of the file are left be, for a newer unibox.
+
+## A host port that is taken
+
+When a port's host port is taken - by another sandbox, or by a program of
+this machine - the port is published on a free host port instead, and
+told:
+
+```term
+port fe-my2n-vite of sandbox dev: host port 5173 is taken, so it is published at 127.0.0.1:54012
+```
+
+The next start tries its own again, and keeps it where it is while that
+is still taken. Nothing about a port stops a sandbox from starting or an
+agent from running.
