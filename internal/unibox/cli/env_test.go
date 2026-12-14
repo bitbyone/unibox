@@ -80,3 +80,34 @@ func TestSpaceMakesTheSandboxUnderTheCursorTheDefault(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+// Serial: it sets UNIBOX_ENV and UNIBOX_SANDBOX.
+func TestUniboxEnvNeverPairsWithAnotherEnvsSandbox(t *testing.T) {
+	paths := cliFixture(t)
+	cfg, err := paths.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Envs["web"] = cfg.Envs["dev"]
+	if err := paths.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	addSandboxes(t, paths, "dev-a")
+	if err := paths.State(func(s *unibox.State) error {
+		s.Sandboxes["web-1"] = api.Sandbox{Name: "web-1", Env: "web"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, paths, "", "context", "use", "-s", "dev-a"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("UNIBOX_ENV", "web")
+	if out, _, err := run(t, paths, "", "context", "--json"); err != nil || !strings.Contains(out, `"sandbox": "web-1"`) || !strings.Contains(out, `"env": "web"`) {
+		t.Fatalf("%v %s", err, out)
+	}
+	t.Setenv("UNIBOX_SANDBOX", "dev-a")
+	if _, _, err := run(t, paths, "", "context"); err == nil || !strings.Contains(err.Error(), "UNIBOX_SANDBOX dev-a is a sandbox of env dev") {
+		t.Fatalf("%v", err)
+	}
+}

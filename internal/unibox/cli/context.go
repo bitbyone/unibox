@@ -35,7 +35,7 @@ func (o *options) defaultSandbox() string {
 	}
 	// An env chosen before its sandbox was made has none yet; another
 	// env's sandbox is not it, but the only one made from it is.
-	env := o.manager.Config.Context.Env
+	env := cmp.Or(os.Getenv("UNIBOX_ENV"), o.manager.Config.Context.Env)
 	if state, err := o.paths.ReadState(); err == nil && len(state.Sandboxes) == 1 {
 		for name, b := range state.Sandboxes {
 			if env == "" || b.Env == env {
@@ -47,12 +47,20 @@ func (o *options) defaultSandbox() string {
 }
 
 // chosenSandbox is the sandbox the person chose to work in: UNIBOX_SANDBOX,
-// the context's, or that of the context's env once it is made.
+// the context's, or that of the context's env once it is made. Where
+// UNIBOX_ENV names an env, the sandbox is that env's - the context's when
+// it is of the env - so the two never belong to different envs.
 func (o *options) chosenSandbox() string {
 	if s := os.Getenv("UNIBOX_SANDBOX"); s != "" {
 		return s
 	}
 	ctx := o.manager.Config.Context
+	if e := os.Getenv("UNIBOX_ENV"); e != "" {
+		if ctx.Sandbox != "" && o.sandboxEnv(ctx.Sandbox) == e {
+			return ctx.Sandbox
+		}
+		return o.madeSandbox(e)
+	}
 	if ctx.Sandbox != "" {
 		return ctx.Sandbox
 	}
@@ -62,7 +70,21 @@ func (o *options) chosenSandbox() string {
 	return ""
 }
 
-// madeSandbox is an env's sandbox if unibox has made it, else "".
+// checkEnvVars refuses UNIBOX_ENV and UNIBOX_SANDBOX naming a sandbox of
+// another env: commands would work in one env and another's sandbox.
+func (o *options) checkEnvVars() error {
+	env, sandbox := os.Getenv("UNIBOX_ENV"), os.Getenv("UNIBOX_SANDBOX")
+	if env == "" || sandbox == "" {
+		return nil
+	}
+	if of := o.sandboxEnv(sandbox); of != "" && of != env {
+		return fmt.Errorf("UNIBOX_ENV is %s, but UNIBOX_SANDBOX %s is a sandbox of env %s; unset one of them", env, sandbox, of)
+	}
+	return nil
+}
+
+// madeSandbox is an env's sandbox if unibox has made it - the one named
+// as the env names it, else its only one - else "".
 func (o *options) madeSandbox(env string) string {
 	ec, ok := o.manager.Config.Envs[env]
 	if !ok {
@@ -76,12 +98,24 @@ func (o *options) madeSandbox(env string) string {
 		}
 		name = sbx.SandboxName(env)
 	}
-	if state, err := o.paths.ReadState(); err == nil {
-		if _, made := state.Sandboxes[name]; made {
-			return name
+	state, err := o.paths.ReadState()
+	if err != nil {
+		return ""
+	}
+	if _, made := state.Sandboxes[name]; made {
+		return name
+	}
+	// Made under another name, the env's one sandbox is it.
+	only := ""
+	for n, b := range state.Sandboxes {
+		if b.Env == env {
+			if only != "" {
+				return ""
+			}
+			only = n
 		}
 	}
-	return ""
+	return only
 }
 
 // sandboxEnv is the env a sandbox was made from, if it is still an env.

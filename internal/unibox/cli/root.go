@@ -69,6 +69,9 @@ func (o *options) root() *cobra.Command {
 		}
 		m.In, m.Out, m.Err = in, out, errout
 		o.manager = m
+		if err := o.checkEnvVars(); err != nil {
+			return err
+		}
 		m.RemoveHerdrPlugin(cmd.Context())
 		o.prepareUpdates(cmd)
 		return nil

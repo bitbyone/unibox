@@ -240,7 +240,8 @@ func TestTheContextSaysTheSandboxAndEnvWhenNotTold(t *testing.T) {
 	paths := cliFixture(t)
 	addSandboxes(t, paths, "work")
 	out, _, err := run(t, paths, "", "context")
-	if err != nil || !strings.Contains(out, "work (the only one)") || !strings.Contains(out, "dev") {
+	// The context's env has one sandbox, which is it.
+	if err != nil || !strings.Contains(out, "sandbox work, of env dev") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	addSandboxes(t, paths, "personal")

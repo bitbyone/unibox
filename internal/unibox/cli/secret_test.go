@@ -1325,14 +1325,14 @@ func TestTheContextsSandboxAndEnvGoTogether(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	// Its only sandbox under another name, as sandbox create --name makes
-	// one, is.
+	// one, is the context's.
 	if err := paths.State(func(s *unibox.State) error {
 		s.Sandboxes["other"] = api.Sandbox{Name: "other", Env: "team"}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if out, _, err = run(t, paths, "", "context"); err != nil || !strings.Contains(out, "commands work in sandbox other (the only one), of env team") {
+	if out, _, err = run(t, paths, "", "context"); err != nil || !strings.Contains(out, "commands work in sandbox other, of env team") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
