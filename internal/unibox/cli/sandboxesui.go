@@ -27,8 +27,10 @@ type sandboxesModel struct {
 	// width and height are the terminal's: the keys are wrapped to the
 	// one, the rows scroll within the other.
 	width, height int
-	// context stands in the title's corner: where commands work.
+	// context stands in the title's corner: where commands work, and
+	// current is the sandbox they work in when not told.
 	context string
+	current string
 }
 
 func (m sandboxesModel) Init() tea.Cmd { return nil }
@@ -68,6 +70,8 @@ func (m sandboxesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.cursor = min(m.cursor+1, len(m.rows)-1)
 	case "enter":
 		return choose("tasks")
+	case " ":
+		return choose("default")
 	case "s":
 		return choose("shell")
 	case "p":
@@ -104,7 +108,11 @@ func (m sandboxesModel) View() string {
 			}
 			state = portOn.Render(state)
 		}
-		cols = append(cols, []string{r.Name, r.Env, cmp.Or(r.Agent, "-"), state, fmt.Sprint(len(r.Tasks)), fmt.Sprint(len(r.Runs))})
+		name := r.Name
+		if name == m.current {
+			name = portOn.Render(name + " (default)")
+		}
+		cols = append(cols, []string{name, r.Env, cmp.Or(r.Agent, "-"), state, fmt.Sprint(len(r.Tasks)), fmt.Sprint(len(r.Runs))})
 	}
 	name := m.rows[m.cursor].Name
 	var foot []string
@@ -114,7 +122,7 @@ func (m sandboxesModel) View() string {
 	case "remove":
 		foot = []string{fmt.Sprintf("Remove sandbox %s? [y/N]", name)}
 	default:
-		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "tasks", "s", "shell", "p", "ports", "i", "inspect", "r", "resources", "b", "keep running", "x", "stop", "c", "recreate", "d", "remove", "q", "quit")
+		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "tasks", "space", "make default", "s", "shell", "p", "ports", "i", "inspect", "r", "resources", "b", "keep running", "x", "stop", "c", "recreate", "d", "remove", "q", "quit")
 	}
 	table := strings.Split(strings.TrimSuffix(drawTable(cols, m.cursor), "\n"), "\n")
 	// The title, the header, the lines of how many more, the blank one,

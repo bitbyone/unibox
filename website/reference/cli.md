@@ -107,7 +107,11 @@ An env names one or more sbxenv files, merged by sbx in order. Kept in
   meanwhile, and `--default` goes back to the checkout.
 - `rm` - forget an env; files and sandbox stay.
 
-List keys: `enter` show, `space` make default, `u` update, `b` try a
+`ls` and the list have a row for each sandbox of an env, and one for an
+env with none made yet (*not made*): the default is one sandbox, so of
+two sandboxes of one env either may be it.
+List keys: `enter` show, `space` make the row's sandbox the default (the
+context, as `unibox context use -s`), `u` update, `b` try a
 branch, `c` create a sandbox, `i` init, `d` forget. The sbxenv files of
 the envs' repositories no env is set up from are listed as *not set up*;
 `i` sets one up.
@@ -423,7 +427,8 @@ unibox sandbox rm <sandbox> [--force]
 - `rm` - remove after checking for sessions and unpushed work; `--force`
   discards them, and removes an adopted sandbox.
 
-List keys: `enter` tasks, `s` shell, `p` ports, `i` inspect, `r`
+List keys: `enter` tasks, `space` make default (the context commands work
+in when not told), `s` shell, `p` ports, `i` inspect, `r`
 resources (then offers a recreate), `b` keep running, `x` stop, `c` recreate, `d` remove.
 
 ### `unibox port`

@@ -23,8 +23,10 @@ type listAction struct {
 	key  string
 	name string
 	help string
-	// confirm, when set, is asked before the action, %s the row's ID.
-	confirm string
+	// confirm, when set, is asked before the action, %s the row's ID, or
+	// what confirmName says of it.
+	confirm     string
+	confirmName func(id string) string
 	// any is an action that needs no row, such as adding one.
 	any bool
 }
@@ -281,7 +283,11 @@ func (m listModel) View() string {
 	var foot []string
 	switch {
 	case m.pending != nil:
-		foot = []string{fmt.Sprintf(m.pending.confirm+" [y/N]", m.id())}
+		name := m.id()
+		if m.pending.confirmName != nil {
+			name = m.pending.confirmName(name)
+		}
+		foot = []string{fmt.Sprintf(m.pending.confirm+" [y/N]", name)}
 	case m.filtering:
 		foot = helpLines(m.width, "↑/↓", "move", "enter/esc", "keep the filter")
 	default:

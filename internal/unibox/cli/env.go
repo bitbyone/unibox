@@ -88,24 +88,27 @@ else its own. unibox init finds every file of a repository.`, Example: "  unibox
 	c.AddCommand(&cobra.Command{Use: "ls", Args: cobra.NoArgs, Short: "List the envs", RunE: func(cmd *cobra.Command, args []string) error {
 		cfg := o.manager.Config
 		if o.json {
-			return o.write(map[string]any{"api_version": api.Version, "default": o.defaultEnv(), "envs": cfg.Envs})
+			return o.write(map[string]any{"api_version": api.Version, "default": o.defaultEnv(), "default_sandbox": o.defaultSandbox(), "envs": cfg.Envs})
 		}
 		if len(cfg.Envs) == 0 {
 			fmt.Fprintln(o.output, "no envs; add one with unibox env add <name> <file.sbxenv.yaml>")
 			return nil
 		}
+		rows, err := o.envRows()
+		if err != nil {
+			return err
+		}
 		w := tabwriter.NewWriter(o.output, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(w, "ENV\tSANDBOX\tFILES\tREPO")
-		inUse := o.defaultEnv()
-		for _, name := range sorted(cfg.Envs) {
-			mark, sandbox := name, "?"
-			if name == inUse {
-				mark += " (default)"
+		for _, r := range rows {
+			e, s := r.env, r.sandbox
+			if r.current {
+				e += " (default)"
 			}
-			if e, err := cfg.LoadEnv(name); err == nil {
-				sandbox = e.SandboxName()
+			if !r.made {
+				s += " (not made)"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", mark, sandbox, len(cfg.Envs[name].Files), envRepoBranchText(cmd.Context(), cfg.Envs[name]))
+			fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", e, s, len(cfg.Envs[r.env].Files), envRepoBranchText(cmd.Context(), cfg.Envs[r.env]))
 		}
 		return w.Flush()
 	}})

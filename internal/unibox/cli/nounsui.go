@@ -100,6 +100,10 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			return listModel{}, err
 		}
 		cfg := o.manager.Config
+		rows, err := o.envRows()
+		if err != nil {
+			return listModel{}, err
+		}
 		m := listModel{title: "envs", header: []string{"ENV", "SANDBOX", "FILES", "REPO"}, actions: []listAction{
 			{key: "enter", name: "show", help: "show"},
 			{key: " ", name: "default", help: "make default"},
@@ -107,19 +111,25 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			{key: "b", name: "branch", help: "try a branch"},
 			{key: "c", name: "create", help: "create a sandbox"},
 			{key: "i", name: "init", help: "init"},
-			{key: "d", name: "rm", help: "forget", confirm: "forget env %s? its files and sandbox stay"},
+			{key: "d", name: "rm", help: "forget", confirm: "forget env %s? its files and sandboxes stay", confirmName: func(id string) string { return envOfRow(id) }},
 		}}
-		inUse := o.defaultEnv()
-		for _, name := range sorted(cfg.Envs) {
-			mark, sandbox := name, "?"
-			if name == inUse {
-				mark = portOn.Render(name + " (default)")
+		for _, r := range rows {
+			e, s := r.env, r.sandbox
+			if !r.made {
+				s = portOff.Render(s + " (not made)")
 			}
-			if e, err := cfg.LoadEnv(name); err == nil {
-				sandbox = e.SandboxName()
+			if r.current {
+				e = portOn.Render(e + " (default)")
+				if r.made {
+					s = portOn.Render(s)
+				}
 			}
-			m.rows = append(m.rows, []string{mark, sandbox, strconv.Itoa(len(cfg.Envs[name].Files)), envRepoBranchText(cmd.Context(), cfg.Envs[name])})
-			m.ids = append(m.ids, name)
+			m.rows = append(m.rows, []string{e, s, strconv.Itoa(len(cfg.Envs[r.env].Files)), envRepoBranchText(cmd.Context(), cfg.Envs[r.env])})
+			id := r.env + "/"
+			if r.made {
+				id += r.sandbox
+			}
+			m.ids = append(m.ids, id)
 		}
 		// The sbxenv files of their repositories no env is set up from yet:
 		// a branch switched to, or a pull, may have brought them.
@@ -136,6 +146,7 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 			}
 			return "", o.initEnvFile(cmd, file)
 		}
+		name, sandbox, _ := strings.Cut(name, "/")
 		switch action {
 		case "init":
 			// This env alone, not every env of its repository.
@@ -148,6 +159,9 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 		case "show":
 			return errListDone, o.runStep(cmd, "env", "show", name)
 		case "default":
+			if sandbox != "" {
+				return o.quietStep(cmd, "context", "use", "-s", sandbox)
+			}
 			return o.quietStep(cmd, "context", "use", "-e", name)
 		case "update":
 			// A pull may ask on the terminal.
@@ -168,6 +182,54 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 		return "", nil
 	}
 	return o.actList(cmd, build, act, leave)
+}
+
+// envRow is a row of unibox env: an env and one of its sandboxes, as
+// the default is one sandbox, or the sandbox an env with none yet will
+// have; current says commands work there when not told.
+type envRow struct {
+	env, sandbox  string
+	made, current bool
+}
+
+func (o *options) envRows() ([]envRow, error) {
+	cfg := o.manager.Config
+	state, err := o.paths.ReadState()
+	if err != nil {
+		return nil, err
+	}
+	sandbox, env := o.defaultSandbox(), o.defaultEnv()
+	made := map[string][]string{}
+	for _, name := range sorted(state.Sandboxes) {
+		if b := state.Sandboxes[name]; b.Env != "" {
+			made[b.Env] = append(made[b.Env], name)
+		}
+	}
+	out := []envRow{}
+	for _, name := range sorted(cfg.Envs) {
+		for _, box := range made[name] {
+			out = append(out, envRow{name, box, true, box == sandbox})
+		}
+		if len(made[name]) > 0 {
+			continue
+		}
+		s := "?"
+		if loaded, err := cfg.LoadEnv(name); err == nil {
+			s = loaded.SandboxName()
+		}
+		out = append(out, envRow{name, s, false, sandbox == "" && name == env})
+	}
+	return out, nil
+}
+
+// envOfRow is the env of a row of unibox env: <env>/<sandbox>, or the
+// sbxenv file no env is set up from.
+func envOfRow(id string) string {
+	if file, ok := strings.CutPrefix(id, newEnvID); ok {
+		return unibox.EnvNameFor(file)
+	}
+	env, _, _ := strings.Cut(id, "/")
+	return env
 }
 
 // newEnvID marks a row of an sbxenv file no env is set up from.

@@ -6,7 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/tobola/unibox/internal/unibox"
+	"github.com/tobola/unibox/internal/unibox/api"
 )
 
 func runCLI(t *testing.T, paths unibox.Paths, args ...string) (string, error) {
@@ -42,5 +45,38 @@ func TestEnvsNameTheTeamsFilesAndShowWhatIsMissing(t *testing.T) {
 	}
 	if cfg, _ = paths.LoadConfig(); len(cfg.Envs) != 0 || cfg.Context.Env != "" {
 		t.Fatal(cfg)
+	}
+}
+
+func TestEnvsListEachSandboxSoOneOfTwoIsTheDefault(t *testing.T) {
+	t.Parallel()
+	paths := cliFixture(t)
+	if out, _, err := run(t, paths, "", "env", "ls"); err != nil || !strings.Contains(out, "dev (default)  team-dev (not made)") {
+		t.Fatalf("%v %q", err, out)
+	}
+	addSandboxes(t, paths, "dev-a", "dev-b")
+	if _, _, err := run(t, paths, "", "context", "use", "-s", "dev-b"); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := run(t, paths, "", "env", "ls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[1], "dev ") || !strings.Contains(lines[1], "dev-a") || !strings.HasPrefix(lines[2], "dev (default)") || !strings.Contains(lines[2], "dev-b") {
+		t.Fatalf("%q", out)
+	}
+}
+
+func TestSpaceMakesTheSandboxUnderTheCursorTheDefault(t *testing.T) {
+	t.Parallel()
+	var m tea.Model = sandboxesModel{rows: []api.Sandbox{{Name: "dev-a", Env: "dev"}, {Name: "dev-b", Env: "dev"}}, current: "dev-a"}
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "dev-a (default)") || !strings.Contains(v, "make default") {
+		t.Fatalf("%s", v)
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")})
+	if c := m.(sandboxesModel).chosen; c == nil || c.kind != "default" || c.sandbox != "dev-b" {
+		t.Fatalf("%+v", c)
 	}
 }

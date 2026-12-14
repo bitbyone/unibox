@@ -9,6 +9,10 @@ unibox` or `scoop update unibox` takes the latest.
 
 ### New
 
+- **Either of an env's sandboxes as the default.** `unibox env` lists a
+  row for each sandbox of an env, and `space` there or in `unibox
+  sandbox` makes that sandbox the one commands work in when not told.
+
 - **Skills by env.** The team names the agent skills an env's sandboxes
   get under `skills:` in its unibox.yaml files, and offers whole
   repositories of them under `skill_sources:`; you add your own, switch

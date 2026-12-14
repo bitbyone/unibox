@@ -218,7 +218,9 @@ about it. Keep command output short: pipe through `head`, `tail` or
   alone is `unibox task` (help elsewhere, or before init). `unibox port`
   switches a running sandbox's ports, `unibox task` (and `resume` without
   a task) resumes, names or removes a task, `unibox sandbox` opens,
-  stops, recreates or removes a sandbox; `env`, `var`, `secret`,
+  stops, recreates, removes or makes default a sandbox, and `unibox env`
+  has a row for each sandbox of an env (`envRows`), as the context is one
+  sandbox; `env`, `var`, `secret`,
   `network`, `repo`, `skill` and `context` are lists of `listModel` (`listui.go`),
   filtered fuzzily after `/` (`fuzzy.go`), whose
   actions run their subcommand through `runStep`, each by a key (`*ui.go`,

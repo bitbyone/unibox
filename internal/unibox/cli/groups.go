@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -59,6 +60,7 @@ func first(args []string) string {
 // recreating and removing come back to the list; what takes the terminal
 // or prints ends it.
 func (o *options) sandboxesUI(cmd *cobra.Command) error {
+	at := ""
 	for {
 		var boxes []api.Sandbox
 		err := o.waiting("reading the sandboxes", func() (err error) {
@@ -73,7 +75,8 @@ func (o *options) sandboxesUI(cmd *cobra.Command) error {
 			return nil
 		}
 		lipgloss.HasDarkBackground()
-		out, err := tea.NewProgram(sandboxesModel{rows: boxes, context: o.contextCorner()}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
+		cursor := max(slices.IndexFunc(boxes, func(b api.Sandbox) bool { return b.Name == at }), 0)
+		out, err := tea.NewProgram(sandboxesModel{rows: boxes, cursor: cursor, context: o.contextCorner(), current: o.defaultSandbox()}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
 		if err != nil {
 			return err
 		}
@@ -82,7 +85,12 @@ func (o *options) sandboxesUI(cmd *cobra.Command) error {
 			return o.runStep(cmd, "sandbox", "ls")
 		}
 		name := chosen.sandbox
+		at = name
 		switch chosen.kind {
+		case "default":
+			if err := o.useContext(name, ""); err != nil {
+				fmt.Fprintln(o.log, err)
+			}
 		case "tasks":
 			return o.tasksUI(cmd, name)
 		case "ports":
