@@ -18,6 +18,9 @@ type EnvConfig struct {
 	Repos map[string]IndexedRepo `yaml:"repos,omitempty" json:"repos,omitempty"`
 	// Instructions are the person's for this env's tasks' agents.
 	Instructions string `yaml:"instructions,omitempty" json:"instructions,omitempty"`
+	// Skills are the person's agent skills for this env's sandboxes, or
+	// their switches of the team's.
+	Skills map[string]Skill `yaml:"skills,omitempty" json:"skills,omitempty"`
 	// Secrets are tokens this env's sandboxes take apart from every other
 	// sandbox's, by service: a command sbx runs on the host for the value,
 	// never the value. unibox has sbx keep each for every sandbox of the
@@ -71,6 +74,11 @@ type Env struct {
 	// Repos are the repositories a task of the env may be given by name,
 	// the team's and the person's.
 	Repos map[string]IndexedRepo
+	// Skills are the agent skills the env's sandboxes get or are offered,
+	// the team's and the person's, and SkillSources the team's
+	// repositories of skills.
+	Skills       map[string]EnvSkill
+	SkillSources map[string]SkillSource
 	// Instructions are what the env's tasks' agents are told, the team's
 	// files' first, then the person's from the widest scope to the env.
 	Instructions []string
@@ -142,6 +150,10 @@ func (c Config) LoadEnv(name string) (Env, error) {
 	if err != nil {
 		return Env{}, fmt.Errorf("env %s: %w", name, err)
 	}
+	skills, skillSources, err := c.envSkills(ec)
+	if err != nil {
+		return Env{}, fmt.Errorf("env %s: %w", name, err)
+	}
 	instructions := []string{}
 	authorRequired := false
 	settings := map[string]bool{}
@@ -188,7 +200,7 @@ func (c Config) LoadEnv(name string) (Env, error) {
 		instructions = append(instructions, layer.Instructions)
 	}
 	instructions = slices.DeleteFunc(instructions, func(s string) bool { return strings.TrimSpace(s) == "" })
-	return Env{Name: name, Config: ec, SBX: sbx, Ports: ports, Resources: resources, Repos: repos, Instructions: instructions, AuthorRequired: authorRequired, Settings: settings, Do: do}, nil
+	return Env{Name: name, Config: ec, SBX: sbx, Ports: ports, Resources: resources, Repos: repos, Skills: skills, SkillSources: skillSources, Instructions: instructions, AuthorRequired: authorRequired, Settings: settings, Do: do}, nil
 }
 
 // ValidEnvConfig checks what an env says before it is kept: a name, files

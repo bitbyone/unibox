@@ -24,6 +24,7 @@ const guideSidebar = [
       { text: 'Interactive Lists', link: '/guide/interactive' },
       { text: 'Repository Index', link: '/guide/repos' },
       { text: 'Agent Instructions', link: '/guide/instructions' },
+      { text: 'Skills', link: '/guide/skills' },
       { text: 'Team and Personal Configuration', link: '/guide/configuration' },
       { text: 'Sandboxes', link: '/guide/sandboxes' },
       { text: 'Ports', link: '/guide/ports' },

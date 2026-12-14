@@ -14,10 +14,10 @@ the [context](#unibox-context), or the only sandbox; `-e` from
 every sandbox unless given `-s`.
 
 A noun alone at a terminal (`unibox task`, `sandbox`, `env`, `var`,
-`secret`, `network`, `port`, `repo`, `context`) opens a list to act on by
+`secret`, `network`, `port`, `repo`, `skill`, `context`) opens a list to act on by
 keys; elsewhere it is the noun's `ls`. `↑` `↓` or `j` `k` move, `q` or
 `esc` leave, `d` removes after `y`; in the `env`, `var`, `secret`,
-`network`, `repo` and `context` lists `/` filters.
+`network`, `repo`, `skill` and `context` lists `/` filters.
 
 ### Global flags
 
@@ -537,6 +537,37 @@ env's sandboxes have held, the newest first, which `task new` and adding
 to a task offer beside the index (`--all`: every env's); `recent rm`
 forgets them by path or address.
 
+### `unibox skill`
+
+```
+unibox skill [-e <env>]
+unibox skill ls [-e <env>]
+unibox skill add [name] <url|owner/repo|directory> [--path <dir>] [--ref <ref>] [--install yes|no] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
+unibox skill install <name> yes|no|- [-e <env> | -g, --every-env | --env-repo]
+unibox skill new <name> [--no-edit] [-e <env> | -g, --every-env | --env-repo]
+unibox skill edit <name> [-e <env>]
+unibox skill import [name...] [-e <env> | -g, --every-env | --env-repo]
+unibox skill rm <name> [-e <env> | -g, --every-env | --env-repo]
+unibox skill update [-e <env>]
+```
+
+The agent skills an env's sandboxes get: the team's under `skills:` and
+`skill_sources:` in its `unibox.yaml` files, yours in `config.yaml` for
+every env, for every env of the env's repository (`--env-repo`) or for
+one, over the team's. `add` names a skill of a git repository - GitHub's
+`owner/repo` is short for its address, `--path` the skill's directory
+there - or a directory of this machine with a `SKILL.md`; unnamed, it is
+named after the directory. `install` says whether the env's sandboxes get
+a skill, `-` takes your say back. `new` writes a skill of yours in
+`~/.config/unibox/skills/` and opens it in `$VISUAL` or `$EDITOR`; `edit`
+opens one, a repository's as a copy that becomes yours for the env.
+`import` lists the skills of the agents on this machine, and takes those
+named. `update` fetches the repositories the env's skills come from. A
+change reaches the env's running sandboxes at once, and a stopped one as
+it starts. List keys: `/` filter, `space` install yes/no (on a skill of
+the host, take it), `a` add, `n` write new, `o` edit, `i` take from the
+host, `d` remove yours, `u` update, `e` expand. See [Skills](/guide/skills).
+
 ### `unibox prune`
 
 ```
@@ -556,8 +587,8 @@ Removes every sandbox unibox created, and their tasks, after checking for
 running sessions and unpushed work; any found stops it unless `--force`.
 Mounted directories are never deleted; adopted sandboxes are only
 forgotten. `--all` also removes unibox's state,
-configuration and values. Tokens in sbx, env repositories and clones
-stay.
+configuration and values. Tokens in sbx, env repositories and clones,
+and the skills you wrote in `~/.config/unibox/skills/`, stay.
 
 ## Unibox itself
 

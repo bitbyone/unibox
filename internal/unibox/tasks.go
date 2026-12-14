@@ -807,6 +807,9 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		return RunChild(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", told + sessionScript(run.ID, withEnv(m.sshEnv(), []string{"bash", "-l"}))}, Directory: dir, Interactive: true, Input: in, Output: out, Error: errout}))
 	}
 	a := FindAgent(agent)
+	if more := skillArgs(b, a); len(more) > 0 {
+		extra = append(more, extra...)
+	}
 	if how := a.howArgs(DoAgent{Model: req.Model, Effort: req.Effort}); len(how) > 0 {
 		extra = append(how, extra...)
 	}

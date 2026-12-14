@@ -138,6 +138,9 @@ func (o *options) updateCheckCommand() *cobra.Command {
 			check.Repos = append(check.Repos, repo)
 		}
 		slices.Sort(check.Repos)
+		if repos {
+			check.Skills = o.manager.SkillClones()
+		}
 		o.paths.Check(cmd.Context(), o.manager.SBX, check, releases, repos)
 		return nil
 	}}

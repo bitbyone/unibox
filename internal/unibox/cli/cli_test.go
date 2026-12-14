@@ -366,7 +366,7 @@ func TestDestroyAsksAndAllRemovesUniboxsOwnFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, said, err := run(t, paths, "", "destroy", "--all", "--yes")
-	if err != nil || !strings.Contains(out, "unibox is as if never used here") || !strings.Contains(said, "but for the tokens in") {
+	if err != nil || !strings.Contains(out, "unibox is as if never used here") || !strings.Contains(said, "but for your tokens and skills in") {
 		t.Fatalf("%v %s\n%s", err, out, said)
 	}
 	if _, err := os.Stat(filepath.Join(paths.Config, "config.yaml")); !os.IsNotExist(err) {

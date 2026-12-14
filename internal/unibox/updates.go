@@ -41,6 +41,9 @@ type Updates struct {
 	// Behind are the env repositories behind their remotes, by directory,
 	// with how many commits.
 	Behind map[string]int `json:"behind,omitempty"`
+	// SkillsBehind are the clones of skills behind their ref, by
+	// directory, with how many commits.
+	SkillsBehind map[string]int `json:"skills_behind,omitempty"`
 }
 
 func (p Paths) updatesPath() string { return filepath.Join(p.Cache, "updates.json") }
@@ -102,6 +105,8 @@ type UpdateCheck struct {
 	// SBX is sbx's binary as BinaryStamp says it.
 	SBX   string
 	Repos []string
+	// Skills are the clones of skills, each with its ref.
+	Skills map[string]string
 }
 
 // Check finds what is newer and keeps it, the releases and the
@@ -131,7 +136,21 @@ func (p Paths) Check(ctx context.Context, sbx Runtime, c UpdateCheck, releases, 
 			}
 		}
 	}
+	skillsBehind := map[string]int{}
+	if repos {
+		for _, dir := range slices.Sorted(maps.Keys(c.Skills)) {
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			n, err := SkillsBehind(ctx, dir, c.Skills[dir])
+			cancel()
+			if err == nil && n > 0 {
+				skillsBehind[dir] = n
+			}
+		}
+	}
 	return p.keep(func(u *Updates) {
+		if repos {
+			u.SkillsBehind = skillsBehind
+		}
 		if newUnibox != nil {
 			u.Unibox, u.UniboxFrom = *newUnibox, c.Unibox
 		}
@@ -160,6 +179,12 @@ func (p Paths) CaughtUp(dirs []string) {
 			delete(u.Behind, dir)
 		}
 	})
+}
+
+// CaughtUpSkills forgets that clones of skills were behind, as unibox
+// skill update has moved them.
+func (p Paths) CaughtUpSkills() {
+	p.keep(func(u *Updates) { u.SkillsBehind = nil })
 }
 
 // KeepReleases keeps what doctor found of the releases, as a check of
@@ -383,6 +408,12 @@ func (u Updates) Notices(unibox, sbx string, repos map[string][]string) []Notice
 			update += " " + envs[0]
 		}
 		out = append(out, Notice{fmt.Sprintf("%s has %d new commit(s)", filepath.Base(dir), u.Behind[dir]), update})
+	}
+	for _, dir := range slices.Sorted(maps.Keys(u.SkillsBehind)) {
+		if !isDir(dir) {
+			continue
+		}
+		out = append(out, Notice{fmt.Sprintf("skills of %s have %d new commit(s)", filepath.Base(filepath.Dir(dir)), u.SkillsBehind[dir]), "unibox skill update"})
 	}
 	return out
 }

@@ -68,17 +68,17 @@ func (m *Manager) Destroy(ctx context.Context, o DestroyOptions) error {
 		// The tokens Windows keeps encrypted for the person stay, as the
 		// keychain's items do elsewhere: they are the person's, not unibox's
 		// state, and the same item is read again once a token is kept
-		// the same way.
-		kept := filepath.Join(m.Paths.Config, "secrets")
+		// the same way. The skills the person wrote stay alike.
 		entries, err := os.ReadDir(m.Paths.Config)
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		keep := false
+		kept := []string{}
 		for _, e := range entries {
-			if e.Name() == "secrets" {
-				if inside, _ := os.ReadDir(kept); len(inside) > 0 {
-					keep = true
+			if e.Name() == "secrets" || e.Name() == "skills" {
+				dir := filepath.Join(m.Paths.Config, e.Name())
+				if inside, _ := os.ReadDir(dir); len(inside) > 0 {
+					kept = append(kept, dir)
 					continue
 				}
 			}
@@ -86,13 +86,13 @@ func (m *Manager) Destroy(ctx context.Context, o DestroyOptions) error {
 				return err
 			}
 		}
-		if !keep {
+		if len(kept) == 0 {
 			if err := os.RemoveAll(m.Paths.Config); err != nil {
 				return err
 			}
 			fmt.Fprintf(m.Log, "removed %s\n", m.Paths.Config)
 		} else {
-			fmt.Fprintf(m.Log, "removed %s, but for the tokens in %s; delete that to forget them\n", m.Paths.Config, kept)
+			fmt.Fprintf(m.Log, "removed %s, but for your tokens and skills in %s; delete those to forget them\n", m.Paths.Config, strings.Join(kept, " and "))
 		}
 	}
 	return nil

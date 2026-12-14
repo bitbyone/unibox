@@ -581,6 +581,11 @@ func (m *Manager) ensure(ctx context.Context, b *api.Sandbox, env Env, recreate,
 	if err = m.syncSecrets(ctx, b, env); err != nil {
 		return err
 	}
+	m.progress("checking the skills of sandbox " + b.Name)
+	// A sandbox without its skills still works; the next start tries again.
+	if err = m.syncSkills(ctx, b, env); err != nil {
+		fmt.Fprintf(m.Log, "warning: %v\n", err)
+	}
 	return m.Paths.State(func(s *State) error {
 		s.Sandboxes[b.Name] = *b
 		if s.Ensured == nil {
@@ -669,6 +674,8 @@ func (m *Manager) ready(ctx context.Context, b *api.Sandbox, env Env, box Box, f
 	// under its name: sbx may still list the removed one's, which the new
 	// sandbox does not get, and it would take the global token instead.
 	b.Secrets, b.CustomSecrets = nil, nil
+	// Nor any skills.
+	b.Skills = nil
 	// sbx makes it anew attached, stopped when its sessions end.
 	b.KeepRunning = false
 	b.State = "running"

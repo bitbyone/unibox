@@ -637,6 +637,51 @@ A task is removed while others of its sandbox work: it waits for its own
 session lock alone, checks its own clones, and takes only its record out
 of the state (`removeTask`).
 
+## Skills
+
+sbx has one store of agent skills for the whole machine (`sbx skills`):
+every sandbox sees every skill in it, and a sandbox can only opt out of
+the store entirely (`--skills off`). A team's skills are its env's, as its
+repositories and ports are, so unibox keeps them by env and copies them
+into each sandbox itself, leaving sbx's store to the person.
+
+- **The team's files and config.yaml say them**, layered as repositories
+  are: `skills:` names a skill - a git repository's directory, a host
+  directory, or one of `skill_sources:` - installed unless it says
+  `install: no`; a source offers every skill under its path, not
+  installed. The person's layers add their own and switch any with
+  `install`. A source's offer is read from its clone, so what it offers
+  is known once it is fetched; a switch of a skill nothing names is kept
+  and told, not fatal, as the source may not be fetched yet.
+- **Repositories of skills are cloned with the person's git**, not by
+  `sbx skills add`, which takes only a remote address and clones with
+  nothing of the person's: a team's private repository works as their
+  other clones do. A clone is per address and ref, unibox's alone, moved
+  to its ref - never merged - only by `skill update`; the update check
+  fetches them and tells of new commits.
+- **A sandbox gets them as it starts** (`syncSkills`, in `ensure`), and at
+  once when the person changes them while it runs (`SyncSkills`): the
+  installed skills packed as a tar, without times or owners, so the same
+  skills pack the same; their fingerprint, with the sandbox's agents, is
+  kept on the sandbox, and an unchanged one is not sent again. A
+  recreated sandbox has none.
+- **Where they go is each agent's.** sbx mounts its store read-only over
+  the skills directory of the kit's agent (claude, codex, opencode;
+  copilot gets a writable directory of links instead). So each agent has
+  directories it reads in order (`Agent.Skills`), and unibox takes the
+  first one already filled, else the first it may write that is not a
+  mount - a store shared read-write is one too, and must not become every
+  sandbox's. `~/.agents/skills`, which copilot, codex and opencode all
+  read, comes first; claude reads only its own, so where that is the
+  store it gets `~/.unibox/claude/.claude/skills` and `--add-dir
+  ~/.unibox/claude` (`SkillArgs`). codex's `~/.codex/skills` is deprecated
+  by codex and still read; doctor tells an agent left with none.
+- **Only what has unibox's marker is unibox's.** Each copied skill holds
+  `.unibox-skill`; unibox replaces and removes those alone, in every
+  directory an agent it knows reads, never sbx's links or a kit's
+  skills. A skill of the name that is another's is left out there, and
+  one the agent reads elsewhere too - in sbx's store - is told.
+
 ## Ports
 
 A host port is the machine's business - what already runs there, what
@@ -1203,6 +1248,27 @@ sbx-releases issue 596.
 - sbx asks for a custom secret's value on the terminal, as for a
   service's, when given no `--value` or `--command`, and refuses one
   shorter than eight characters.
+
+### Skills (sbx 0.56)
+
+Checked on throwaway sandboxes of each built-in agent, 2026-12-14.
+
+- **The store is mounted, not linked, for most agents.** For claude,
+  codex and opencode sbx mounts its store read-only (virtiofs) straight
+  over the agent's directory - `~/.claude/skills`, `~/.agents/skills`,
+  `~/.config/opencode/skills` - so nothing can be written there, whatever
+  `sbx skills --help` says. For copilot it mounts the store at
+  `/run/sbx/skills-shared` and links each skill into a writable
+  `~/.copilot/skills`; a directory written beside the links survives a
+  restart. With `--skills off` the agent's directory is a plain one.
+- `sbx skills add` takes only a remote git address or GitHub's
+  `owner/repo`: a local path and `file://` are refused. `sbx skills ls
+  --json` lists names alone, not where a skill came from.
+- What each agent reads, from its documentation: copilot
+  `~/.copilot/skills` and `~/.agents/skills`; claude `~/.claude/skills`,
+  and `.claude/skills` of a directory given with `--add-dir`; codex
+  `~/.agents/skills` and, deprecated, `$CODEX_HOME/skills`; opencode
+  `~/.config/opencode/skills`, `~/.claude/skills` and `~/.agents/skills`.
 
 ### Network rules and ports (unibox 1, sbx 0.47)
 

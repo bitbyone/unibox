@@ -41,7 +41,19 @@ type Agent struct {
 	// HomeInstructions is a guest shell expression of the file in its home
 	// the agent reads its own instructions from in every directory.
 	HomeInstructions string
+
+	// Skills are the directories, guest shell expressions, the agent reads
+	// the person's skills from, in the order unibox puts its skills in
+	// them: sbx mounts its store over an agent's own, read-only, so one
+	// it may write comes after it. SkillArgs, given the directory unibox
+	// put them in, are what the agent is started with to read it.
+	Skills    []string
+	SkillArgs func(dir string) []string
 }
+
+// claudeSkills is the directory claude reads skills from when its own is
+// sbx's store: the skills of a directory it is given with --add-dir.
+const claudeSkills = "/.unibox/claude/.claude/skills"
 
 // PromptArgs are the arguments that start the agent on a first message.
 func (a Agent) PromptArgs(text string) []string {
@@ -107,18 +119,31 @@ var Agents = []Agent{
 	// itself where the person keeps agents from crediting themselves.
 	{ID: "claude", Command: "claude", Args: []string{"--dangerously-skip-permissions"}, CoAuthor: "Claude <noreply@anthropic.com>", Config: ".claude.json", Env: []string{"DISABLE_AUTOUPDATER=1"}, Trust: claudeTrust,
 		HomeInstructions: `"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md"`,
-		Resume:           func(c []string) []string { return append(slices.Clone(c), "--continue") }, HadSession: claudeHadSession},
+		Skills:           []string{"$HOME/.claude/skills", "$HOME" + claudeSkills},
+		SkillArgs: func(dir string) []string {
+			// One argument: --add-dir takes every word after it up to an
+			// option, a prompt among them.
+			if strings.HasSuffix(dir, claudeSkills) {
+				return []string{"--add-dir=" + strings.TrimSuffix(dir, "/.claude/skills")}
+			}
+			return nil
+		},
+		Resume: func(c []string) []string { return append(slices.Clone(c), "--continue") }, HadSession: claudeHadSession},
 	{ID: "codex", Command: "codex", Args: []string{"--dangerously-bypass-approvals-and-sandbox"}, CoAuthor: "Codex <noreply@openai.com>", Setup: codexSetup,
 		// An override takes the place of AGENTS.md, so it is written there.
 		HomeInstructions: `"$(h=${CODEX_HOME:-$HOME/.codex}; if [ -f "$h/AGENTS.override.md" ]; then echo "$h/AGENTS.override.md"; else echo "$h/AGENTS.md"; fi)"`,
+		// codex still reads its home's skills, which it calls deprecated.
+		Skills: []string{"$HOME/.agents/skills", "${CODEX_HOME:-$HOME/.codex}/skills"},
 		// resume takes the options codex itself does, after it.
 		Resume: func(c []string) []string { return append([]string{c[0], "resume", "--last"}, c[1:]...) }, HadSession: codexHadSession},
 	{ID: "copilot", Command: "copilot", Args: []string{"--yolo"}, CoAuthor: "Copilot <Copilot@users.noreply.github.com>", Config: ".copilot/config.json", Trust: copilotTrust,
 		HomeInstructions: `"$HOME/.copilot/copilot-instructions.md"`,
+		Skills:           []string{"$HOME/.agents/skills", "${COPILOT_HOME:-$HOME/.copilot}/skills"},
 		Resume:           func(c []string) []string { return append(slices.Clone(c), "--resume="+sessionArg) }, HadSession: copilotHadSession,
 		// -p would answer and exit; -i stays in the session.
 		Prompt: func(text string) []string { return []string{"-i", text} }},
 	{ID: "opencode", Command: "opencode", CoAuthor: "opencode <noreply@opencode.ai>", HomeInstructions: `"$HOME/.config/opencode/AGENTS.md"`,
+		Skills: []string{"$HOME/.agents/skills", "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills", "$HOME/.claude/skills"},
 		Prompt: func(text string) []string { return []string{"--prompt", text} }},
 }
 

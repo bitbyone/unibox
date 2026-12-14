@@ -92,6 +92,18 @@ type Sandbox struct {
 	CustomSecrets map[string]string `json:"custom_secrets,omitempty"`
 	PortSwitches  map[string]bool   `json:"port_switches,omitempty"`
 	PortMaps      map[string]string `json:"port_maps,omitempty"`
+	// Skills are the agent skills unibox last gave the sandbox.
+	Skills *SandboxSkills `json:"skills,omitempty"`
+}
+
+// SandboxSkills are the agent skills unibox gave a sandbox: Fingerprint
+// what they and its agents were, and Dirs the directory each agent reads
+// them from there.
+type SandboxSkills struct {
+	Fingerprint string            `json:"fingerprint"`
+	Dirs        map[string]string `json:"dirs,omitempty"`
+	// Missing are the agents with no skills directory unibox may write.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // PublishedPort is a sandbox port published on the host, as the runtime

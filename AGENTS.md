@@ -73,7 +73,7 @@ about it. Keep command output short: pipe through `head`, `tail` or
 | Package | What it owns |
 | --- | --- |
 | `cmd/unibox` | the entry point |
-| `internal/unibox` | envs and their sbxenv files (`env.go`, `sbxenv.go`), finding them in a repository (`discover.go`) and cloning one (`clone.go`), the person's values (`envvars.go`), secrets, the manager, tasks and their mounts, ports and the team's (`teamports.go`), the network policy (`policy.go`), locks per system (`lock_unix.go`, `lock_windows.go`), agents, herdr, and `sbx.go`, the one client of sbx behind the `Runtime` interface |
+| `internal/unibox` | envs and their sbxenv files (`env.go`, `sbxenv.go`), finding them in a repository (`discover.go`) and cloning one (`clone.go`), the person's values (`envvars.go`), secrets, the manager, tasks and their mounts, ports and the team's (`teamports.go`), agent skills by env and copying them into a sandbox (`skills.go`, `skillsync.go`), the network policy (`policy.go`), locks per system (`lock_unix.go`, `lock_windows.go`), agents, herdr, and `sbx.go`, the one client of sbx behind the `Runtime` interface |
 | `internal/unibox/api` | the versioned JSON contract other programs read |
 | `internal/unibox/cli` | the cobra commands, preflight, the `init` walk and doctor |
 | `internal/version` | the release unibox was built from, set from the tag at build time |
@@ -219,7 +219,7 @@ about it. Keep command output short: pipe through `head`, `tail` or
   switches a running sandbox's ports, `unibox task` (and `resume` without
   a task) resumes, names or removes a task, `unibox sandbox` opens,
   stops, recreates or removes a sandbox; `env`, `var`, `secret`,
-  `network`, `repo` and `context` are lists of `listModel` (`listui.go`),
+  `network`, `repo`, `skill` and `context` are lists of `listModel` (`listui.go`),
   filtered fuzzily after `/` (`fuzzy.go`), whose
   actions run their subcommand through `runStep`, each by a key (`*ui.go`,
   bubbletea). A list's line is cut to the terminal's width, or it wraps
@@ -281,6 +281,21 @@ about it. Keep command output short: pipe through `head`, `tail` or
   secrets: the picker searches them with `/`, lists them with `r`, `a`
   names one in the person's index for the env and `d` forgets it, as
   `unibox repo recent rm` does.
+- **Skills are the env's, copied by unibox.** sbx's skills store is one
+  for every sandbox, so it is left to the person: an env's skills are
+  the team's `skills:` and `skill_sources:` in its unibox.yaml files and
+  the person's in config.yaml, layered as repositories, `install: yes|no`
+  (`skills.go`). Repositories of them are cloned with the person's git
+  into `$XDG_DATA_HOME/unibox/skills`, per ref, moved only by `skill
+  update`. `ensure` copies the installed ones into the sandbox as a tar
+  (`syncSkills`), by fingerprint, and a change made while it runs at once
+  (`SyncSkills`). sbx mounts its store read-only over the kit's agent's
+  own directory, so each agent lists the directories it reads
+  (`Agent.Skills`) and gets the first filled or writable that is no
+  mount; claude's fallback is read through `--add-dir` (`SkillArgs`).
+  Only a skill holding `.unibox-skill` is unibox's to replace or remove.
+  `init` asks nothing of skills; the person's own written ones, in
+  `~/.config/unibox/skills`, survive `destroy --all`.
 - **Tasks are prepared side by side.** A sandbox's guard covers
   bringing it to its env and claiming the task, then lets go: the task's
   own work - mounts, its script, its conversations - runs under its own

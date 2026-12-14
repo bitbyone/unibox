@@ -254,6 +254,31 @@ func (o *options) doctorCommand() *cobra.Command {
 				fix("sandbox", "recreate", sandbox)
 				checks[len(checks)-1].Cost = "it discards what the sandbox holds outside its tasks"
 			}
+			for _, sname := range sorted(env.Skills) {
+				s := env.Skills[sname]
+				if !s.Install {
+					continue
+				}
+				switch state := skillState(s); {
+				case s.URL == "":
+					add(area, "skill "+sname, "warn", "your config.yaml installs it, and nothing names such a skill", "unibox skill rm -e "+name+" "+sname+" forgets your say, or unibox skill update -e "+name+" fetches the team's sources")
+				case state != "" && !s.Local():
+					add(area, "skill "+sname, "warn", state+": "+skillSource(s), "unibox skill update -e "+name)
+					fix("skill", "update", "-e", name)
+				case state != "":
+					add(area, "skill "+sname, "warn", state+": "+skillSource(s), "give the directory a SKILL.md, or unibox skill rm -e "+name+" "+sname)
+				}
+			}
+			if b, ok := state.Sandboxes[sandbox]; ok && b.Env == name {
+				if unibox.SkillsDrift(b, env) {
+					add(area, "skills of "+sandbox, "warn", "the sandbox has other skills than the env installs", "its next start gives it them, or unibox skill update -e "+name+" while it runs")
+				}
+				if b.Skills != nil {
+					for _, a := range b.Skills.Missing {
+						add(area, "skills of "+sandbox, "warn", a+" gets no skills: unibox knows no directory of its skills it may write there", "")
+					}
+				}
+			}
 			if repo := env.Config.Repo; repo != "" {
 				if _, done := behind[repo]; !done {
 					var n int

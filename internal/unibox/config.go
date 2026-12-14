@@ -83,6 +83,9 @@ type Config struct {
 	// Instructions are the person's for every task's agents, after the
 	// team's and before each env's own.
 	Instructions string `yaml:"instructions,omitempty" json:"instructions,omitempty"`
+	// Skills are the person's agent skills for every env's sandboxes, or
+	// their switches of the teams', under each env's own.
+	Skills map[string]Skill `yaml:"skills,omitempty" json:"skills,omitempty"`
 	// EnvRepos are the person's for every env of one env repository, by
 	// its EnvRepoKey: a person working with several teams says there what
 	// makes sense only for one team's envs.
@@ -100,6 +103,10 @@ type Config struct {
 	Environments   string                   `yaml:"environments,omitempty" json:"-"`
 	DefaultRuntime string                   `yaml:"default_runtime,omitempty" json:"-"`
 	Runtimes       map[string]legacyRuntime `yaml:"runtimes,omitempty" json:"-"`
+
+	// paths are where the configuration was read from, where the clones
+	// of the skills it names are.
+	paths Paths
 }
 
 // EnvRepoConfig is what the person says for every env of one env
@@ -108,10 +115,11 @@ type EnvRepoConfig struct {
 	Ports        map[string]Port        `yaml:"ports,omitempty" json:"ports,omitempty"`
 	Repos        map[string]IndexedRepo `yaml:"repos,omitempty" json:"repos,omitempty"`
 	Instructions string                 `yaml:"instructions,omitempty" json:"instructions,omitempty"`
+	Skills       map[string]Skill       `yaml:"skills,omitempty" json:"skills,omitempty"`
 }
 
 func (e EnvRepoConfig) empty() bool {
-	return len(e.Ports) == 0 && len(e.Repos) == 0 && e.Instructions == ""
+	return len(e.Ports) == 0 && len(e.Repos) == 0 && e.Instructions == "" && len(e.Skills) == 0
 }
 
 // Scope is where in config.yaml a person's say is written: with Env ""
@@ -217,6 +225,12 @@ func DecodeYAML(data []byte, v any) error {
 }
 
 func (p Paths) LoadConfig() (Config, error) {
+	c, err := p.loadConfig()
+	c.paths = p
+	return c, err
+}
+
+func (p Paths) loadConfig() (Config, error) {
 	c := Config{}
 	b, err := os.ReadFile(filepath.Join(p.Config, "config.yaml"))
 	if os.IsNotExist(err) {

@@ -16,6 +16,8 @@ default to these, on Windows too:
 | `~/.cache/unibox/kits/` | what `sbx kit inspect` said of the env's kits |
 | `~/.cache/unibox/updates.json` | what the last check found newer, and when it asked |
 | `~/.local/share/unibox/repos/<host>/<path>` | env repositories `unibox init` cloned; `destroy --all` keeps them |
+| `~/.config/unibox/skills/<name>/` | skills you wrote with `unibox skill new` or copied with `edit`; `destroy --all` keeps them |
+| `~/.local/share/unibox/skills/<host>/<path>/@<ref>/` | repositories of skills, cloned once for each ref and moved by `unibox skill update` |
 | `~/.local/share/unibox/conversations/<task>.tar.gz` | the task's agents' conversations, kept after each session and before a recreate (mode `0600`); removed with the task |
 
 ### `config.yaml`
@@ -40,6 +42,8 @@ envs:
         keychain: env/dev/github
     instructions: |               # yours for this env's tasks' agents
       Use the staging database.
+    skills:                       # yours for this env, over the team's
+      code-review: {install: no}  # only switches a team's skill
 secrets:                          # your global tokens, typed into the keychain by unibox secret set
   gitlab-2n:
     command: security find-generic-password -s 'unibox' -a 'global/gitlab-2n' -w
@@ -50,9 +54,12 @@ repos:                            # yours, for every env
   notes: {url: https://github.com/me/notes.git, default: always}
 instructions: |                   # yours for every task's agents
   Answer in Czech.
+skills:                           # yours, for every env
+  notes: {url: ~/.config/unibox/skills/notes}
+  pdf: {url: https://github.com/anthropics/skills.git, path: skills/pdf, install: yes}
 env_repos:                        # yours for every env of one env repository:
   github.com/acme/agent-envs:     # its host and path, or a checkout's path
-    repos:                        # ports, repos and instructions, as above
+    repos:                        # ports, repos, skills and instructions, as above
       spec: https://github.com/acme/spec.git
     instructions: |
       Tickets are in Jira project ACME.
@@ -79,7 +86,7 @@ clipboard_text_copy: true         # text agents copy reaches your clipboard
 ```
 
 Edit it through `unibox env`, `config`, `context`, `network`, `port
-default` and `repo` (`--env-repo` for `env_repos:`). `instructions:` is
+default`, `repo` and `skill` (`--env-repo` for `env_repos:`). `instructions:` is
 written by hand, and `ports:` may
 be ([Ports](/guide/ports#named-ports)): a port is its mapping alone, on
 at each start, or `{port, default}`. A repository takes the keys of the
@@ -173,6 +180,15 @@ repos:                          # repositories a task is given by name
     description: architecture decisions
     instructions: |             # told to a task's agents when it has this repository
       Read the ADR index before proposing a design.
+skill_sources:                  # repositories of skills offered whole (see Skills)
+  acme: {url: https://gitlab.example.com/acme/agent-skills.git, ref: main, path: skills}
+skills:                         # agent skills the env's sandboxes get
+  code-review: {source: acme}   # a source's skill, installed
+  release-notes: {source: acme, install: no}   # offered, not installed
+  pdf:
+    url: https://github.com/anthropics/skills.git
+    path: skills/pdf            # its directory there (default: the one of its name)
+    ref: main                   # a branch, tag or commit (default: the default branch)
 instructions: |                 # told to every task's agents of the env
   Run make test before you commit.
 author: required                # each person gives a commit author (default: optional)
@@ -208,8 +224,8 @@ cloned. A task's `AGENTS.md` gathers the `instructions:` of the
 repository's `unibox.yaml`, then the env's file, then yours in
 `config.yaml` for every env, for its env repository and for the env, then
 each of its repositories'. Tokens themselves are in none of these files;
-they are in sbx's store. See [Repository index](/guide/repos) and
-[Ports](/guide/ports#named-ports).
+they are in sbx's store. See [Repository index](/guide/repos),
+[Skills](/guide/skills) and [Ports](/guide/ports#named-ports).
 
 ## In the sandbox
 
@@ -221,6 +237,8 @@ they are in sbx's store. See [Repository index](/guide/repos) and
 | `/var/lib/unibox/runs/` | a mark per running session |
 | `/var/lib/unibox/mounted/` | per mounted repository, the git config for author and co-author hook |
 | `<clone>/.git/unibox-hooks/` | a clone's co-author hook (`core.hooksPath`) |
+| `~/.agents/skills/<name>/`, `~/.claude/skills/<name>/`, ... | the env's skills, copied by unibox for each agent; each holds a `.unibox-skill`, and only such are unibox's (see [Skills](/guide/skills#in-the-sandbox)) |
+| `~/.unibox/claude/.claude/skills/` | claude's skills where sbx's store is mounted over its own, read with `--add-dir ~/.unibox/claude` |
 
 Before each session unibox merges trust of the task's directories into
 `~/.claude.json`, `~/.codex/config.toml` and `~/.copilot/config.json`,

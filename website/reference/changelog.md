@@ -5,6 +5,19 @@ release and say what to do. Every release's archives are on
 [GitHub](https://github.com/bitbyone/unibox/releases); `brew upgrade
 unibox` or `scoop update unibox` takes the latest.
 
+## Unreleased
+
+### New
+
+- **Skills by env.** The team names the agent skills an env's sandboxes
+  get under `skills:` in its unibox.yaml files, and offers whole
+  repositories of them under `skill_sources:`; you add your own, switch
+  the team's with `install: yes|no`, write new ones and take those your
+  agents on this machine have, in `unibox skill`. unibox copies them into
+  each sandbox for every agent it has - copilot, claude, codex and
+  opencode - as it starts, and at once into a running one.
+  [Skills](/guide/skills)
+
 ## 0.13 <Badge type="tip" text="2026-12-10" />
 
 ### New

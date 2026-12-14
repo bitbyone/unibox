@@ -92,9 +92,9 @@ func (c Config) yourLayers(ec EnvConfig) []yourLayer {
 		}
 	}
 	return []yourLayer{
-		{FromYoursAll, EnvRepoConfig{Ports: c.Ports, Repos: c.Repos, Instructions: c.Instructions}},
+		{FromYoursAll, EnvRepoConfig{Ports: c.Ports, Repos: c.Repos, Instructions: c.Instructions, Skills: c.Skills}},
 		{FromYoursEnvRepo, repo},
-		{FromYours, EnvRepoConfig{Ports: ec.Ports, Repos: ec.Repos, Instructions: ec.Instructions}},
+		{FromYours, EnvRepoConfig{Ports: ec.Ports, Repos: ec.Repos, Instructions: ec.Instructions, Skills: ec.Skills}},
 	}
 }
 
@@ -135,6 +135,10 @@ type teamDoc struct {
 	Secrets   map[string]TokenGuide  `yaml:"secrets"`
 	Resources Resources              `yaml:"resources"`
 	Repos     map[string]IndexedRepo `yaml:"repos"`
+	// Skills are the agent skills the env's sandboxes get, or are offered,
+	// and SkillSources the repositories of skills the team offers whole.
+	Skills       map[string]Skill       `yaml:"skills"`
+	SkillSources map[string]SkillSource `yaml:"skill_sources"`
 	// Instructions are what every task of the env's agents are told.
 	Instructions string `yaml:"instructions"`
 	// Author says whether each person gives the env a commit author of
