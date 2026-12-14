@@ -83,7 +83,7 @@ skills:
 		t.Fatalf("lint %+v", lint)
 	}
 	// A team's switch of a skill its source offers finds the skill there.
-	if notes := env.Skills["notes"]; !notes.Install || notes.InstallFrom != FromEnv || notes.Dir == "" {
+	if notes := env.Skills["notes"]; !notes.Install || notes.InstallFrom != FromEnv || notes.Dir == "" || notes.Offered || notes.Source != "team" {
 		t.Fatalf("notes %+v", notes)
 	}
 	if !mine.Install || mine.From != FromYoursAll || mine.Dir != filepath.Join(own, "mine") || mine.Description != "Mine." {
@@ -266,6 +266,53 @@ func TestATeamsSkillMustSayWhereItIs(t *testing.T) {
 	}
 	write(t, teamFileOf(m), "skills:\n  review:\n    url: https://example.com/skills.git\n    path: ../out\n")
 	if _, err := m.Config.LoadEnv("dev"); err == nil || !strings.Contains(err.Error(), "leaves the repository") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestATeamNamesSkillsOfItsEnvRepositoryByPath(t *testing.T) {
+	t.Parallel()
+	m, f := managerFixture(t)
+	root := filepath.Dir(filepath.Dir(teamFileOf(m)))
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"code-review", "extra"} {
+		write(t, filepath.Join(root, "skills", s, "SKILL.md"), "---\ndescription: "+s+"\n---\n")
+	}
+	write(t, teamFileOf(m), `skill_sources:
+  ours:
+    path: ../skills
+skills:
+  code-review:
+    path: ../skills/code-review
+`)
+	env := mustEnv(t, m)
+	review, extra := env.Skills["code-review"], env.Skills["extra"]
+	if !review.Install || review.Dir != filepath.Join(root, "skills", "code-review") {
+		t.Fatalf("code-review %+v", review)
+	}
+	if !extra.Offered || extra.Install || extra.Source != "ours" || extra.Dir != filepath.Join(root, "skills", "extra") {
+		t.Fatalf("extra %+v", extra)
+	}
+	// Nothing of the env repository is cloned.
+	if errs := m.FetchSkills(context.Background(), env, true); len(errs) > 0 || len(m.SkillClones()) != 0 {
+		t.Fatalf("%v %v", errs, m.SkillClones())
+	}
+	b := api.Sandbox{Name: "box", Env: "dev", Agent: "copilot"}
+	if err := m.syncSkills(context.Background(), &b, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "box", "home", ".agents", "skills", "code-review", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	// A path out of the env repository names the machine, not the team's.
+	write(t, teamFileOf(m), "skills:\n  away:\n    path: ../../elsewhere\n")
+	if _, err := m.Config.LoadEnv("dev"); err == nil || !strings.Contains(err.Error(), "out of the env repository") {
+		t.Fatalf("%v", err)
+	}
+	write(t, teamFileOf(m), "skill_sources:\n  away:\n    path: /etc\n")
+	if _, err := m.Config.LoadEnv("dev"); err == nil || !strings.Contains(err.Error(), "relative to") {
 		t.Fatalf("%v", err)
 	}
 }

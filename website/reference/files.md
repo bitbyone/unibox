@@ -182,6 +182,7 @@ repos:                          # repositories a task is given by name
       Read the ADR index before proposing a design.
 skill_sources:                  # repositories of skills offered whole (see Skills)
   acme: {url: https://gitlab.example.com/acme/agent-skills.git, ref: main, path: skills}
+  ours: {path: ../skills}       # skills/ of the env repository, relative to this file
 skills:                         # agent skills the env's sandboxes get
   code-review: {source: acme}   # a source's skill, installed
   release-notes: {source: acme, install: no}   # offered, not installed
@@ -189,6 +190,7 @@ skills:                         # agent skills the env's sandboxes get
     url: https://github.com/anthropics/skills.git
     path: skills/pdf            # its directory there (default: the one of its name)
     ref: main                   # a branch, tag or commit (default: the default branch)
+  lint: {path: ../skills/lint}  # a directory of the env repository, relative to this file
 instructions: |                 # told to every task's agents of the env
   Run make test before you commit.
 author: required                # each person gives a commit author (default: optional)

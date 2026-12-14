@@ -285,7 +285,8 @@ about it. Keep command output short: pipe through `head`, `tail` or
   for every sandbox, so it is left to the person: an env's skills are
   the team's `skills:` and `skill_sources:` in its unibox.yaml files and
   the person's in config.yaml, layered as repositories, `install: yes|no`
-  (`skills.go`). Repositories of them are cloned with the person's git
+  (`skills.go`); a team's `path` without `url` is a directory of the env
+  repository, relative to the file (`teamPaths`). Repositories of them are cloned with the person's git
   into `$XDG_DATA_HOME/unibox/skills`, per ref, moved only by `skill
   update`. `ensure` copies the installed ones into the sandbox as a tar
   (`syncSkills`), by fingerprint, and a change made while it runs at once

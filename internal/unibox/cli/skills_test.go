@@ -81,3 +81,17 @@ func TestLeavingTheSkillsSaysHowManyAreInstalled(t *testing.T) {
 		t.Fatalf("%q, want %q", got, want)
 	}
 }
+
+func TestTheTeamsPicksComeBeforeYoursAndWhatSourcesOffer(t *testing.T) {
+	t.Parallel()
+	skills := map[string]unibox.EnvSkill{
+		"a-offer": {Offered: true, Source: "z"},
+		"b-offer": {Offered: true, Source: "a"},
+		"c-mine":  {Install: true, From: unibox.FromYoursAll},
+		"d-off":   {From: unibox.FromEnv},
+		"e-team":  {Install: true, From: unibox.FromRepo},
+	}
+	if got := strings.Join(skillOrder(skills), " "); got != "e-team d-off c-mine b-offer a-offer" {
+		t.Fatalf("%s", got)
+	}
+}

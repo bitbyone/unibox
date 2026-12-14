@@ -45,14 +45,36 @@ skills:
 | Key | Meaning |
 | --- | --- |
 | `url` | a git repository, cloned with your own git, so a private one works as your other clones do; or a directory of the machine (`/…`, `~/…`) |
-| `path` | the skill's directory in it; unset, the directory of the skill's name is looked for |
+| `path` | the skill's directory in it; unset, the directory of the skill's name is looked for. Without `url`, a directory of the env repository (below) |
 | `ref` | a branch, tag or commit; unset, the repository's default branch |
 | `source` | a name under `skill_sources:`, whose `url` and `ref` it takes, `path` under the source's |
 | `install` | `yes` (the default for a skill named) or `no`: offered, for each person to install |
 | `description` | shown in the list, where the skill's `SKILL.md` says nothing |
 
 A skill a source offers and `skills:` does not name is listed with
-`install: no`, for each person to take. sbx does not read these files.
+`install: no`, for each person to take; `release-notes: yes` alone in
+`skills:` picks one. sbx does not read these files.
+
+### In the env repository
+
+Skills may live in the env repository itself, beside the sbxenv files and
+kits. A `path` without `url` is a directory of it, relative to the file
+that names it, as an sbxenv file names its kits; a source with a `path`
+alone offers every skill under it:
+
+```yaml
+# sandboxes/dev.unibox.yaml
+skill_sources:
+  ours:
+    path: ../skills                 # every skill in skills/ of the env repository
+skills:
+  code-review:
+    path: ../skills/code-review     # this one installed
+```
+
+Nothing is cloned for them: they come with the env repository, so `unibox
+env update` brings their changes and `unibox env branch` tries a
+branch's. A path leading out of the repository is refused.
 
 ## Yours
 
@@ -83,6 +105,14 @@ the team's is the team's to change; `unibox skill rm` takes the copy back.
 yours. A skill taken stays where it is: a sandbox gets it as it is then
 whenever it starts, so editing it on this machine reaches the sandboxes.
 
+## The list
+
+`unibox skill` lists one env's skills - `-e`'s, else `UNIBOX_ENV`'s, the
+context's or the only env's, as every command takes its env - with yours
+for every env among them. The team's picks come first, those installed
+before the rest, then yours, then what the team's sources offer, by
+source, and last the skills of the agents on this machine not taken yet.
+
 ```term
 $ unibox skill
 [blue]skills of env dev[/]
@@ -90,8 +120,8 @@ $ unibox skill
   SKILL          INSTALL     FROM              SOURCE                                                  ABOUT
 [blue]>[/] [b]code-review    yes         the env's         https://gitlab.example.com/acme/agent-skills.git//skills/code-review@main  Reviews a change[/]
   pdf            [dim]no (yours)[/]  the env's         https://github.com/anthropics/skills.git//skills/pdf    Reads and writes PDF files
-  release-notes  [dim]no[/]          offered by acme   https://gitlab.example.com/acme/agent-skills.git//skills/release-notes@main  Writes release notes
   notes          yes         yours, every env  ~/.config/unibox/skills/notes                           Keeps my notes
+  release-notes  [dim]no[/]          offered by acme   https://gitlab.example.com/acme/agent-skills.git//skills/release-notes@main  Writes release notes
   frontend       [dim]-[/]           on host · claude  ~/.claude/skills/frontend                               Builds web interfaces
 
 [key]↑/↓ j/k[/] move · [key]/[/] filter · [key]space[/] install yes/no · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]i[/] take from host · [key]d[/] remove yours · [key]u[/] update · [key]q[/] quit

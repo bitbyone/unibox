@@ -65,10 +65,75 @@ type EnvSkill struct {
 
 // Local says whether the skill is a directory of this machine rather than
 // a repository's.
-func (s EnvSkill) Local() bool { return isPath(s.URL) }
+func (s EnvSkill) Local() bool { return localAddress(s.URL) }
 
 // Local says whether the skill is a directory of this machine.
-func (s Skill) Local() bool { return isPath(s.URL) }
+func (s Skill) Local() bool { return localAddress(s.URL) }
+
+// localAddress says whether a skill's address is a directory of this
+// machine: a path as a person writes it, or one unibox resolved.
+func localAddress(u string) bool { return isPath(u) || filepath.IsAbs(u) }
+
+// inEnvRepo resolves a path a team's file gives, relative to the file, as
+// an sbxenv file names its kits: a directory of the env repository. One
+// leading out of the repository is refused, so a team's file names
+// nothing else of the machine; files in no repository are the person's
+// own, and name what they like.
+func inEnvRepo(file, p string) (string, error) {
+	if path.IsAbs(p) || filepath.IsAbs(p) {
+		return "", fmt.Errorf("path %s is no directory of the env repository; give it relative to %s", p, filepath.Base(file))
+	}
+	file, err := filepath.Abs(file)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(filepath.Dir(file), filepath.FromSlash(p))
+	if top := RepoFile(file); top != "" {
+		real := func(p string) string {
+			if r, err := filepath.EvalSymlinks(p); err == nil {
+				return r
+			}
+			return p
+		}
+		rel, err := filepath.Rel(real(filepath.Dir(top)), real(dir))
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("path %s leads out of the env repository; give a directory within it", p)
+		}
+	}
+	return dir, nil
+}
+
+// teamPaths resolves what a team's file names by path alone - a skill, or
+// a source of skills - to the directories of the env repository they are.
+func teamPaths(file string, doc *teamDoc) (map[string]bool, error) {
+	local := map[string]bool{}
+	skills := map[string]Skill{}
+	for name, s := range doc.Skills {
+		if s.URL == "" && s.Source == "" && s.Path != "" {
+			dir, err := inEnvRepo(file, s.Path)
+			if err != nil {
+				return nil, fmt.Errorf("skill %s: %w", name, err)
+			}
+			s.URL, s.Path = dir, ""
+		}
+		skills[name] = s
+	}
+	doc.Skills = skills
+	sources := map[string]SkillSource{}
+	for name, src := range doc.SkillSources {
+		if src.URL == "" && src.Path != "" {
+			dir, err := inEnvRepo(file, src.Path)
+			if err != nil {
+				return nil, fmt.Errorf("skill source %s: %w", name, err)
+			}
+			src.URL, src.Path, src.Ref = dir, "", ""
+			local[name] = true
+		}
+		sources[name] = src
+	}
+	doc.SkillSources = sources
+	return local, nil
+}
 
 // Where says where the skill comes from, as a person reads it.
 func (s EnvSkill) Where() string {
@@ -232,19 +297,27 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 	out := map[string]EnvSkill{}
 	sources := map[string]SkillSource{}
 	sourceFrom := map[string]string{}
+	localSource := map[string]bool{}
 	err := readTeamFiles(ec.Files, func(name, from string, doc teamDoc) error {
+		for _, k := range sortedKeys(doc.SkillSources) {
+			src := doc.SkillSources[k]
+			if src.URL == "" && src.Path == "" || isPath(src.URL) {
+				return fmt.Errorf("%s: skill source %s needs the url of a git repository, or a path in the env repository", name, k)
+			}
+		}
+		local, err := teamPaths(name, &doc)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
 		for _, k := range sortedKeys(doc.SkillSources) {
 			src := doc.SkillSources[k]
 			if err := ValidName(k); err != nil {
 				return fmt.Errorf("%s: skill source %q: %w", name, k, err)
 			}
-			if src.URL == "" || isPath(src.URL) {
-				return fmt.Errorf("%s: skill source %s needs the url of a git repository", name, k)
-			}
 			if err := skillLocation(src.URL, src.Path); err != nil {
 				return fmt.Errorf("%s: skill source %s: %w", name, k, err)
 			}
-			sources[k], sourceFrom[k] = src, from
+			sources[k], sourceFrom[k], localSource[k] = src, from, local[k]
 		}
 		if err := layerSkills(out, doc.Skills, sources, from); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
@@ -256,8 +329,15 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 	}
 	for _, k := range sortedKeys(sources) {
 		src := sources[k]
-		root, err := p.SkillCloneDir(src.URL, src.Ref)
-		if err != nil || !p.known() || !isDir(root) {
+		root := src.URL
+		if !localSource[k] {
+			dir, err := p.SkillCloneDir(src.URL, src.Ref)
+			if err != nil || !p.known() {
+				continue
+			}
+			root = dir
+		}
+		if !isDir(root) {
 			continue
 		}
 		for _, name := range findSkills(filepath.Join(root, filepath.FromSlash(src.Path))) {
@@ -266,9 +346,10 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 				continue
 			}
 			s := EnvSkill{Name: name, URL: src.URL, Ref: src.Ref, Path: path.Join(src.Path, name), Source: k, From: sourceFrom[k], InstallFrom: sourceFrom[k], Offered: true}
-			// A team's switch of it, said before it was found here, stands.
+			// A team's switch of it, said before it was found here, stands,
+			// and names it: it is the team's pick, no longer an offer.
 			if named {
-				s.Install, s.InstallFrom, s.Description = was.Install, was.InstallFrom, was.Description
+				s.Install, s.InstallFrom, s.Description, s.Offered = was.Install, was.InstallFrom, was.Description, false
 			}
 			out[name] = s
 		}
@@ -452,7 +533,9 @@ func (m *Manager) FetchSkills(ctx context.Context, env Env, pull bool) []error {
 		}
 	}
 	for _, src := range env.SkillSources {
-		repos[repo{src.URL, src.Ref}] = true
+		if !localAddress(src.URL) {
+			repos[repo{src.URL, src.Ref}] = true
+		}
 	}
 	errs := []error{}
 	for _, r := range slices.SortedFunc(maps.Keys(repos), func(a, b repo) int { return cmp.Or(strings.Compare(a.url, b.url), strings.Compare(a.ref, b.ref)) }) {
@@ -558,7 +641,9 @@ func (m *Manager) SkillClones() map[string]string {
 			}
 		}
 		for _, src := range env.SkillSources {
-			add(src.URL, src.Ref)
+			if !localAddress(src.URL) {
+				add(src.URL, src.Ref)
+			}
 		}
 	}
 	return out

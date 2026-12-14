@@ -653,6 +653,14 @@ into each sandbox itself, leaving sbx's store to the person.
   `install`. A source's offer is read from its clone, so what it offers
   is known once it is fetched; a switch of a skill nothing names is kept
   and told, not fatal, as the source may not be fetched yet.
+- **The env repository holds skills too.** A team's `path` without
+  `url` - a skill's or a source's - is a directory of it, relative to the
+  file, as an sbxenv file names its kits (`teamPaths`), refused where it
+  leads out of the repository; nothing is cloned for it, and it goes
+  with `env update` and `env branch`.
+- **The list puts the team's picks first** (`skillOrder`): those it names,
+  installed first, then the person's, then what sources offer unnamed,
+  by source; a team's `install` alone of an offered skill names it.
 - **Repositories of skills are cloned with the person's git**, not by
   `sbx skills add`, which takes only a remote address and clones with
   nothing of the person's: a team's private repository works as their

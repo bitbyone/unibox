@@ -15,7 +15,8 @@ unibox` or `scoop update unibox` takes the latest.
   the team's with `install: yes|no`, write new ones and take those your
   agents on this machine have, in `unibox skill`. unibox copies them into
   each sandbox for every agent it has - copilot, claude, codex and
-  opencode - as it starts, and at once into a running one.
+  opencode - as it starts, and at once into a running one. Skills may
+  live in the env repository itself, named by their path there.
   [Skills](/guide/skills)
 
 ## 0.13 <Badge type="tip" text="2026-12-10" />

@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -41,12 +42,45 @@ func skillFrom(s unibox.EnvSkill) string {
 	return cmp.Or(repoFrom(s.From), "yours")
 }
 
-// skillSource is where a skill is, cut to what tells it apart.
-func skillSource(s unibox.EnvSkill) string {
-	if s.Local() {
-		return s.URL
+// skillSource is where a skill is, cut to what tells it apart: a
+// directory of the env repository by its path there.
+func skillSource(env unibox.Env, s unibox.EnvSkill) string {
+	if !s.Local() {
+		return s.Where()
 	}
-	return s.Where()
+	dir := filepath.Join(s.URL, filepath.FromSlash(s.Path))
+	if repo := env.Config.Repo; repo != "" {
+		if rel, err := filepath.Rel(repo, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "env repo · " + filepath.ToSlash(rel)
+		}
+	}
+	return tildePath(dir)
+}
+
+// skillGroup orders skills as a person looks for them: those the team
+// names first, the installed before the rest, then yours, then those
+// the team's sources merely offer, by source.
+func skillGroup(s unibox.EnvSkill) (int, string) {
+	switch {
+	case unibox.IsYours(s.From):
+		return 2, ""
+	case s.Offered:
+		return 3, s.Source
+	case s.Install:
+		return 0, ""
+	}
+	return 1, ""
+}
+
+// skillOrder is the env's skills by name, in the order skillGroup says.
+func skillOrder(skills map[string]unibox.EnvSkill) []string {
+	names := sorted(skills)
+	slices.SortStableFunc(names, func(a, b string) int {
+		ga, sa := skillGroup(skills[a])
+		gb, sb := skillGroup(skills[b])
+		return cmp.Or(cmp.Compare(ga, gb), strings.Compare(sa, sb))
+	})
+	return names
 }
 
 // skillState says what is wrong with a skill a sandbox is to get.
@@ -104,7 +138,7 @@ remove yours, or update them.`, Example: "  unibox skill ls\n  unibox skill add 
 			return err
 		}
 		skills := []unibox.EnvSkill{}
-		for _, name := range sorted(env.Skills) {
+		for _, name := range skillOrder(env.Skills) {
 			skills = append(skills, env.Skills[name])
 		}
 		if o.json {
@@ -117,7 +151,7 @@ remove yours, or update them.`, Example: "  unibox skill ls\n  unibox skill add 
 		w := tabwriter.NewWriter(o.output, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(w, "SKILL\tINSTALL\tFROM\tSOURCE\tSTATE\tDESCRIPTION")
 		for _, s := range skills {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, skillInstallText(s), skillFrom(s), cmp.Or(skillSource(s), "-"), cmp.Or(skillState(s), "-"), oneLine(s.Description))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", s.Name, skillInstallText(s), skillFrom(s), cmp.Or(skillSource(env, s), "-"), cmp.Or(skillState(s), "-"), oneLine(s.Description))
 		}
 		return w.Flush()
 	}}
@@ -554,7 +588,7 @@ func (o *options) skillUI(cmd *cobra.Command, envName string) error {
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?"},
 			{key: "u", name: "update", help: "update", any: true},
 		}, ownLeave: true}
-		for _, name := range sorted(env.Skills) {
+		for _, name := range skillOrder(env.Skills) {
 			s := env.Skills[name]
 			inst := skillInstallText(s)
 			if s.Install {
@@ -566,7 +600,7 @@ func (o *options) skillUI(cmd *cobra.Command, envName string) error {
 			if state := skillState(s); state != "" {
 				about = portErr.Render(state) + " " + about
 			}
-			m.rows = append(m.rows, []string{name, inst, skillFrom(s), skillSource(s), oneLine(about)})
+			m.rows = append(m.rows, []string{name, inst, skillFrom(s), skillSource(env, s), oneLine(about)})
 			m.long = append(m.long, about)
 			m.ids = append(m.ids, name)
 		}
