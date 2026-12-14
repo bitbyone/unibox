@@ -787,7 +787,7 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			{key: "s", name: "source", help: "add a source", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?"},
 			{key: "u", name: "update", help: "update", any: true},
-		}, ownLeave: true, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; space installs a skill below"}
+		}, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; space installs a skill below"}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "install-env" || a.name == "install-every" })
 		}
@@ -941,21 +941,7 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 		}
 		return "", nil
 	}
-	return o.actList(cmd, build, act, func() error {
-		skills, _, err := read()
-		if err != nil {
-			return err
-		}
-		where := "every env"
-		if envName != "" {
-			where = "env " + envName
-		}
-		if sandbox != "" {
-			where = "sandbox " + sandbox
-		}
-		fmt.Fprintln(o.output, skillSummary(where, skills))
-		return nil
-	})
+	return o.actList(cmd, build, act)
 }
 
 func yesNoText(on bool) string { return map[bool]string{true: "yes", false: "no"}[on] }
@@ -981,30 +967,4 @@ func (o *options) askSkillScope(envName string) ([]string, error) {
 		return []string{"--env-repo", "-e", envName}, nil
 	}
 	return []string{"-e", envName}, nil
-}
-
-// skillSummary says how many skills an env has, how many installed, and
-// how many are yours.
-func skillSummary(where string, skills map[string]unibox.EnvSkill) string {
-	if len(skills) == 0 {
-		return where + " has no skills; unibox skill add adds one"
-	}
-	installed, yours := 0, 0
-	for _, s := range skills {
-		if s.Install {
-			installed++
-		}
-		if unibox.IsYours(s.From) {
-			yours++
-		}
-	}
-	noun := "skills"
-	if len(skills) == 1 {
-		noun = "skill"
-	}
-	parts := []string{fmt.Sprintf("%d %s in %s", len(skills), noun, where), fmt.Sprintf("%d installed", installed)}
-	if yours > 0 {
-		parts = append(parts, fmt.Sprintf("%d yours", yours))
-	}
-	return strings.Join(parts, " · ") + " - unibox skill ls lists them"
 }

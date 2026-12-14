@@ -83,22 +83,21 @@ func (o *options) sandboxesUI(cmd *cobra.Command) error {
 			fmt.Fprintln(o.log, "no sandboxes yet; unibox sandbox create makes one, unibox run one with a task")
 			return nil
 		}
+		all := boxes
 		if env := tabs.ids[tab]; env != "" {
-			boxes = slices.DeleteFunc(boxes, func(b api.Sandbox) bool { return b.Env != env })
+			boxes = slices.DeleteFunc(slices.Clone(boxes), func(b api.Sandbox) bool { return b.Env != env })
 		}
 		lipgloss.HasDarkBackground()
 		cursor := max(slices.IndexFunc(boxes, func(b api.Sandbox) bool { return b.Name == at }), 0)
-		out, err := tea.NewProgram(sandboxesModel{rows: boxes, cursor: cursor, context: o.contextCorner(), current: o.defaultSandbox(), tabs: tabs.labels, tab: tab, tabMark: tabs.mark + 1}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
+		out, err := tea.NewProgram(sandboxesModel{rows: boxes, cursor: cursor, context: o.contextCorner(), current: o.defaultSandbox(), tabs: tabs.labels, tab: tab, tabMark: tabs.mark + 1, all: all, tabIDs: tabs.ids}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
 		if err != nil {
 			return err
 		}
-		if done := out.(sandboxesModel); done.turned {
-			tab = done.turnTo
-			continue
-		}
+		tab = out.(sandboxesModel).tab
 		chosen := out.(sandboxesModel).chosen
+		// Left, the list leaves nothing behind: sandbox ls prints.
 		if chosen == nil {
-			return o.runStep(cmd, "sandbox", "ls")
+			return nil
 		}
 		name := chosen.sandbox
 		at = name

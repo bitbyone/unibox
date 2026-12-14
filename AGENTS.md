@@ -102,6 +102,10 @@ Every list follows these, so one learnt is every one learnt:
   its layer, and a wider one's row it has a say of (`wide` false); the
   view stays as the tab turns. A Global tab shows the person's every-env
   layer alone.
+- **A list prints nothing when it is left**; `ls` and `--json` are what
+  print. Turning a tab reads the other tab while the list stays drawn
+  (`tabLoad`, `listSpec`): its rows give way to a loader in the frame the
+  list took, never a spinner between two lists.
 - **Space switches for the narrowest scope the tab shows**; a capital
   letter widens it (`E` the env, `G` every env). Every key runs the
   subcommand a person would type, so the list and the command line never

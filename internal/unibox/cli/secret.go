@@ -381,7 +381,7 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 					sandbox = env.SandboxName()
 				}
 			}
-			return o.secretUI(cmd, name, sandbox, func() error { return o.runStep(cmd, "secret", "ls", "-e", name, "-s", sandbox) })
+			return o.secretUI(cmd, name, sandbox)
 		})
 	}
 	return c

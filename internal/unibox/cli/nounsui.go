@@ -25,7 +25,7 @@ func (o *options) reloadConfig() error {
 // secretUI is unibox secret at a terminal: the tokens an env needs, each to
 // have sbx store. sbx asks for a token on the terminal itself, so storing
 // one leaves the list for it.
-func (o *options) secretUI(cmd *cobra.Command, envName, sandbox string, leave func() error) error {
+func (o *options) secretUI(cmd *cobra.Command, envName, sandbox string) error {
 	ctx := cmd.Context()
 	env, err := o.manager.Config.LoadEnv(envName)
 	if err != nil {
@@ -107,12 +107,12 @@ func (o *options) secretUI(cmd *cobra.Command, envName, sandbox string, leave fu
 		}
 		return "", nil
 	}
-	return o.actList(cmd, build, act, leave)
+	return o.actList(cmd, build, act)
 }
 
 // envUI is unibox env at a terminal: the envs, one of them the default, to
 // show, update, create a sandbox from or forget.
-func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
+func (o *options) envUI(cmd *cobra.Command) error {
 	build := func() (listModel, error) {
 		if err := o.reloadConfig(); err != nil {
 			return listModel{}, err
@@ -199,7 +199,7 @@ func (o *options) envUI(cmd *cobra.Command, leave func() error) error {
 		}
 		return "", nil
 	}
-	return o.actList(cmd, build, act, leave)
+	return o.actList(cmd, build, act)
 }
 
 // envRow is a row of unibox env: an env and one of its sandboxes, as
@@ -315,7 +315,7 @@ func (o *options) initIn(cmd *cobra.Command, repo string, more ...string) error 
 
 // contextUI is unibox context at a terminal: the sandboxes and envs, the
 // context's marked, one to pick for it.
-func (o *options) contextUI(cmd *cobra.Command, leave func() error) error {
+func (o *options) contextUI(cmd *cobra.Command) error {
 	build := func() (listModel, error) {
 		if err := o.reloadConfig(); err != nil {
 			return listModel{}, err
@@ -324,7 +324,7 @@ func (o *options) contextUI(cmd *cobra.Command, leave func() error) error {
 		if err != nil {
 			return listModel{}, err
 		}
-		m := listModel{title: "context: the sandbox commands work in when not told", header: []string{"", "SANDBOX", "ENV"}, ownLeave: true, actions: []listAction{
+		m := listModel{title: "context: the sandbox commands work in when not told", header: []string{"", "SANDBOX", "ENV"}, actions: []listAction{
 			{key: "enter", name: "use", help: "use"},
 			{key: "c", name: "clear", help: "clear", any: true},
 		}}
@@ -370,13 +370,13 @@ func (o *options) contextUI(cmd *cobra.Command, leave func() error) error {
 		}
 		return o.contextText(), nil
 	}
-	return o.actList(cmd, build, act, leave)
+	return o.actList(cmd, build, act)
 }
 
 // varUI is unibox var at a terminal: the args an env asks for, or the
 // values for every env with --global or for every env of its repository
 // with --env-repo, to set and remove.
-func (o *options) varUI(cmd *cobra.Command, envName string, global, envRepo bool, leave func() error) error {
+func (o *options) varUI(cmd *cobra.Command, envName string, global, envRepo bool) error {
 	scope := []string{"-e", envName}
 	title := "args env " + envName + " asks for"
 	repoKey := ""
@@ -482,7 +482,7 @@ func (o *options) varUI(cmd *cobra.Command, envName string, global, envRepo bool
 		}
 		return "", nil
 	}
-	return o.actList(cmd, build, act, leave)
+	return o.actList(cmd, build, act)
 }
 
 // askCreate asks what a new sandbox of an env is called and what of the

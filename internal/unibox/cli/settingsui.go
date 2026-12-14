@@ -66,7 +66,8 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 		tab = slices.Index(sorted(o.manager.Config.Envs), env) + 1
 	}
 	values := map[string]string{}
-	build := func() (listModel, error) {
+	var build func() (listModel, error)
+	build = func() (listModel, error) {
 		envs := sorted(o.manager.Config.Envs)
 		tab = min(tab, len(envs))
 		mark := 0
@@ -78,6 +79,11 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 			{key: "d", name: "default", help: "take the wider one"},
 			{key: "a", name: "add", help: "add a value", any: true},
 		}}
+		// Another tab is read while this one is shown.
+		m.tabLoad = func(t int) (listModel, error) {
+			tab = t
+			return build()
+		}
 		v, err := o.paths.LoadEnvValues()
 		if err != nil {
 			return m, err
@@ -225,7 +231,7 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 		}
 		return o.changeSetting(cmd, key, envName, values[key])
 	}
-	return o.actList(cmd, build, act, func() error { return nil })
+	return o.actList(cmd, build, act)
 }
 
 // saidFrom is a Global setting's source: the person's, or the default.

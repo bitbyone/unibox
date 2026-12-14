@@ -234,7 +234,7 @@ func TestALockedTaskIsRedAndNotRemoved(t *testing.T) {
 	// l is moving, never an action: it turns to the next tab.
 	tabbed := m
 	tabbed.tabs = []string{"All", "dev"}
-	if got := press(tabbed, "l"); got.chosen != nil || !got.turned || got.turnTo != 1 {
+	if got := press(tabbed, "l"); got.chosen != nil || got.tab != 1 {
 		t.Fatalf("l in tabs: %+v", got)
 	}
 	m = press(m, "d")

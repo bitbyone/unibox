@@ -403,11 +403,10 @@ takes the worktree away.`, RunE: func(cmd *cobra.Command, args []string) error {
 	}})
 	c.Args = cobra.NoArgs
 	c.RunE = func(cmd *cobra.Command, args []string) error {
-		ls := func() error { return o.runStep(cmd, "env", "ls") }
 		if !o.interactive || o.json {
-			return ls()
+			return o.runStep(cmd, "env", "ls")
 		}
-		return o.envUI(cmd, ls)
+		return o.envUI(cmd)
 	}
 	return c
 }

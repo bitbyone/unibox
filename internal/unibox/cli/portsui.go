@@ -32,14 +32,14 @@ type portsModel struct {
 	newName, newSpec string
 	// switchPort publishes or unpublishes a port and reads the ports anew,
 	// with the last line it would have said.
-	switchPort func(key string, on bool) ([]unibox.PortState, string, error)
+	switchPort func(sandbox, key string, on bool) ([]unibox.PortState, string, error)
 	// setDefault has a named port on or off at each start, for the person,
 	// and reads the ports anew.
-	setDefault func(key string, on bool) ([]unibox.PortState, string, error)
+	setDefault func(sandbox, key string, on bool) ([]unibox.PortState, string, error)
 	// addPort names a port of the person's for the env and publishes it;
 	// removePort forgets one of theirs. Both read the ports anew.
-	addPort    func(name, spec string) ([]unibox.PortState, string, error)
-	removePort func(row unibox.PortState) ([]unibox.PortState, string, error)
+	addPort    func(sandbox, name, spec string) ([]unibox.PortState, string, error)
+	removePort func(sandbox string, row unibox.PortState) ([]unibox.PortState, string, error)
 	// width and height are the terminal's: the keys are wrapped to the
 	// one, the rows scroll within the other.
 	width, height int
@@ -50,9 +50,14 @@ type portsModel struct {
 	// sandbox runs, so its ports switch.
 	tabs         []string
 	tab, tabMark int
-	turned       bool
-	turnTo       int
 	stopped      bool
+	// tabIDs are the sandbox of each tab, and load reads one's ports while
+	// this one's are shown: loading says they are read, in a frame of the
+	// lines the list took.
+	tabIDs  []string
+	load    func(sandbox string) ([]unibox.PortState, bool, error)
+	loading bool
+	frame   int
 	// all are the sandbox's ports, rows those shown: grouped by where each
 	// is named, and while narrow, without those of a wider layer that the
 	// env says nothing of.
@@ -91,6 +96,14 @@ func (m portsModel) arranged() []unibox.PortState {
 	return out
 }
 
+// portsLoaded are a tab's ports, read while another's were shown.
+type portsLoaded struct {
+	tab     int
+	rows    []unibox.PortState
+	running bool
+	err     error
+}
+
 type portsSwitched struct {
 	rows []unibox.PortState
 	note string
@@ -103,6 +116,15 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+	case portsLoaded:
+		if msg.tab != m.tab {
+			return m, nil
+		}
+		m.loading, m.err, m.note = false, msg.err, ""
+		if msg.err == nil {
+			m.all, m.stopped, m.cursor = msg.rows, !msg.running, 0
+			m.rows = m.arranged()
+		}
 	case portsSwitched:
 		m.busy, m.err, m.note = false, msg.err, msg.note
 		if msg.err == nil {
@@ -125,9 +147,18 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.adding > 0 {
 			return m.add(msg)
 		}
-		if to := tabKey(msg.String(), len(m.tabs), m.tab, true); to >= 0 && !m.busy {
-			m.turned, m.turnTo = true, to
-			return m, tea.Quit
+		if to := tabKey(msg.String(), len(m.tabs), m.tab, true); to >= 0 && !m.busy && m.load != nil && to < len(m.tabIDs) {
+			// The list stays, its rows a loader, until the tab is read.
+			m.frame = strings.Count(m.View(), "\n")
+			m.tab, m.sandbox, m.loading, m.err, m.note = to, m.tabIDs[to], true, nil, ""
+			load, sandbox := m.load, m.tabIDs[to]
+			return m, func() tea.Msg {
+				rows, running, err := load(sandbox)
+				return portsLoaded{to, rows, running, err}
+			}
+		}
+		if m.loading && msg.String() != "ctrl+c" && msg.String() != "q" {
+			return m, nil
 		}
 		switch msg.String() {
 		case "ctrl+c", "q", "esc", "enter":
@@ -156,7 +187,7 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.busy, m.err, m.note = true, nil, ""
 			return m, func() tea.Msg {
-				rows, note, err := m.setDefault(row.Name, !row.Default)
+				rows, note, err := m.setDefault(m.sandbox, row.Name, !row.Default)
 				return portsSwitched{rows, note, err}
 			}
 		case "a":
@@ -175,7 +206,7 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.busy, m.err, m.note = true, nil, ""
 			return m, func() tea.Msg {
-				rows, note, err := m.removePort(row)
+				rows, note, err := m.removePort(m.sandbox, row)
 				return portsSwitched{rows, note, err}
 			}
 		case "m":
@@ -210,7 +241,7 @@ func (m portsModel) ask(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		key := m.rows[m.cursor].Name + "=" + m.hostPort
 		m.busy = true
 		return m, func() tea.Msg {
-			rows, note, err := m.switchPort(key, true)
+			rows, note, err := m.switchPort(m.sandbox, key, true)
 			return portsSwitched{rows, note, err}
 		}
 	case tea.KeyRunes:
@@ -248,7 +279,7 @@ func (m portsModel) add(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.adding, m.busy = 0, true
 		name, spec := m.newName, m.newSpec
 		return m, func() tea.Msg {
-			rows, note, err := m.addPort(name, spec)
+			rows, note, err := m.addPort(m.sandbox, name, spec)
 			return portsSwitched{rows, note, err}
 		}
 	case tea.KeyRunes:
@@ -278,13 +309,13 @@ func (m portsModel) turn(to func(bool) bool) (tea.Model, tea.Cmd) {
 	}
 	m.busy, m.err, m.note = true, nil, ""
 	return m, func() tea.Msg {
-		rows, note, err := m.switchPort(row.Name, on)
+		rows, note, err := m.switchPort(m.sandbox, row.Name, on)
 		return portsSwitched{rows, note, err}
 	}
 }
 
 func (m portsModel) View() string {
-	if m.done || m.turned {
+	if m.done {
 		return ""
 	}
 	var b strings.Builder
@@ -293,6 +324,17 @@ func (m portsModel) View() string {
 		title = tabsTitle("Ports", m.tabs, m.tab, m.tabMark-1, m.width, m.context)
 	}
 	fmt.Fprintf(&b, "%s\n%s\n", titleLine(title, m.context, m.width), noticeLine(m.width))
+	if m.loading {
+		b.WriteString("\n" + portHelp.Render("  loading…") + "\n")
+		for n := 4; n < m.frame-1; n++ {
+			b.WriteString("\n")
+		}
+		b.WriteString(strings.Join(helpLines(m.width, "←/→ h/l", "tab", "q", "quit"), "\n") + "\n")
+		return b.String()
+	}
+	if m.stopped {
+		b.WriteString(portHelp.Render("  sandbox "+m.sandbox+" is not running: its ports switch once it runs") + "\n")
+	}
 	nameW, specW, startW, urlW := 4, 7, 0, 0
 	url := func(r unibox.PortState) string { return cmp.Or(strings.Join(portURLs(r), " "), "-") }
 	for _, r := range m.rows {

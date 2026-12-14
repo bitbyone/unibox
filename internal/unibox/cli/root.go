@@ -43,7 +43,10 @@ type options struct {
 	listTabs *listTabs
 	// portTabs are the tabs unibox port is shown in.
 	portTabs *listTabs
-	saved    struct {
+	// capture, when set, has the next list give how it is read and acted
+	// on rather than be shown: another tab's, read while one is shown.
+	capture *listSpec
+	saved   struct {
 		log      io.Writer
 		progress func(string)
 	}
@@ -556,7 +559,7 @@ func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 		rows := slices.DeleteFunc(slices.Clone(all), func(r taskRow) bool { return shown != "" && r.Sandbox != shown })
 		lipgloss.HasDarkBackground()
 		start := startRow(rows, last, o.defaultSandbox())
-		model := tasksModel{rows: rows, cursor: start, context: o.contextCorner(), tabs: tabs.labels, tab: tab, tabMark: tabs.mark + 1}
+		model := tasksModel{rows: rows, all: all, tabIDs: tabs.ids, cursor: start, context: o.contextCorner(), tabs: tabs.labels, tab: tab, tabMark: tabs.mark + 1}
 		// A removal that failed says why on the list, and offers to force it.
 		if removeErr != "" && start < len(rows) && rows[start].ID == last {
 			model.mode, model.removeErr = tasksRemoveFailed, removeErr
@@ -566,19 +569,11 @@ func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 		if err != nil {
 			return err
 		}
-		if done := out.(tasksModel); done.turned {
-			tab = done.turnTo
-			continue
-		}
+		tab = out.(tasksModel).tab
 		chosen := out.(tasksModel).chosen
+		// Left, the list leaves nothing behind: task ls prints.
 		if chosen == nil {
-			// Left as it is, it is said as task ls says it, as unibox port
-			// leaves its ports.
-			args := []string{"task", "ls"}
-			if shown != "" {
-				args = append(args, "-s", shown)
-			}
-			return o.runStep(cmd, args...)
+			return nil
 		}
 		t := chosen.task
 		last = t.ID

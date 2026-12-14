@@ -236,9 +236,7 @@ secret belongs here; store tokens with unibox secret.`}
 			}
 		}
 		show := func(name string, global, envRepo bool) error {
-			return o.varUI(cmd, name, global, envRepo, func() error {
-				return o.runStep(cmd, append([]string{"var", "ls"}, varScope(name, global, envRepo)...)...)
-			})
+			return o.varUI(cmd, name, global, envRepo)
 		}
 		if envRepo {
 			return show(name, false, true)

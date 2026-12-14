@@ -75,14 +75,6 @@ func TestSkillsAreWrittenTakenFromAnAgentAndSwitched(t *testing.T) {
 	}
 }
 
-func TestLeavingTheSkillsSaysHowManyAreInstalled(t *testing.T) {
-	t.Parallel()
-	skills := map[string]unibox.EnvSkill{"a": {Install: true}, "b": {Install: true, From: unibox.FromYours}, "c": {}}
-	if got, want := skillSummary("env dev", skills), "3 skills in env dev · 2 installed · 1 yours - unibox skill ls lists them"; got != want {
-		t.Fatalf("%q, want %q", got, want)
-	}
-}
-
 func TestTheTeamsPicksComeBeforeYoursAndWhatSourcesOffer(t *testing.T) {
 	t.Parallel()
 	skills := map[string]unibox.EnvSkill{

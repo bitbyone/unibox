@@ -47,6 +47,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **Lists leave nothing behind.** Leaving `unibox task`, `sandbox`, `repo`
+  and the other lists prints nothing; `ls` and `--json` print. Turning a
+  tab keeps the list drawn, a loader in its place while the tab is read.
+
 - **A taken host port stops nothing.** A port whose host port is taken is
   published on a free one and told, where it stopped the sandbox from
   starting before.

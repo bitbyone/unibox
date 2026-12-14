@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -160,23 +159,12 @@ name=HOST_PORT moves one of those.`, Example: "  unibox port add api 8080\n  uni
 		}
 		// A tab for each sandbox, opening on -s's or the context's.
 		tabs := o.sandboxTabs(false)
-		tab, narrow := tabs.index(name), false
-		if tab < 0 {
-			return o.portsUI(cmd, name)
+		if tab := tabs.index(name); tab >= 0 {
+			o.portTabs = &listTabs{set: tabs, tab: tab}
 		}
-		for {
-			if tab < len(tabs.ids) {
-				name = tabs.ids[tab]
-			}
-			o.portTabs = &listTabs{set: tabs, tab: tab, narrow: narrow}
-			err := o.portsUI(cmd, name)
-			o.portTabs = nil
-			var turn tabSwitch
-			if !errors.As(err, &turn) {
-				return err
-			}
-			tab, narrow = turn.to, turn.narrow
-		}
+		err = o.portsUI(cmd, name)
+		o.portTabs = nil
+		return err
 	}
 	sandboxFlag(c, &sandbox)
 	return c
@@ -198,10 +186,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	tabs := o.portTabs
 	o.portTabs = nil
 	inTabs := tabs != nil && len(tabs.set.labels) > 1
-	if o.json || !o.interactive || !running && !inTabs {
-		if !o.json && o.interactive && !running {
-			fmt.Fprintf(o.log, "sandbox %s is not running; its ports can be switched once it runs (unibox resume, unibox sandbox shell)\n", name)
-		}
+	if o.json || !o.interactive {
 		return o.listPorts(cmd, name)
 	}
 	// What unibox and sbx would say while a switch is made would land
@@ -211,7 +196,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	log := o.manager.Log
 	o.manager.Log = said
 	defer func() { o.manager.Log = log }()
-	m := portsModel{sandbox: name, all: ports, switchPort: func(key string, on bool) ([]unibox.PortState, string, error) {
+	m := portsModel{sandbox: name, all: ports, switchPort: func(name, key string, on bool) ([]unibox.PortState, string, error) {
 		said.Reset()
 		err := o.manager.SwitchPorts(ctx, name, map[string]bool{key: on})
 		lines := strings.Split(strings.TrimSpace(said.String()), "\n")
@@ -221,7 +206,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 		}
 		ports, _, err := o.manager.SandboxPorts(ctx, name)
 		return ports, note, err
-	}, setDefault: func(key string, on bool) ([]unibox.PortState, string, error) {
+	}, setDefault: func(name, key string, on bool) ([]unibox.PortState, string, error) {
 		if ports, err := o.manager.PortsOf(name); err == nil && ports[key].From == unibox.FromProject {
 			return nil, "", fmt.Errorf("port %s is repository %s's, named in its %s; space switches it while the sandbox runs", key, ports[key].Project, unibox.ProjectFile)
 		}
@@ -234,7 +219,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 		}
 		ports, _, err := o.manager.SandboxPorts(ctx, name)
 		return ports, portDefaultSaid(o.manager, b.Env, key), err
-	}, addPort: func(port, spec string) ([]unibox.PortState, string, error) {
+	}, addPort: func(name, port, spec string) ([]unibox.PortState, string, error) {
 		b, _, err := o.manager.Definition(unibox.Request{Sandbox: name})
 		if err != nil {
 			return nil, "", err
@@ -247,7 +232,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 		}
 		ports, _, err := o.manager.SandboxPorts(ctx, name)
 		return ports, fmt.Sprintf("port %s (%s) is named for env %s in your config.yaml, and published", port, spec, b.Env), err
-	}, removePort: func(row unibox.PortState) ([]unibox.PortState, string, error) {
+	}, removePort: func(name string, row unibox.PortState) ([]unibox.PortState, string, error) {
 		b, _, err := o.manager.Definition(unibox.Request{Sandbox: name})
 		if err != nil {
 			return nil, "", err
@@ -266,20 +251,19 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	// the program reads keys, the answer is not taken for typing.
 	m.context = o.contextCorner()
 	m.stopped = !running
-	m.narrow = tabs != nil && tabs.narrow
 	m.rows = m.arranged()
 	if inTabs {
-		m.tabs, m.tab, m.tabMark = tabs.set.labels, tabs.tab, tabs.set.mark+1
+		m.tabs, m.tab, m.tabMark, m.tabIDs = tabs.set.labels, tabs.tab, tabs.set.mark+1, tabs.set.ids
+		m.load = func(sandbox string) ([]unibox.PortState, bool, error) {
+			return o.manager.SandboxPorts(ctx, sandbox)
+		}
 	}
 	lipgloss.HasDarkBackground()
-	out, err := tea.NewProgram(m, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(ctx)).Run()
-	if err != nil {
+	if _, err := tea.NewProgram(m, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(ctx)).Run(); err != nil {
 		return err
 	}
-	if done := out.(portsModel); done.turned {
-		return tabSwitch{to: done.turnTo, narrow: done.narrow}
-	}
-	return o.listPorts(cmd, name)
+	// Left, the list leaves nothing behind: port ls prints.
+	return nil
 }
 
 // portDefaultSaid says what a port of an env now does at start, and whose

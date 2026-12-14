@@ -96,6 +96,13 @@ panel; the upper one stays in sight. `1` and `2` go between them, each
 keeping its row, and what is switched moves to the other panel while the
 cursor stays where it was.
 
+A list leaves nothing on the terminal when you leave it: what it shows is
+for acting on, and `ls` or `--json` is what prints.
+
+Turning a tab keeps the list in place: its rows give way to a loader of
+the same height while the other tab is read, and the rest is drawn as it
+comes, so nothing flickers.
+
 ## Without a terminal
 
 In a pipe, a script or with `--json`, the same command prints what its

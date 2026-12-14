@@ -302,3 +302,24 @@ func TestALayeredListGroupsItsRowsAndVShowsTheEnvsOwnAlone(t *testing.T) {
 		t.Fatalf("%v", got.visible())
 	}
 }
+
+func TestTurningATabKeepsTheListAndItsHeightWhileTheTabIsRead(t *testing.T) {
+	t.Parallel()
+	read := func(tab int) (listModel, error) {
+		return listModel{header: []string{"NAME"}, rows: [][]string{{"web-a"}, {"web-b"}}, ids: []string{"web-a", "web-b"}}, nil
+	}
+	m := listModel{header: []string{"NAME"}, rows: [][]string{{"dev-a"}, {"dev-b"}, {"dev-c"}}, ids: []string{"dev-a", "dev-b", "dev-c"},
+		tabs: []string{"dev", "web"}, tabLoad: read, query: "b"}
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	before := strings.Count(mm.View(), "\n")
+	next, cmd := mm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	loading := next.(listModel)
+	if !loading.loading || loading.chosen != nil || cmd == nil || !strings.Contains(loading.View(), "loading…") || strings.Count(loading.View(), "\n") != before {
+		t.Fatalf("%d lines, were %d:\n%s", strings.Count(loading.View(), "\n"), before, loading.View())
+	}
+	next, _ = loading.Update(cmd())
+	got := next.(listModel)
+	if got.loading || got.tab != 1 || got.query != "b" || len(got.rows) != 2 || got.rows[0][0] != "web-a" {
+		t.Fatalf("%+v", got)
+	}
+}

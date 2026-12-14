@@ -61,7 +61,7 @@ func (o *options) secretAllUI(cmd *cobra.Command) error {
 		}
 		return "", o.storeUse(cmd, u)
 	}
-	return o.actList(cmd, build, act, func() error { return o.runStep(cmd, "secret", "ls", "--all") })
+	return o.actList(cmd, build, act)
 }
 
 // useID names a row of the overview: its service in its scope, which the

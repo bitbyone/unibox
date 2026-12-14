@@ -190,19 +190,6 @@ func tabRoom(width int, corner string) int {
 	return max(width-1-lipgloss.Width(corner)-3, 20)
 }
 
-// tabAction turns a list to the tab an action says, "tab:N", and says
-// whether it was such an action.
-func tabAction(action string, tab *int) bool {
-	n, ok := strings.CutPrefix(action, "tab:")
-	if !ok {
-		return false
-	}
-	if i, err := strconv.Atoi(n); err == nil {
-		*tab = i
-	}
-	return true
-}
-
 // withTabs gives a list the tabs, the one shown and the context's.
 func (m listModel) withTabs(t tabSet, tab int) listModel {
 	if len(t.labels) > 1 {
@@ -212,43 +199,40 @@ func (m listModel) withTabs(t tabSet, tab int) listModel {
 }
 
 // listTabs are the tabs a list of one of them is shown in: which, a title
-// shorter than the list's own, as the tabs say the rest, and the filter
-// the tab before had.
+// shorter than the list's own, as the tabs say the rest, and spec, which
+// gives another tab's list.
 type listTabs struct {
-	set    tabSet
-	tab    int
-	title  string
-	query  string
-	narrow bool
+	set   tabSet
+	tab   int
+	title string
+	spec  func(id string) (listSpec, error)
 }
-
-// tabSwitch ends a list shown in tabs, to show another tab.
-type tabSwitch struct {
-	to     int
-	query  string
-	narrow bool
-}
-
-func (t tabSwitch) Error() string { return fmt.Sprintf("tab %d", t.to) }
 
 // inTabs shows a list one tab at a time, starting on the tab of the id
-// start - -e's or -s's, else the context's - and showing another as it is
-// turned to, with the filter it had. show runs the list of a tab's id. A
-// start no tab has - a sandbox unibox did not make - is shown alone, never
-// another in its place.
+// start - -e's or -s's, else the context's - and reading another as it is
+// turned to, while the list stays on the terminal. show runs the list of a
+// tab's id. A start no tab has - a sandbox unibox did not make - is shown
+// alone, never another in its place.
 func (o *options) inTabs(t tabSet, start, title string, show func(id string) error) error {
-	tab, query, narrow := t.index(start), "", false
+	tab := t.index(start)
 	if tab < 0 {
 		return show(start)
 	}
-	for {
-		o.listTabs = &listTabs{set: t, tab: tab, title: title, query: query, narrow: narrow}
-		err := show(t.ids[tab])
-		o.listTabs = nil
-		var turn tabSwitch
-		if !errors.As(err, &turn) {
-			return err
+	spec := func(id string) (listSpec, error) {
+		c := &listSpec{}
+		o.capture = c
+		err := show(id)
+		o.capture = nil
+		switch {
+		case errors.Is(err, errCaptured):
+			return *c, nil
+		case err != nil:
+			return *c, err
 		}
-		tab, query, narrow = turn.to, turn.query, turn.narrow
+		return *c, fmt.Errorf("%s shows no list", id)
 	}
+	o.listTabs = &listTabs{set: t, tab: tab, title: title, spec: spec}
+	err := show(t.ids[tab])
+	o.listTabs = nil
+	return err
 }

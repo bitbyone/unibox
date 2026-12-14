@@ -8,10 +8,8 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"text/tabwriter"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -57,8 +55,6 @@ type listModel struct {
 	pending  *listAction
 	chosen   *listAction
 	done     bool
-	// ownLeave has leave print what stays, rather than the rows.
-	ownLeave bool
 	// width and height are the terminal's, once it says them.
 	width, height int
 	// context stands in the title's corner: where commands work.
@@ -90,6 +86,12 @@ type listModel struct {
 	wide       []bool
 	narrow     bool
 	narrowWhat string
+	// tabLoad, when set, reads another tab's list while this one is shown,
+	// so turning a tab keeps the list on the terminal: loading says it is
+	// read, in a frame of the lines the list took, frame.
+	tabLoad func(tab int) (listModel, error)
+	loading bool
+	frame   int
 	// query narrows the rows to those it matches, fuzzily, typed after /
 	// while filtering.
 	query     string
@@ -99,6 +101,26 @@ type listModel struct {
 	// sandbox was refused.
 	reload  func() (listModel, error)
 	reloads *reloads
+}
+
+// tabLoaded is a tab's list, read while another was shown.
+type tabLoaded struct {
+	tab int
+	m   listModel
+	err error
+}
+
+// withTab takes a tab's list into this one, keeping what is the
+// terminal's and the person's: the size, the tabs, the filter and the
+// view.
+func (m listModel) withTab(t listModel) listModel {
+	t.width, t.height, t.context = m.width, m.height, m.context
+	t.tabs, t.tab, t.tabMark, t.tabLoad = m.tabs, m.tab, m.tabMark, m.tabLoad
+	t.query, t.filtering, t.expanded = m.query, m.filtering, m.expanded
+	t.narrow = m.narrow && t.wide != nil
+	t.reloads = m.reloads
+	t.settle()
+	return t
 }
 
 // reloadEvery is how often a list with reload reads its rows again.
@@ -256,6 +278,16 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.nextReload()
 		}
 		return m, m.readAgain()
+	case tabLoaded:
+		if msg.tab != m.tab {
+			return m, nil
+		}
+		m.loading = false
+		if msg.err != nil {
+			m.rows, m.ids, m.note = nil, nil, portErr.Render(msg.err.Error())
+			return m, nil
+		}
+		return m.withTab(msg.m), nil
 	case reloaded:
 		// A reading that failed leaves the rows as they were; the next may
 		// not.
@@ -266,6 +298,9 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
+		return m, nil
+	}
+	if m.loading && key.String() != "ctrl+c" && key.String() != "q" && tabKey(key.String(), len(m.tabs), m.tab, true) < 0 {
 		return m, nil
 	}
 	if m.pending != nil {
@@ -345,6 +380,16 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		to := tabKey(key.String(), len(m.tabs), m.tab, true)
 		if to < 0 {
 			break
+		}
+		if m.tabLoad != nil {
+			// The list stays, its rows a loader, until the tab is read.
+			m.frame = strings.Count(m.View(), "\n")
+			m.tab, m.loading, m.note = to, true, ""
+			load := m.tabLoad
+			return m, func() tea.Msg {
+				t, err := load(to)
+				return tabLoaded{to, t, err}
+			}
 		}
 		m.chosen = &listAction{name: fmt.Sprintf("tab:%d", to), any: true}
 		return m, tea.Quit
@@ -432,6 +477,19 @@ func (m listModel) View() string {
 		title = lead + tabBar(m.tabs, m.tab, m.tabMark-1, tabRoom(m.width, m.context)-lipgloss.Width(lead))
 	}
 	lines := []string{titleLine(title, m.context, m.width), noticeLine(m.width)}
+	if m.loading {
+		lines = append(lines, "", portHelp.Render("  loading…"))
+		for len(lines)+len(foot)+1 < m.frame {
+			lines = append(lines, "")
+		}
+		lines = append(append(lines, ""), foot...)
+		if m.width > 0 {
+			for i, l := range lines {
+				lines[i] = ansi.Truncate(l, m.width-1, "…")
+			}
+		}
+		return strings.Join(lines, "\n") + "\n"
+	}
 	visible := m.visible()
 	if m.filtering || m.query != "" {
 		typing := ""
@@ -519,15 +577,47 @@ func (o *options) runList(cmd *cobra.Command, m listModel) (*listAction, listMod
 // then the list stays as the noun's ls prints it - the rows just read, not
 // read again - or, with none or a leave of its own, leave says where
 // things stand.
-func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), act func(action, id string) (string, error), leave func() error) error {
+func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), act func(action, id string) (string, error)) error {
+	// Asked for the list of a tab, it is given, not shown.
+	if o.capture != nil {
+		o.capture.build, o.capture.act = build, act
+		return errCaptured
+	}
 	note, at, query := "", "", ""
 	narrow := false
 	var expanded map[string]bool
-	// Shown in tabs, the list is a tab's; it is ended to show another.
+	// Shown in tabs, the list is a tab's, and reads another's while it is
+	// shown; after an action it goes on in the tab it is in.
 	tabs := o.listTabs
 	o.listTabs = nil
+	tab := 0
+	var mu sync.Mutex
+	specs := map[int]listSpec{}
 	if tabs != nil {
-		query, narrow = tabs.query, tabs.narrow
+		tab = tabs.tab
+		specs[tab] = listSpec{build, act}
+	}
+	decorate := func(m listModel, t int) listModel {
+		if tabs != nil && len(tabs.set.labels) > 1 {
+			m.title = tabs.title
+			m = m.withTabs(tabs.set, t)
+			m.tabLoad = func(t int) (listModel, error) {
+				s, err := tabs.spec(tabs.set.ids[t])
+				if err != nil {
+					return listModel{}, err
+				}
+				mu.Lock()
+				specs[t] = s
+				mu.Unlock()
+				lm, err := s.build()
+				if err != nil {
+					return listModel{}, err
+				}
+				lm.title = tabs.title
+				return lm.withTabs(tabs.set, t), nil
+			}
+		}
+		return m
 	}
 	// A list of two panels comes back where it was in them: a row moved
 	// to the other panel by the action is not followed, so the next one
@@ -542,10 +632,7 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		if err != nil {
 			return err
 		}
-		if tabs != nil && len(tabs.set.labels) > 1 {
-			m.title = tabs.title
-			m = m.withTabs(tabs.set, tabs.tab)
-		}
+		m = decorate(m, tab)
 		m.note, m.query, m.expanded = note, query, expanded
 		m.narrow = narrow && m.wide != nil
 		if i := slices.Index(m.ids, at); i >= 0 && m.upper == nil {
@@ -558,18 +645,20 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		if err != nil {
 			return err
 		}
+		// Left, a list leaves nothing behind: ls and --json print.
 		if a == nil {
-			if len(m.rows) == 0 || m.ownLeave {
-				return leave()
-			}
-			return o.printRows(m)
+			return nil
 		}
 		if done.wide != nil {
 			narrow = done.narrow
 		}
-		if n, ok := strings.CutPrefix(a.name, "tab:"); ok && tabs != nil {
-			to, _ := strconv.Atoi(n)
-			return tabSwitch{to, done.query, narrow}
+		if tabs != nil && done.tab != tab {
+			mu.Lock()
+			s, ok := specs[done.tab]
+			mu.Unlock()
+			if ok {
+				tab, build, act = done.tab, s.build, s.act
+			}
 		}
 		at, query, expanded = done.id(), done.query, done.expanded
 		above, top, cursor, panelled = done.above, done.top, done.cursor, done.upper != nil
@@ -586,6 +675,15 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		}
 	}
 }
+
+// listSpec is how a list is read and acted on, as actList takes it.
+type listSpec struct {
+	build func() (listModel, error)
+	act   func(action, id string) (string, error)
+}
+
+// errCaptured ends a list's command asked for its listSpec alone.
+var errCaptured = errors.New("list captured")
 
 // errListDone, said by an action, ends the list: the action took the
 // terminal or printed what is to stay.
@@ -628,20 +726,6 @@ func (o *options) quietStep(cmd *cobra.Command, args ...string) (string, error) 
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return strings.TrimSpace(lines[len(lines)-1])
-}
-
-// printRows prints a list's rows as its ls does.
-func (o *options) printRows(m listModel) error {
-	w := tabwriter.NewWriter(o.output, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, strings.Join(m.header, "\t"))
-	for _, r := range m.rows {
-		cells := make([]string, len(r))
-		for i, c := range r {
-			cells[i] = ansi.Strip(c)
-		}
-		fmt.Fprintln(w, strings.Join(cells, "\t"))
-	}
-	return w.Flush()
 }
 
 // panels draws a list of two panels as unibox task new draws its own: the

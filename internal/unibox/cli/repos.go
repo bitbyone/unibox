@@ -486,7 +486,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
 			{key: "w", name: "describe", help: "describe"},
 			{key: "i", name: "describe-ai", help: "describe by AI"},
-		}, ownLeave: true, underCol: 1}
+		}, underCol: 1}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "new" })
 		}
@@ -619,18 +619,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 	}
 	// Left, the list says how many there are rather than all of them
 	// again - unibox repo ls prints them.
-	return o.actList(cmd, build, act, func() error {
-		env, err := load()
-		if err != nil {
-			return err
-		}
-		if envName == "" {
-			fmt.Fprintf(o.output, "%d of your repositories for every env\n", len(env.Repos))
-			return nil
-		}
-		fmt.Fprintln(o.output, repoSummary(envName, env.Repos))
-		return nil
-	})
+	return o.actList(cmd, build, act)
 }
 
 // layerGroup is the heading a row of an env's list stands under, by the
@@ -657,43 +646,6 @@ func repoOrder(repos map[string]unibox.IndexedRepo, grouped bool) []string {
 		})
 	}
 	return names
-}
-
-// repoSummary says how many repositories an env names, how many of them
-// each task takes, is offered picked or picks by hand, and how many are
-// yours.
-func repoSummary(env string, repos map[string]unibox.IndexedRepo) string {
-	if len(repos) == 0 {
-		return "env " + env + " names no repositories; unibox repo add names one"
-	}
-	counts := map[string]int{}
-	yours, context := 0, 0
-	for _, r := range repos {
-		counts[r.Default]++
-		if unibox.IsYours(r.From) {
-			yours++
-		}
-		if r.IsContext() {
-			context++
-		}
-	}
-	noun := "repositories"
-	if len(repos) == 1 {
-		noun = "repository"
-	}
-	parts := []string{fmt.Sprintf("%d %s in env %s", len(repos), noun, env)}
-	for _, d := range []string{unibox.RepoAlways, unibox.RepoOn, unibox.RepoOff} {
-		if counts[d] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[d], d))
-		}
-	}
-	if context > 0 {
-		parts = append(parts, fmt.Sprintf("%d context", context))
-	}
-	if yours > 0 {
-		parts = append(parts, fmt.Sprintf("%d yours", yours))
-	}
-	return strings.Join(parts, " · ") + " - unibox repo ls lists them"
 }
 
 // withIndexedRepos gives a request the addresses of the repositories it

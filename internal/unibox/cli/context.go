@@ -170,7 +170,7 @@ sandbox once it is.`, Example: "  unibox context use -s dev\n  unibox context\n 
 		if !o.interactive || o.json {
 			return show()
 		}
-		return o.contextUI(cmd, show)
+		return o.contextUI(cmd)
 	}}
 	var sandbox, env string
 	use := &cobra.Command{Use: "use", Args: cobra.NoArgs, Short: "Set the sandbox commands work in, or an env whose sandbox is to be made", RunE: func(cmd *cobra.Command, args []string) error {

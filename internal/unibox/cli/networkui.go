@@ -89,5 +89,5 @@ func (o *options) networkUI(cmd *cobra.Command, sandbox string) error {
 		}
 		return "", nil
 	}
-	return o.actList(cmd, build, act, func() error { return nil })
+	return o.actList(cmd, build, act)
 }

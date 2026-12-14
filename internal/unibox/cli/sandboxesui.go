@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -32,11 +33,12 @@ type sandboxesModel struct {
 	context string
 	current string
 	// tabs are All and each env, tab the one shown, tabMark the context's;
-	// turned says the list ended to show turnTo.
+	// all are every env's sandboxes, rows the tab's, tabIDs the env of
+	// each tab, "" for All.
 	tabs         []string
 	tab, tabMark int
-	turned       bool
-	turnTo       int
+	all          []api.Sandbox
+	tabIDs       []string
 }
 
 func (m sandboxesModel) Init() tea.Cmd { return nil }
@@ -52,8 +54,12 @@ func (m sandboxesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.confirm == "" {
 		if to := tabKey(key.String(), len(m.tabs), m.tab, true); to >= 0 {
-			m.turned, m.turnTo = true, to
-			return m, tea.Quit
+			m.tab, m.cursor = to, 0
+			if m.all != nil && to < len(m.tabIDs) {
+				env := m.tabIDs[to]
+				m.rows = slices.DeleteFunc(slices.Clone(m.all), func(b api.Sandbox) bool { return env != "" && b.Env != env })
+			}
+			return m, nil
 		}
 	}
 	if k := key.String(); k == "ctrl+c" || len(m.rows) == 0 && (len(m.tabs) < 2 || k == "q" || k == "esc") {
@@ -108,7 +114,7 @@ func (m sandboxesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m sandboxesModel) View() string {
-	if m.chosen != nil || m.done || m.turned {
+	if m.chosen != nil || m.done {
 		return ""
 	}
 	var b strings.Builder

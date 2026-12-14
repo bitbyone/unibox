@@ -34,7 +34,7 @@ func pressPort(m *portsModel, key string) {
 func TestANamedPortIsSwitchedOnAtAnotherHostPortWithM(t *testing.T) {
 	t.Parallel()
 	calls := []string{}
-	m := portsModel{sandbox: "dev", rows: []unibox.PortState{{Name: "spring", Spec: "8080:8080", Named: true}, {Name: "9090", Spec: "9090:9090"}}, switchPort: func(key string, on bool) ([]unibox.PortState, string, error) {
+	m := portsModel{sandbox: "dev", rows: []unibox.PortState{{Name: "spring", Spec: "8080:8080", Named: true}, {Name: "9090", Spec: "9090:9090"}}, switchPort: func(_, key string, on bool) ([]unibox.PortState, string, error) {
 		calls = append(calls, key)
 		return []unibox.PortState{{Name: "spring", Spec: "8888:8080", Named: true, On: true}}, "", nil
 	}}
@@ -69,7 +69,7 @@ func TestANamedPortIsSwitchedOnAtAnotherHostPortWithM(t *testing.T) {
 func TestDSaysWhetherANamedPortIsOnAtStartForThePerson(t *testing.T) {
 	t.Parallel()
 	calls := []string{}
-	m := portsModel{sandbox: "dev", rows: []unibox.PortState{{Name: "spring", Spec: "8080:8080", Named: true}, {Name: "9090", Spec: "9090:9090"}}, setDefault: func(key string, on bool) ([]unibox.PortState, string, error) {
+	m := portsModel{sandbox: "dev", rows: []unibox.PortState{{Name: "spring", Spec: "8080:8080", Named: true}, {Name: "9090", Spec: "9090:9090"}}, setDefault: func(_, key string, on bool) ([]unibox.PortState, string, error) {
 		calls = append(calls, fmt.Sprintf("%s %v", key, on))
 		return []unibox.PortState{{Name: "spring", Spec: "8080:8080", Named: true, Default: on, DefaultYours: true}, {Name: "9090", Spec: "9090:9090"}}, "port spring is on", nil
 	}}
@@ -89,7 +89,7 @@ func TestPortsAreSwitchedWithSpaceAndTheArrowsTurnTabs(t *testing.T) {
 	t.Parallel()
 	rows := []unibox.PortState{{Name: "api", Spec: "8080:8080", Named: true, On: true}, {Name: "vite", Spec: "5173:5173", Named: true}}
 	calls := []string{}
-	m := portsModel{sandbox: "dev", rows: append([]unibox.PortState(nil), rows...), switchPort: func(key string, on bool) ([]unibox.PortState, string, error) {
+	m := portsModel{sandbox: "dev", rows: append([]unibox.PortState(nil), rows...), switchPort: func(_, key string, on bool) ([]unibox.PortState, string, error) {
 		calls = append(calls, key+map[bool]string{true: " on", false: " off"}[on])
 		if key == "api" && on {
 			return nil, "", errors.New("host port 8080 is taken")
@@ -123,11 +123,19 @@ func TestPortsAreSwitchedWithSpaceAndTheArrowsTurnTabs(t *testing.T) {
 	if !m.done || m.View() != "" {
 		t.Fatal("enter did not end it")
 	}
-	// With a tab for each sandbox, the arrows turn to another.
-	tabbed := portsModel{sandbox: "dev", tabs: []string{"dev", "web"}, rows: rows}
-	pressPort(&tabbed, "l")
-	if !tabbed.turned || tabbed.turnTo != 1 || len(calls) != 3 {
-		t.Fatalf("%+v %v", tabbed, calls)
+	// With a tab for each sandbox, the arrows turn to another, read while
+	// the list stays.
+	tabbed := portsModel{sandbox: "dev", tabs: []string{"dev", "web"}, tabIDs: []string{"dev", "web"}, rows: rows, load: func(sandbox string) ([]unibox.PortState, bool, error) {
+		return []unibox.PortState{{Name: "web-api", Spec: "9000:9000", Named: true}}, true, nil
+	}}
+	next, cmd := tabbed.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	loading := next.(portsModel)
+	if !loading.loading || loading.sandbox != "web" || !strings.Contains(loading.View(), "loading…") || cmd == nil {
+		t.Fatalf("%+v", loading)
+	}
+	next, _ = loading.Update(cmd())
+	if got := next.(portsModel); got.loading || len(got.rows) != 1 || got.rows[0].Name != "web-api" || len(calls) != 3 {
+		t.Fatalf("%+v %v", got, calls)
 	}
 }
 
@@ -136,10 +144,10 @@ func TestAPortOfThePersonsIsAddedWithAAndForgottenWithR(t *testing.T) {
 	added, removed := []string{}, []string{}
 	team := unibox.PortState{Name: "spring", Spec: "8080:8080", Named: true, Team: true, From: unibox.FromEnv}
 	mine := unibox.PortState{Name: "api", Spec: "9000", Named: true, From: unibox.FromYours, On: true}
-	m := portsModel{sandbox: "dev", addPort: func(name, spec string) ([]unibox.PortState, string, error) {
+	m := portsModel{sandbox: "dev", addPort: func(_, name, spec string) ([]unibox.PortState, string, error) {
 		added = append(added, name+" "+spec)
 		return []unibox.PortState{mine, team}, "port api is named", nil
-	}, removePort: func(row unibox.PortState) ([]unibox.PortState, string, error) {
+	}, removePort: func(_ string, row unibox.PortState) ([]unibox.PortState, string, error) {
 		removed = append(removed, row.Name)
 		return []unibox.PortState{team}, "forgot port api", nil
 	}}

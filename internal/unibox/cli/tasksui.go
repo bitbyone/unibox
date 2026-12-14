@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -59,11 +60,12 @@ type tasksModel struct {
 	// failed, and typed what is typed to force it.
 	removeErr, typed string
 	// tabs are All and each sandbox, tab the one shown, tabMark the
-	// context's; turned says the list ended to show turnTo.
+	// context's; all are every sandbox's tasks, rows the tab's, tabIDs
+	// the sandbox of each tab, "" for All.
 	tabs         []string
 	tab, tabMark int
-	turned       bool
-	turnTo       int
+	all          []taskRow
+	tabIDs       []string
 }
 
 func (m tasksModel) Init() tea.Cmd { return nil }
@@ -76,8 +78,9 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	key, ok := msg.(tea.KeyMsg)
 	if ok && m.mode == tasksList {
 		if to := tabKey(key.String(), len(m.tabs), m.tab, true); to >= 0 {
-			m.turned, m.turnTo = true, to
-			return m, tea.Quit
+			m.tab, m.cursor = to, 0
+			m.rows = m.tabRows()
+			return m, nil
 		}
 	}
 	if !ok || len(m.rows) == 0 {
@@ -187,9 +190,7 @@ func (m tasksModel) View() string {
 	if m.chosen != nil || m.done {
 		return ""
 	}
-	if m.turned {
-		return ""
-	}
+
 	var b strings.Builder
 	b.WriteString(titleLine(tabsTitle("Tasks", m.tabs, m.tab, m.tabMark-1, m.width, m.context), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
 	if len(m.rows) == 0 {
@@ -437,4 +438,15 @@ func lockWord(locked bool) string {
 		return "unlock"
 	}
 	return "lock"
+}
+
+// tabRows are the tasks of the tab shown: every sandbox's on All.
+func (m tasksModel) tabRows() []taskRow {
+	if m.all == nil || m.tab >= len(m.tabIDs) || m.tabIDs[m.tab] == "" {
+		if m.all == nil {
+			return m.rows
+		}
+		return m.all
+	}
+	return slices.DeleteFunc(slices.Clone(m.all), func(r taskRow) bool { return r.Sandbox != m.tabIDs[m.tab] })
 }
