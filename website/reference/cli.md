@@ -20,7 +20,9 @@ keys; elsewhere it is the noun's `ls`. `↑` `↓` or `j` `k` move, `q` or
 `network`, `repo`, `skill` and `context` lists `/` filters. A list of an
 env's or a sandbox's has a tab for each, opening on `-e`'s or `-s`'s, else
 the context's, marked `●`; `←`/`→` turn to another without changing the
-context (see [Interactive lists](/guide/interactive#tabs)).
+context (see [Interactive lists](/guide/interactive#tabs)). In `repo`,
+`var`, `secret` and `port` the rows are grouped by where each is said,
+and `v` shows the env's own alone.
 
 ### Global flags
 
@@ -486,7 +488,7 @@ lack, and the hosts refused lately commented out, as a kit's
 unibox repo [-e <env>]
 unibox repo ls [-e <env>]
 unibox repo add [name] <url|directory> [--ref <branch>] [--default always|on|off] [--context true|false] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
-unibox repo default <name> always|on|off|- [-e <env>] [--env-repo]
+unibox repo default <name> always|on|off|- [-e <env> | -g, --every-env | --env-repo]
 unibox repo describe <name|directory|url> <text>|- [-e <env>]
 unibox repo describe <name|directory|url> --ai [-e <env>] [--json]
 unibox repo rm <name> [-e <env> | -g, --every-env | --env-repo]
@@ -518,7 +520,8 @@ it tell it apart (`og-devices` of `.../og/devices.git`, then
 as often as it likes, for one env or with `-g`; `--json` says the name it
 has (`repo`), and whether it was `added`.
 `default` writes your say for the env, or with `--env-repo` its
-repository's envs, into `config.yaml`, over the team's; `-` takes it back.
+repository's envs, into `config.yaml`, over the team's; `-` takes it back;
+with `-g` it switches one of your repositories for every env.
 `describe` says in short what a repository is and what you call it,
 after the team's description, which stays - yours replaces yours alone.
 The repository is its name, a checkout of this machine (or a directory
@@ -539,8 +542,11 @@ out. It is written at once, asking nothing, and printed; `--json` gives
 `{repo, description, written}`, yours alone and where it went, for a
 tool calling it in the background. `rm` forgets one
 of yours; the team's stay.
-List keys: `/` filter, `n` new task with it, `space` off/on/always, `a`
-add, `e` describe, `i` describe by AI, `d` remove yours. `recent` lists the repositories your tasks in the
+The list has a tab of your repositories for every env, then one for each
+env, whose rows are grouped by where each is named - this env, its env
+repo, every env - and `v` shows the env's own alone. List keys: `/`
+filter, `n` new task with it, `space` off/on/always, `a` add, `w`
+describe, `i` describe by AI, `d` remove yours, `v` only this env. `recent` lists the repositories your tasks in the
 env's sandboxes have held, the newest first, which `task new` and adding
 to a task offer beside the index (`--all`: every env's); `recent rm`
 forgets them by path or address.

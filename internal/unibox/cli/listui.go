@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -79,6 +80,16 @@ type listModel struct {
 	upperLabel, lowerLabel, upperEmpty string
 	above                              bool
 	top                                int
+	// group, when set, names the layer each row comes from - this env,
+	// its env repo, every env - under a heading of its own, the rows
+	// given in the order the groups stand. wide says of a row that it is
+	// inherited from a wider layer with no say of this one's, which v
+	// hides while narrow, to see what is the env's own; narrowWhat says
+	// what is left then, as "this env".
+	group      []string
+	wide       []bool
+	narrow     bool
+	narrowWhat string
 	// query narrows the rows to those it matches, fuzzily, typed after /
 	// while filtering.
 	query     string
@@ -154,6 +165,20 @@ func (m listModel) visible() []int {
 		texts[i] = strings.Join(r, " ")
 	}
 	found := fuzzyFilter(m.query, texts)
+	if m.narrow && m.wide != nil {
+		found = slices.DeleteFunc(found, func(i int) bool { return i < len(m.wide) && m.wide[i] })
+	}
+	if m.group != nil {
+		// Each group stands where its first row does, the best match first
+		// within it.
+		at := map[string]int{}
+		for i, g := range m.group {
+			if _, seen := at[g]; !seen {
+				at[g] = i
+			}
+		}
+		slices.SortStableFunc(found, func(a, b int) int { return cmp.Compare(at[m.group[a]], at[m.group[b]]) })
+	}
 	if m.upper == nil {
 		return found
 	}
@@ -290,6 +315,13 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
 		}
 		return m, nil
+	case "v":
+		if m.wide == nil {
+			break
+		}
+		m.narrow, m.cursor = !m.narrow, 0
+		m.settle()
+		return m, nil
 	case "1", "2":
 		if m.upper == nil {
 			break
@@ -376,6 +408,13 @@ func (m listModel) View() string {
 		if m.upper != nil {
 			help = append(help, "1/2", m.upperLabel+"/"+m.lowerLabel)
 		}
+		if m.wide != nil {
+			if m.narrow {
+				help = append(help, "v", "show all")
+			} else {
+				help = append(help, "v", "only "+cmp.Or(m.narrowWhat, "this one"))
+			}
+		}
 		if m.long != nil {
 			help = append(help, "e", "expand")
 		}
@@ -429,6 +468,9 @@ func (m listModel) View() string {
 		}
 		table := strings.Split(strings.TrimSuffix(drawTable(shown, at), "\n"), "\n")
 		rows := table[1:]
+		if m.group != nil {
+			rows, starts = m.headed(rows, starts, visible)
+		}
 		// The title, the filter, the header, the lines of how many more,
 		// the blank one, the keys and the line the cursor is left on take
 		// the rest.
@@ -479,12 +521,13 @@ func (o *options) runList(cmd *cobra.Command, m listModel) (*listAction, listMod
 // things stand.
 func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), act func(action, id string) (string, error), leave func() error) error {
 	note, at, query := "", "", ""
+	narrow := false
 	var expanded map[string]bool
 	// Shown in tabs, the list is a tab's; it is ended to show another.
 	tabs := o.listTabs
 	o.listTabs = nil
 	if tabs != nil {
-		query = tabs.query
+		query, narrow = tabs.query, tabs.narrow
 	}
 	// A list of two panels comes back where it was in them: a row moved
 	// to the other panel by the action is not followed, so the next one
@@ -504,6 +547,7 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 			m = m.withTabs(tabs.set, tabs.tab)
 		}
 		m.note, m.query, m.expanded = note, query, expanded
+		m.narrow = narrow && m.wide != nil
 		if i := slices.Index(m.ids, at); i >= 0 && m.upper == nil {
 			m.cursor = max(slices.Index(m.visible(), i), 0)
 		}
@@ -520,9 +564,12 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 			}
 			return o.printRows(m)
 		}
+		if done.wide != nil {
+			narrow = done.narrow
+		}
 		if n, ok := strings.CutPrefix(a.name, "tab:"); ok && tabs != nil {
 			to, _ := strconv.Atoi(n)
-			return tabSwitch{to, done.query}
+			return tabSwitch{to, done.query, narrow}
 		}
 		at, query, expanded = done.id(), done.query, done.expanded
 		above, top, cursor, panelled = done.above, done.top, done.cursor, done.upper != nil
@@ -672,4 +719,32 @@ func (m listModel) panels(visible []int, taken int) []string {
 		lines = append(lines, portHelp.Render("      nothing more"))
 	}
 	return lines
+}
+
+// headed puts a heading over each group's rows - its name and how many -
+// and says where each row starts then.
+func (m listModel) headed(rows []string, starts []int, visible []int) ([]string, []int) {
+	if starts == nil {
+		starts = make([]int, len(visible))
+		for k := range starts {
+			starts[k] = k
+		}
+	}
+	count := map[string]int{}
+	for _, i := range visible {
+		count[m.group[i]]++
+	}
+	out, at := []string{}, make([]int, len(visible))
+	for k, i := range visible {
+		if k == 0 || m.group[visible[k-1]] != m.group[i] {
+			out = append(out, portHelp.Render(fmt.Sprintf("  ── %s · %d", m.group[i], count[m.group[i]])))
+		}
+		end := len(rows)
+		if k+1 < len(starts) {
+			end = starts[k+1]
+		}
+		at[k] = len(out)
+		out = append(out, rows[starts[k]:end]...)
+	}
+	return out, at
 }

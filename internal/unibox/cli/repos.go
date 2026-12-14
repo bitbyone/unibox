@@ -208,18 +208,27 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 	rm.Flags().BoolVarP(&rmEvery, "every-env", "g", false, "Forget the one named for every env")
 	rm.Flags().BoolVar(&rmEnvRepo, "env-repo", false, "Forget the one named for every env of this env's repository")
 	rm.MarkFlagsMutuallyExclusive("every-env", "env-repo")
-	var defEnvRepo bool
+	var defEnvRepo, defEvery bool
 	def := &cobra.Command{Use: "default name always|on|off|-", Args: cobra.ExactArgs(2), Short: "Say whether a new task takes a repository, has it picked, or neither, for you", RunE: func(cmd *cobra.Command, args []string) error {
-		name, err := o.envName(envFlag)
-		if err != nil {
-			return err
-		}
 		d := ""
 		if args[1] != "-" {
 			var ok bool
 			if d, ok = unibox.RepoDefaultOf(args[1]); !ok {
 				return fmt.Errorf("say always, on, off, or - to take your say back, not %s", args[1])
 			}
+		}
+		if defEvery {
+			if envFlag != "" {
+				return fmt.Errorf("-e and --every-env do not mix; give one")
+			}
+			if err := o.manager.SetRepoDefault(unibox.Scope{}, args[0], d); err != nil {
+				return err
+			}
+			return o.success(fmt.Sprintf("repository %s is %s for every env", args[0], cmp.Or(d, "off")))
+		}
+		name, err := o.envName(envFlag)
+		if err != nil {
+			return err
 		}
 		if err := o.manager.SetRepoDefault(unibox.Scope{Env: name, EnvRepo: defEnvRepo}, args[0], d); err != nil {
 			return err
@@ -232,6 +241,8 @@ wherever a task is started.`, Example: "  unibox repo add .\n  unibox repo add -
 		return o.success(fmt.Sprintf("repository %s of env %s is %s, %s", args[0], name, r.Default, cmp.Or(repoFrom(r.DefaultFrom), "as nothing says otherwise")))
 	}}
 	def.Flags().BoolVar(&defEnvRepo, "env-repo", false, "Say it for every env of the env's repository")
+	def.Flags().BoolVarP(&defEvery, "every-env", "g", false, "Say it of a repository of yours for every env")
+	def.MarkFlagsMutuallyExclusive("every-env", "env-repo")
 	var describeAI bool
 	describe := &cobra.Command{Use: "describe name|directory|url text|-|--ai", Args: func(cmd *cobra.Command, args []string) error {
 		if describeAI {
@@ -313,7 +324,7 @@ at once, asking nothing, and printed (--json for tools).`, RunE: func(cmd *cobra
 		if err != nil {
 			return err
 		}
-		return o.inTabs(o.envTabs(false), name, "repositories", func(id string) error { return o.repoUI(cmd, id) })
+		return o.inTabs(o.envTabs(true), name, "repositories", func(id string) error { return o.repoUI(cmd, id) })
 	}
 	return c
 }
@@ -439,15 +450,36 @@ func (o *options) scopeText(s unibox.Scope) string {
 // repoUI is unibox repo at a terminal: an env's repositories, to filter,
 // add, switch, remove or start a task with.
 func (o *options) repoUI(cmd *cobra.Command, envName string) error {
+	// "" is your repositories for every env, as the Global tab shows them.
+	load := func() (unibox.Env, error) {
+		if envName != "" {
+			return o.manager.Config.LoadEnv(envName)
+		}
+		env := o.manager.Config.EveryEnvRepos()
+		repos := map[string]unibox.IndexedRepo{}
+		for name, r := range env.Repos {
+			r.From, r.DefaultFrom = unibox.FromYoursAll, unibox.FromYoursAll
+			r.Default = cmp.Or(r.Default, unibox.RepoOff)
+			r.YourDescription = r.Description
+			repos[name] = r
+		}
+		env.Repos = repos
+		return env, nil
+	}
+	scope := []string{"-e", envName}
+	title := "repositories of env " + envName
+	if envName == "" {
+		scope, title = []string{"--every-env"}, "your repositories for every env"
+	}
 	build := func() (listModel, error) {
 		if err := o.reloadConfig(); err != nil {
 			return listModel{}, err
 		}
-		env, err := o.manager.Config.LoadEnv(envName)
+		env, err := load()
 		if err != nil {
 			return listModel{}, err
 		}
-		m := listModel{title: "repositories of env " + envName, header: []string{"REPO", "LOCATION", "ROLE", "REF", "DEFAULT", "FROM", "ABOUT"}, actions: []listAction{
+		m := listModel{title: title, header: []string{"REPO", "LOCATION", "ROLE", "REF", "DEFAULT", "FROM", "ABOUT"}, actions: []listAction{
 			{key: "n", name: "new", help: "new task with it"},
 			{key: " ", name: "default", help: "off/on/always"},
 			{key: "a", name: "add", help: "add", any: true},
@@ -455,7 +487,10 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: "w", name: "describe", help: "describe"},
 			{key: "i", name: "describe-ai", help: "describe by AI"},
 		}, ownLeave: true, underCol: 1}
-		for _, name := range sorted(env.Repos) {
+		if envName == "" {
+			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "new" })
+		}
+		for _, name := range repoOrder(env.Repos, envName != "") {
 			r := env.Repos[name]
 			def := repoDefaultText(r)
 			switch r.Default {
@@ -474,38 +509,52 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			m.long = append(m.long, about)
 			m.under = append(m.under, whole)
 			m.ids = append(m.ids, name)
+			if envName != "" {
+				group, rank := layerGroup(r.From)
+				m.group = append(m.group, group)
+				m.wide = append(m.wide, rank > 0 && r.DefaultFrom != unibox.FromYours)
+				m.narrowWhat = "this env"
+			}
 		}
 		return m, nil
 	}
 	act := func(action, name string) (string, error) {
 		switch action {
 		case "new":
+			if envName == "" {
+				return "", fmt.Errorf("a task is an env's; start it on an env's tab")
+			}
 			return errListDone, o.runStep(cmd, "task", "new", name, "-e", envName)
 		case "default":
-			env, err := o.manager.Config.LoadEnv(envName)
+			env, err := load()
 			if err != nil {
 				return "", err
 			}
 			now := slices.Index(unibox.RepoDefaults, env.Repos[name].Default)
 			next := unibox.RepoDefaults[(now+1)%len(unibox.RepoDefaults)]
-			return o.quietStep(cmd, "repo", "default", name, next, "-e", envName)
+			return o.quietStep(cmd, append([]string{"repo", "default", name, next}, scope...)...)
 		case "rm":
-			env, err := o.manager.Config.LoadEnv(envName)
+			env, err := load()
 			if err != nil {
 				return "", err
 			}
-			args := []string{"repo", "rm", name, "-e", envName}
+			args := append([]string{"repo", "rm", name}, scope...)
 			switch env.Repos[name].From {
 			case unibox.FromYoursAll:
 				args = []string{"repo", "rm", name, "--every-env"}
 			case unibox.FromYoursEnvRepo:
 				args = append(args, "--env-repo")
+			case unibox.FromRepo, unibox.FromEnv:
+				return "", fmt.Errorf("repository %s is the team's; space has it off for you", name)
 			}
 			return o.quietStep(cmd, args...)
 		case "describe-ai":
+			if envName == "" {
+				return errListDone, o.runStep(cmd, "repo", "describe", name, "--ai")
+			}
 			return errListDone, o.runStep(cmd, "repo", "describe", name, "--ai", "-e", envName)
 		case "describe":
-			env, err := o.manager.Config.LoadEnv(envName)
+			env, err := load()
 			if err != nil {
 				return "", err
 			}
@@ -515,6 +564,9 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			}
 			if text = strings.TrimSpace(text); text == "" {
 				return "", nil
+			}
+			if envName == "" {
+				return o.quietStep(cmd, "repo", "describe", name, text)
 			}
 			return o.quietStep(cmd, "repo", "describe", name, text, "-e", envName)
 		case "add":
@@ -539,13 +591,15 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			if err != nil {
 				return "", err
 			}
-			scopes := []pick{{"env", "env " + envName}}
-			if ec := o.manager.Config.Envs[envName]; unibox.EnvRepoKey(ec) != "" {
-				scopes = append(scopes, pick{"env-repo", "every env of " + envRepoText(ec)})
-			}
-			scope, err := o.askPick("For which envs", "", append(scopes, pick{"every", "every env"}), "env")
-			if err != nil {
-				return "", err
+			scope := "every"
+			if envName != "" {
+				scopes := []pick{{"env", "env " + envName}}
+				if ec := o.manager.Config.Envs[envName]; unibox.EnvRepoKey(ec) != "" {
+					scopes = append(scopes, pick{"env-repo", "every env of " + envRepoText(ec)})
+				}
+				if scope, err = o.askPick("For which envs", "", append(scopes, pick{"every", "every env"}), "env"); err != nil {
+					return "", err
+				}
 			}
 			args := []string{"repo", "add", name, url}
 			if ref != "" {
@@ -566,13 +620,43 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 	// Left, the list says how many there are rather than all of them
 	// again - unibox repo ls prints them.
 	return o.actList(cmd, build, act, func() error {
-		env, err := o.manager.Config.LoadEnv(envName)
+		env, err := load()
 		if err != nil {
 			return err
+		}
+		if envName == "" {
+			fmt.Fprintf(o.output, "%d of your repositories for every env\n", len(env.Repos))
+			return nil
 		}
 		fmt.Fprintln(o.output, repoSummary(envName, env.Repos))
 		return nil
 	})
+}
+
+// layerGroup is the heading a row of an env's list stands under, by the
+// layer that names it, from the env's own to every env's, and its rank.
+func layerGroup(from string) (string, int) {
+	switch from {
+	case unibox.FromRepo, unibox.FromYoursEnvRepo:
+		return "env repo", 1
+	case unibox.FromYoursAll:
+		return "every env", 2
+	}
+	return "this env", 0
+}
+
+// repoOrder is an env's repositories by name, grouped by the layer that
+// names each, the env's own first, where grouped.
+func repoOrder(repos map[string]unibox.IndexedRepo, grouped bool) []string {
+	names := sorted(repos)
+	if grouped {
+		slices.SortStableFunc(names, func(a, b string) int {
+			_, ra := layerGroup(repos[a].From)
+			_, rb := layerGroup(repos[b].From)
+			return cmp.Compare(ra, rb)
+		})
+	}
+	return names
 }
 
 // repoSummary says how many repositories an env names, how many of them

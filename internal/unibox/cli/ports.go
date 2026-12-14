@@ -160,7 +160,7 @@ name=HOST_PORT moves one of those.`, Example: "  unibox port add api 8080\n  uni
 		}
 		// A tab for each sandbox, opening on -s's or the context's.
 		tabs := o.sandboxTabs(false)
-		tab := tabs.index(name)
+		tab, narrow := tabs.index(name), false
 		if tab < 0 {
 			return o.portsUI(cmd, name)
 		}
@@ -168,14 +168,14 @@ name=HOST_PORT moves one of those.`, Example: "  unibox port add api 8080\n  uni
 			if tab < len(tabs.ids) {
 				name = tabs.ids[tab]
 			}
-			o.portTabs = &listTabs{set: tabs, tab: tab}
+			o.portTabs = &listTabs{set: tabs, tab: tab, narrow: narrow}
 			err := o.portsUI(cmd, name)
 			o.portTabs = nil
 			var turn tabSwitch
 			if !errors.As(err, &turn) {
 				return err
 			}
-			tab = turn.to
+			tab, narrow = turn.to, turn.narrow
 		}
 	}
 	sandboxFlag(c, &sandbox)
@@ -211,7 +211,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	log := o.manager.Log
 	o.manager.Log = said
 	defer func() { o.manager.Log = log }()
-	m := portsModel{sandbox: name, rows: ports, switchPort: func(key string, on bool) ([]unibox.PortState, string, error) {
+	m := portsModel{sandbox: name, all: ports, switchPort: func(key string, on bool) ([]unibox.PortState, string, error) {
 		said.Reset()
 		err := o.manager.SwitchPorts(ctx, name, map[string]bool{key: on})
 		lines := strings.Split(strings.TrimSpace(said.String()), "\n")
@@ -266,6 +266,8 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	// the program reads keys, the answer is not taken for typing.
 	m.context = o.contextCorner()
 	m.stopped = !running
+	m.narrow = tabs != nil && tabs.narrow
+	m.rows = m.arranged()
 	if inTabs {
 		m.tabs, m.tab, m.tabMark = tabs.set.labels, tabs.tab, tabs.set.mark+1
 	}
@@ -275,7 +277,7 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 		return err
 	}
 	if done := out.(portsModel); done.turned {
-		return tabSwitch{to: done.turnTo}
+		return tabSwitch{to: done.turnTo, narrow: done.narrow}
 	}
 	return o.listPorts(cmd, name)
 }

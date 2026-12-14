@@ -52,6 +52,21 @@ func (o *options) secretUI(cmd *cobra.Command, envName, sandbox string, leave fu
 			{key: "c", name: "command", help: "store a command for it"},
 			{key: "s", name: "scope", help: "change scope"},
 		}}
+		// Grouped by where each token is kept: not yet, for this sandbox,
+		// for its env, or for every env.
+		groups := []string{"not stored", "this sandbox", "this env", "every env"}
+		rank := func(l unibox.NeededSecret) int {
+			switch {
+			case !l.Stored:
+				return 0
+			case l.Scope == "global":
+				return 3
+			case strings.HasPrefix(l.Scope, "env "):
+				return 2
+			}
+			return 1
+		}
+		slices.SortStableFunc(list, func(a, b unibox.NeededSecret) int { return cmp.Compare(rank(a), rank(b)) })
 		for _, l := range list {
 			stored, needed := storedText(l), "yes"
 			if l.Optional {
@@ -59,7 +74,10 @@ func (o *options) secretUI(cmd *cobra.Command, envName, sandbox string, leave fu
 			}
 			m.rows = append(m.rows, []string{l.Service, stored, needed, cmp.Or(l.Description, strings.Join(l.Kits, ", "), "the env's bindings"), l.Command})
 			m.ids = append(m.ids, l.Service)
+			m.group = append(m.group, groups[rank(l)])
+			m.wide = append(m.wide, rank(l) == 3)
 		}
+		m.narrowWhat = "this sandbox and env"
 		return m, nil
 	}
 	act := func(action, service string) (string, error) {
@@ -403,31 +421,45 @@ func (o *options) varUI(cmd *cobra.Command, envName string, global, envRepo bool
 		}
 		m.header = []string{"NAME", "VALUE", "FROM", "FOR"}
 		mine, ofRepo := v.Envs[e.Name], envRepoValues(v, e)
+		// Grouped by where each value is said: for this env, its env
+		// repo, every env, or not at all - the env's own default.
+		type varRow struct {
+			cells       []string
+			name, value string
+			rank        int
+		}
+		rows := []varRow{}
 		for _, name := range sorted(e.SBX.Args) {
 			a := e.SBX.Args[name]
-			from, value := portErr.Render("missing"), ""
+			from, value, rank := portErr.Render("missing"), "", 0
 			if s, ok := mine[name]; ok {
 				from, value = portOn.Render("yours"), s
 			} else if s, ok := ofRepo[name]; ok {
-				from, value = "env-repo", s
+				from, value, rank = "env-repo", s, 1
 			} else if s, ok := v.Args[name]; ok {
-				from, value = "global", s
+				from, value, rank = "global", s, 2
 			} else if a.Default != nil {
-				from, value = "default", *a.Default
+				from, value, rank = "default", *a.Default, 3
 			} else if !a.Required {
-				from = "optional"
+				from, rank = "optional", 3
 			}
-			m.rows = append(m.rows, []string{name, value, from, a.Description})
-			m.ids = append(m.ids, name)
-			values[name] = value
+			rows = append(rows, varRow{[]string{name, value, from, a.Description}, name, value, rank})
 		}
 		for _, name := range sorted(mine) {
 			if _, ok := e.SBX.Args[name]; !ok {
-				m.rows = append(m.rows, []string{name, mine[name], "undeclared", ""})
-				m.ids = append(m.ids, name)
-				values[name] = mine[name]
+				rows = append(rows, varRow{[]string{name, mine[name], "undeclared", ""}, name, mine[name], 0})
 			}
 		}
+		slices.SortStableFunc(rows, func(a, b varRow) int { return cmp.Compare(a.rank, b.rank) })
+		groups := []string{"this env", "env repo", "every env", "the env's defaults"}
+		for _, r := range rows {
+			m.rows = append(m.rows, r.cells)
+			m.ids = append(m.ids, r.name)
+			m.group = append(m.group, groups[r.rank])
+			m.wide = append(m.wide, r.rank == 1 || r.rank == 2)
+			values[r.name] = r.value
+		}
+		m.narrowWhat = "this env"
 		return m, nil
 	}
 	act := func(action, name string) (string, error) {

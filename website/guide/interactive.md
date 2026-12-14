@@ -47,7 +47,7 @@ tab what lies where. A filter typed after `/` stays as the tab turns.
 | `unibox` / `unibox task` | All, then each sandbox's tasks |
 | `unibox sandbox` | All, then each env's sandboxes |
 | `unibox var` | your values for every env, then each env |
-| `unibox repo` | each env |
+| `unibox repo` | your repositories for every env, then each env |
 | `unibox skill` | your skills for every env, then each sandbox of each env |
 | `unibox secret` | each sandbox of each env |
 | `unibox port`, `unibox network` | each sandbox |
@@ -55,7 +55,37 @@ tab what lies where. A filter typed after `/` stays as the tab turns.
 Where the tabs do not fit the terminal's width, those around the one
 shown stand in the title, and `‹ 3` and `4 ›` say how many more lie
 either side. Moving always comes first: `h`/`j`/`k`/`l`, the arrows,
-`tab` and `1`/`2` act on no row in any list.
+`tab`, `1`/`2` and `v` act on no row in any list.
+
+## Groups
+
+A list whose rows come from layers - `unibox repo`, `var`, `secret` and
+`port` on an env's or a sandbox's tab - shows them grouped under a heading
+each, from the narrowest to the widest: what is said for this sandbox or
+env, then for its env repository, then for every env. The tab shows all
+that reaches the env, so it says what a task there gets; `v` shows what is
+the env's own alone - its layer, and a wider one's row the env has a say
+of, as a default of yours for it - and `v` again everything. The view
+stays as the tab turns.
+
+```term
+$ unibox repo
+[blue]repositories[/]   Global   [blue][dev ●][/]   web                         [dim]context sandbox[/] [b]dev[/] [dim]· env[/] [b]dev[/]
+
+  REPO      LOCATION                              ROLE     REF   DEFAULT
+  [dim]── this env · 2[/]
+[blue]>[/] [b]payments  https://github.com/acme/payments.git  work     -     off[/]
+  api       [dim]~/code/api[/]                            work     -     on (yours)
+  [dim]── env repo · 1[/]
+  adrs      https://github.com/acme/adrs.git      context  main  always
+  [dim]── every env · 1[/]
+  notes     https://github.com/jdoe/notes.git     work     -     on
+
+[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]v[/] only this env · [key]n[/] new task with it · [key]space[/] off/on/always · [key]a[/] add · [key]q[/] quit
+```
+
+The Global tab of `unibox repo`, `var` and `skill` shows what you say for
+every env alone.
 
 ## Two panels
 

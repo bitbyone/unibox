@@ -215,16 +215,18 @@ func (m listModel) withTabs(t tabSet, tab int) listModel {
 // shorter than the list's own, as the tabs say the rest, and the filter
 // the tab before had.
 type listTabs struct {
-	set   tabSet
-	tab   int
-	title string
-	query string
+	set    tabSet
+	tab    int
+	title  string
+	query  string
+	narrow bool
 }
 
 // tabSwitch ends a list shown in tabs, to show another tab.
 type tabSwitch struct {
-	to    int
-	query string
+	to     int
+	query  string
+	narrow bool
 }
 
 func (t tabSwitch) Error() string { return fmt.Sprintf("tab %d", t.to) }
@@ -235,18 +237,18 @@ func (t tabSwitch) Error() string { return fmt.Sprintf("tab %d", t.to) }
 // start no tab has - a sandbox unibox did not make - is shown alone, never
 // another in its place.
 func (o *options) inTabs(t tabSet, start, title string, show func(id string) error) error {
-	tab, query := t.index(start), ""
+	tab, query, narrow := t.index(start), "", false
 	if tab < 0 {
 		return show(start)
 	}
 	for {
-		o.listTabs = &listTabs{set: t, tab: tab, title: title, query: query}
+		o.listTabs = &listTabs{set: t, tab: tab, title: title, query: query, narrow: narrow}
 		err := show(t.ids[tab])
 		o.listTabs = nil
 		var turn tabSwitch
 		if !errors.As(err, &turn) {
 			return err
 		}
-		tab, query = turn.to, turn.query
+		tab, query, narrow = turn.to, turn.query, turn.narrow
 	}
 }

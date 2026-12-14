@@ -91,9 +91,17 @@ Every list follows these, so one learnt is every one learnt:
   switched one after another. A first column marks each `✓` or `•`, and
   a column says whose say it is where layers decide it.
 - **Moving comes first.** `↑`/`↓` `j`/`k` move, `←`/`→` `h`/`l` and `tab`
-  turn tabs, `1`/`2` change panels, `/` filters, in every list; no action
+  turn tabs, `1`/`2` change panels, `/` filters, `v` narrows to the env's
+  own, in every list; no action
   takes one of these keys, so a list a person has not used before moves
   as every other does.
+- **Layers are grouped.** A list whose rows come from layers shows them
+  under a heading each (`group`), from the narrowest to the widest - this
+  sandbox, this env, its env repo, every env - and all that reaches the
+  tab, as that is what a task there gets. `v` shows the env's own alone:
+  its layer, and a wider one's row it has a say of (`wide` false); the
+  view stays as the tab turns. A Global tab shows the person's every-env
+  layer alone.
 - **Space switches for the narrowest scope the tab shows**; a capital
   letter widens it (`E` the env, `G` every env). Every key runs the
   subcommand a person would type, so the list and the command line never

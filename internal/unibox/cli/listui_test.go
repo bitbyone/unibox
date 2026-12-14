@@ -279,3 +279,26 @@ func TestAListsAboutIsOneLineUntilExpanded(t *testing.T) {
 		t.Fatal("the list's own keys still act")
 	}
 }
+
+func TestALayeredListGroupsItsRowsAndVShowsTheEnvsOwnAlone(t *testing.T) {
+	t.Parallel()
+	m := listModel{header: []string{"REPO"}, rows: [][]string{{"api"}, {"adrs"}, {"notes"}, {"spec"}}, ids: []string{"api", "adrs", "notes", "spec"},
+		group: []string{"this env", "env repo", "every env", "every env"}, wide: []bool{false, true, true, false}, narrowWhat: "this env"}
+	v := ansi.Strip(m.View())
+	for _, want := range []string{"── this env · 1", "── env repo · 1", "── every env · 2", "v only this env"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("%q not in\n%s", want, v)
+		}
+	}
+	// What a wider layer names and the env says nothing of goes; a row of
+	// a wider layer the env has a say of stays.
+	got := listKeys(m, "v")
+	v = ansi.Strip(got.View())
+	if strings.Contains(v, "adrs") || strings.Contains(v, "notes") || !strings.Contains(v, "spec") || !strings.Contains(v, "v show all") {
+		t.Fatalf("%s", v)
+	}
+	// The filter keeps the groups in their order.
+	if got := listKeys(m, "/", "s", "enter"); got.visible()[0] != 1 {
+		t.Fatalf("%v", got.visible())
+	}
+}

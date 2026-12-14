@@ -344,7 +344,16 @@ func (m *Manager) RemoveRepo(s Scope, name string) error {
 // is dropped.
 func (m *Manager) SetRepoDefault(s Scope, name, def string) error {
 	if s.Env == "" {
-		return fmt.Errorf("say the env whose repository %s to switch", name)
+		// For every env: a repository of the person's named so.
+		return m.updateRepos(s, func(_ Config, _ string, repos map[string]IndexedRepo) error {
+			mine, ok := repos[name]
+			if !ok {
+				return fmt.Errorf("you name no repository %s for every env; unibox repo add -g names one", name)
+			}
+			mine.Default = def
+			repos[name] = mine
+			return nil
+		})
 	}
 	return m.updateRepos(s, func(c Config, key string, repos map[string]IndexedRepo) error {
 		// What the layers beneath say is what is left with the name taken

@@ -77,7 +77,8 @@ func TestDSaysWhetherANamedPortIsOnAtStartForThePerson(t *testing.T) {
 	if len(calls) != 1 || calls[0] != "spring true" || !strings.Contains(m.View(), "start on (yours)") || !strings.Contains(m.View(), "port spring is on") {
 		t.Fatalf("%v\n%s", calls, m.View())
 	}
-	pressPort(&m, "j")
+	// Grouped, the port switched for this sandbox alone stands first.
+	pressPort(&m, "k")
 	pressPort(&m, "d")
 	if len(calls) != 1 || !strings.Contains(m.View(), "name it under ports:") {
 		t.Fatalf("%v\n%s", calls, m.View())

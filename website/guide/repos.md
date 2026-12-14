@@ -56,6 +56,7 @@ unibox repo add notes https://github.com/jdoe/notes.git --default on --every-env
 unibox repo add api ~/code/api                 # a directory of yours: mounted
 unibox repo default spec off                   # your default over the team's
 unibox repo default spec -                     # the team's again
+unibox repo default notes always -g            # one of yours for every env
 unibox repo describe fe-my2n "the ng frontend" # what you call it, for unibox do
 unibox repo describe fe-my2n --ai              # unibox do's agent reads it and writes it
 unibox repo rm notes

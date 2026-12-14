@@ -22,7 +22,12 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   skill`, `var`, `repo`, `secret`, `port`, `network`, and `unibox task`
   and `unibox sandbox` with an All tab first - show one a tab, opening on
   the context's, and `←`/`→` turn to another without changing the context.
+  Their rows are grouped by where each is said - this env, its env repo,
+  every env - and `v` shows what is the env's own alone.
   [Tabs](/guide/interactive#tabs)
+- **Your repositories for every env, switched.**
+  `unibox repo default <name> on -g`, and `space` on the Global tab of
+  `unibox repo`.
 - **Skills by env, and by sandbox.** The team names the agent skills an
   env's sandboxes get under `skills:` in its unibox.yaml files - from a
   repository of skills, or the env repository itself - and offers whole

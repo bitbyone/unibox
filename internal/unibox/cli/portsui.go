@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -52,6 +53,42 @@ type portsModel struct {
 	turned       bool
 	turnTo       int
 	stopped      bool
+	// all are the sandbox's ports, rows those shown: grouped by where each
+	// is named, and while narrow, without those of a wider layer that the
+	// env says nothing of.
+	all    []unibox.PortState
+	narrow bool
+}
+
+// portGroup is the heading a port stands under, by where it is named,
+// from the sandbox's own to every env's, its rank, and whether it is
+// another layer's the env says nothing of.
+func portGroup(p unibox.PortState) (string, int, bool) {
+	switch {
+	case !p.Named:
+		return "this sandbox", 0, false
+	case p.From == unibox.FromProject:
+		return "projects", 1, false
+	case p.From == unibox.FromRepo || p.From == unibox.FromYoursEnvRepo:
+		return "env repo", 3, !p.DefaultYours
+	case p.From == unibox.FromYoursAll:
+		return "every env", 4, !p.DefaultYours
+	}
+	return "this env", 2, false
+}
+
+// arranged are the rows shown of all: grouped, and narrowed.
+func (m portsModel) arranged() []unibox.PortState {
+	out := slices.Clone(m.all)
+	if m.narrow {
+		out = slices.DeleteFunc(out, func(p unibox.PortState) bool { _, _, wide := portGroup(p); return wide })
+	}
+	slices.SortStableFunc(out, func(a, b unibox.PortState) int {
+		_, ra, _ := portGroup(a)
+		_, rb, _ := portGroup(b)
+		return cmp.Compare(ra, rb)
+	})
+	return out
 }
 
 type portsSwitched struct {
@@ -69,7 +106,16 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case portsSwitched:
 		m.busy, m.err, m.note = false, msg.err, msg.note
 		if msg.err == nil {
-			m.rows = msg.rows
+			// The cursor stays on its port, wherever it is now.
+			at := ""
+			if m.cursor < len(m.rows) {
+				at = m.rows[m.cursor].Name
+			}
+			m.all = msg.rows
+			m.rows = m.arranged()
+			if i := slices.IndexFunc(m.rows, func(p unibox.PortState) bool { return p.Name == at }); i >= 0 {
+				m.cursor = i
+			}
 			m.cursor = min(m.cursor, max(len(m.rows)-1, 0))
 		}
 	case tea.KeyMsg:
@@ -87,6 +133,12 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c", "q", "esc", "enter":
 			m.done = true
 			return m, tea.Quit
+		case "v":
+			if m.all == nil {
+				m.all = m.rows
+			}
+			m.narrow, m.cursor = !m.narrow, 0
+			m.rows = m.arranged()
 		case "up", "k":
 			m.cursor = max(m.cursor-1, 0)
 		case "down", "j":
@@ -250,15 +302,33 @@ func (m portsModel) View() string {
 	if len(m.tabs) > 1 {
 		tabKeys = []string{"←/→ h/l", "tab"}
 	}
-	keys := helpLines(m.width, append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "enter/q", "done")...)
+	view := []string{"v", "only this env"}
+	if m.narrow {
+		view = []string{"v", "show all"}
+	}
+	keys := helpLines(m.width, append(append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), view...), "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "enter/q", "done")...)
 	// The title, the lines of how many more, the blank one, the note, the
 	// keys and the line the cursor is left on take the rest.
-	first, end := rowWindow(len(m.rows), m.cursor, listRoom(m.height, len(keys)+8))
+	groups := map[string]bool{}
+	for _, r := range m.rows {
+		g, _, _ := portGroup(r)
+		groups[g] = true
+	}
+	first, end := rowWindow(len(m.rows), m.cursor, listRoom(m.height, len(keys)+8+len(groups)))
 	if l := moreAbove(first); l != "" {
 		b.WriteString(l + "\n")
 	}
 	for i := first; i < end; i++ {
 		r := m.rows[i]
+		if g, _, _ := portGroup(r); i == first || func() bool { h, _, _ := portGroup(m.rows[i-1]); return h != g }() {
+			n := 0
+			for _, o := range m.rows {
+				if h, _, _ := portGroup(o); h == g {
+					n++
+				}
+			}
+			fmt.Fprintf(&b, "%s\n", portHelp.Render(fmt.Sprintf("  ── %s · %d", g, n)))
+		}
 		mark, state := "  ", portOff.Render("off")
 		if r.On {
 			state = portOn.Render("on ")
