@@ -467,7 +467,7 @@ starts, so editing it on this machine reaches the sandboxes too.`, RunE: func(cm
 		o.syncSkillsNow(cmd, unibox.Scope{Env: name})
 		return nil
 	}}
-	c.AddCommand(ls, addCmd, rm, install, newCmd, edit, imp, update, o.skillSourceCommand(&envFlag))
+	c.AddCommand(ls, addCmd, rm, install, newCmd, edit, imp, update, o.skillSourceCommand(&envFlag), o.skillMoveCommand(&envFlag))
 	var sandboxFlagValue string
 	c.Flags().StringVarP(&sandboxFlagValue, "sandbox", "s", "", "Sandbox whose tab the list opens on (default: UNIBOX_SANDBOX or the context's, when of the env)")
 	c.RunE = func(cmd *cobra.Command, args []string) error {
@@ -547,7 +547,7 @@ func (o *options) skillSourceCommand(envFlag *string) *cobra.Command {
 	rm.Flags().BoolVarP(&rmEvery, "every-env", "g", false, "Forget the one named for every env")
 	rm.Flags().BoolVar(&rmEnvRepo, "env-repo", false, "Forget the one named for every env of this env's repository")
 	rm.MarkFlagsMutuallyExclusive("every-env", "env-repo")
-	c.AddCommand(add, rm)
+	c.AddCommand(add, rm, o.skillSourceMoveCommand(envFlag))
 	return c
 }
 
@@ -784,7 +784,8 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "n", name: "new", help: "write new", any: true},
 			{key: "o", name: "edit", help: "edit"},
-			{key: "s", name: "source", help: "add a source", any: true},
+			{key: "r", name: "source", help: "add a source", any: true},
+			{key: "s", name: "move", help: "move to another scope"},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?"},
 			{key: "u", name: "update", help: "update", any: true},
 		}, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; space installs a skill below"}
@@ -894,6 +895,24 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 				return "", err
 			}
 			return "", o.runStep(cmd, append([]string{"skill", "new", name}, scope...)...)
+		case "move":
+			if host {
+				return "", fmt.Errorf("install skill %s first, then move it", name)
+			}
+			skills, _, err := read()
+			if err != nil {
+				return "", err
+			}
+			s := skills[name]
+			from := s.From
+			if !unibox.IsYours(from) {
+				from = s.InstallFrom
+			}
+			scope, ok := unibox.PortScope(envName, from)
+			if !ok || envName == "" && from != unibox.FromYoursAll {
+				return "", fmt.Errorf("skill %s is the team's, or a sandbox's say alone; only yours move", name)
+			}
+			return o.moveStep(cmd, "skill", "skill "+name, name, envName, scope)
 		case "add", "source":
 			what := "Where the skill is"
 			if action == "source" {

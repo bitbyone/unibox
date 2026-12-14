@@ -106,6 +106,10 @@ type Sandbox struct {
 	PortMaps      map[string]string `json:"port_maps,omitempty"`
 	// Skills are the agent skills unibox last gave the sandbox.
 	Skills *SandboxSkills `json:"skills,omitempty"`
+	// NetworkRules are the person's network rules unibox last gave the
+	// sandbox, as "<decision> <host> <protocol>", so one taken away or
+	// moved elsewhere is taken from sbx, and nothing else is.
+	NetworkRules []string `json:"network_rules,omitempty"`
 }
 
 // SandboxSkills are the agent skills unibox gave a sandbox: Fingerprint
@@ -160,6 +164,8 @@ type NetworkRule struct {
 	From     string `json:"from"`
 	Sandbox  string `json:"sandbox,omitempty"`
 	Applied  bool   `json:"applied"`
+	// Scope is where a rule of yours is said: sandbox, env or every.
+	Scope string `json:"scope,omitempty"`
 }
 
 // BlockedHost is a host the policy refused a sandbox lately: what its env

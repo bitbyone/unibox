@@ -315,7 +315,7 @@ at once, asking nothing, and printed (--json for tools).`, RunE: func(cmd *cobra
 		return o.success(fmt.Sprintf("repository %s is described %s", places[0].Name, strings.Join(written, ", ")))
 	}}
 	describe.Flags().BoolVar(&describeAI, "ai", false, "Have unibox do's agent read the repository and write it, asking nothing")
-	c.AddCommand(ls, addCmd, rm, def, describe, o.repoRecentCommand(&envFlag))
+	c.AddCommand(ls, addCmd, rm, def, describe, o.repoRecentCommand(&envFlag), o.repoMoveCommand(&envFlag))
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		if o.json || !o.interactive {
 			return o.runStep(cmd, append([]string{"repo", "ls"}, envArgs(envFlag)...)...)
@@ -486,6 +486,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget repository %s?"},
 			{key: "w", name: "describe", help: "describe"},
 			{key: "i", name: "describe-ai", help: "describe by AI"},
+			{key: "s", name: "move", help: "move to another scope"},
 		}, underCol: 1}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "new" })
@@ -548,6 +549,16 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 				return "", fmt.Errorf("repository %s is the team's; space has it off for you", name)
 			}
 			return o.quietStep(cmd, args...)
+		case "move":
+			env, err := load()
+			if err != nil {
+				return "", err
+			}
+			from, ok := unibox.PortScope(envName, env.Repos[name].From)
+			if !ok {
+				return "", fmt.Errorf("repository %s is the team's, not yours to move", name)
+			}
+			return o.moveStep(cmd, "repo", "repository "+name, name, envName, from)
 		case "describe-ai":
 			if envName == "" {
 				return errListDone, o.runStep(cmd, "repo", "describe", name, "--ai")

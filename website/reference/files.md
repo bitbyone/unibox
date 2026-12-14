@@ -44,6 +44,8 @@ envs:
       Use the staging database.
     skills:                       # yours for this env, over the team's
       code-review: {install: no}  # only switches a team's skill
+    network:                      # your rules for every sandbox of this env (-e)
+      - allow: "*.my2n.com"
 secrets:                          # your global tokens, typed into the keychain by unibox secret set
   gitlab-2n:
     command: security find-generic-password -s 'unibox' -a 'global/gitlab-2n' -w
@@ -56,6 +58,8 @@ instructions: |                   # yours for every task's agents
   Answer in Czech.
 skills:                           # yours, for every env
   notes: {url: ~/.config/unibox/skills/notes}
+network:                          # your rules for every sandbox (unibox network allow -g)
+  - allow: registry.npmjs.org
 skill_sources:                    # repositories of skills of yours, offered to every env
   mine: {url: https://github.com/jdoe/agent-skills.git, path: skills}
   pdf: {url: https://github.com/anthropics/skills.git, path: skills/pdf, install: yes}

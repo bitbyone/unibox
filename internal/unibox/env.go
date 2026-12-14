@@ -22,6 +22,9 @@ type EnvConfig struct {
 	// their switches of the team's.
 	Skills       map[string]Skill       `yaml:"skills,omitempty" json:"skills,omitempty"`
 	SkillSources map[string]SkillSource `yaml:"skill_sources,omitempty" json:"skill_sources,omitempty"`
+	// Network are the person's network rules for every sandbox of the
+	// env, under each sandbox's own.
+	Network []HostRule `yaml:"network,omitempty" json:"network,omitempty"`
 	// Secrets are tokens this env's sandboxes take apart from every other
 	// sandbox's, by service: a command sbx runs on the host for the value,
 	// never the value. unibox has sbx keep each for every sandbox of the

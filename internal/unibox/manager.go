@@ -577,6 +577,11 @@ func (m *Manager) ensure(ctx context.Context, b *api.Sandbox, env Env, recreate,
 	if err = m.syncNetwork(ctx, b.Name); err != nil {
 		return err
 	}
+	// What it kept of the rules it gave goes on with the sandbox, which
+	// what follows writes whole.
+	if st, err := m.Paths.ReadState(); err == nil {
+		b.NetworkRules = st.Sandboxes[b.Name].NetworkRules
+	}
 	m.progress("checking the tokens of sandbox " + b.Name)
 	if err = m.syncSecrets(ctx, b, env); err != nil {
 		return err

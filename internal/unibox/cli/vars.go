@@ -43,6 +43,7 @@ secret belongs here; store tokens with unibox secret.`}
 		key, err := o.manager.Config.EnvRepoOf(e.Name)
 		return key, envRepoText(e.Config), err
 	}
+	c.AddCommand(o.varMoveCommand(&envFlag))
 	c.AddCommand(&cobra.Command{Use: "set name value", Args: cobra.ExactArgs(2), Short: "Set a value", RunE: func(cmd *cobra.Command, args []string) error {
 		if global {
 			if err := checkArg(args[0], args[1]); err != nil {

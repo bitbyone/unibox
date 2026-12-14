@@ -106,6 +106,11 @@ Every list follows these, so one learnt is every one learnt:
   print. Turning a tab reads the other tab while the list stays drawn
   (`tabLoad`, `listSpec`): its rows give way to a loader in the frame the
   list took, never a spinner between two lists.
+- **`s` moves a thing of the person's to another scope** - the env, its
+  env repo, every env; a network rule to the sandbox, its env's sandboxes,
+  every sandbox; a token to the sandbox, env or global - asking where, and
+  runs the noun's `move` (`move.go`, `moveEntry`). A team's thing is the
+  team's and stays.
 - **Space switches for the narrowest scope the tab shows**; a capital
   letter widens it (`E` the env, `G` every env). Every key runs the
   subcommand a person would type, so the list and the command line never
@@ -238,6 +243,13 @@ Every list follows these, so one learnt is every one learnt:
   machine (`TeamSettingKeys`, `teamsettings.go`): taken while unsaid, by
   init and `ensure`, and asked again by init where the person's differ.
   `version_required` is checked before the rest of such a file is read.
+- **Network rules have layers, applied a sandbox at a time.** The
+  person's rules are a sandbox's (`sandboxes.<name>.network`), an env's
+  sandboxes' (`envs.<env>.network`) or every sandbox's (`network:`),
+  the narrowest winning for a host (`networkOf`). unibox gives each of its
+  sandboxes its rules as its own in sbx, never sbx's global policy, and
+  keeps what it gave (`NetworkRules`) so a rule taken away or moved is
+  taken from sbx and nothing else is.
 - **Nobody using unibox needs sbx's CLI.** The network policy
   (`unibox network`), `env.rememberHostCommands` (`unibox config`) and
   stray mounts (`unibox prune`) have commands, and every hint doctor or

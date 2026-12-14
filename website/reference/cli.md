@@ -128,13 +128,19 @@ unibox var [-e <env> | -g] [--env-repo]
 unibox var ls [-e <env> | -g] [--env-repo]
 unibox var set <name> <value> [-e <env> | -g] [--env-repo]
 unibox var rm <name> [-e <env> | -g] [--env-repo]
+unibox var move <name> env|env-repo|every [--from env|env-repo|every] [-e <env>]
 ```
 
 Your values for an env's args, in `vars.toml`. `-g`/`--global` is for
 every env declaring the arg, `--env-repo` for every env of the env's
 repository that declares it; an env's own value wins over both, and the
 env repo's over the global one. A value starting with
-`secret:` is refused. List keys: `enter` set, `a` add, `d` remove.
+`secret:` is refused. `move` moves a value of yours to the env alone,
+every env of its env repo, or every env; it is the one the env reads,
+or with `--from` the one said there. A repository, port or skill moved
+where you say it already keeps what you say there, the moved one filling
+in the rest. List keys: `enter` set, `a`
+add, `d` remove, `s` move, `v` the env's own.
 
 ### `unibox author`
 
@@ -444,6 +450,7 @@ unibox port ls [-s <sandbox>]
 unibox port on [name[=host_port]...] [--map <mapping>...] [-s <sandbox>]
 unibox port off [name[=host_port]...] [--map <mapping>...] [-s <sandbox>]
 unibox port default <name> on|off|- [-e <env>] [--env-repo]
+unibox port move <name> env|env-repo|every [--from env|env-repo|every] [-e <env>]
 ```
 
 Publishes a running sandbox's ports on the host's loopback until it stops;
@@ -452,7 +459,9 @@ the next start goes back to the named ports in the files (see
 port; `--map` (repeatable) a mapping no file names, as
 `[[HOST_IP:]HOST_PORT:]SANDBOX_PORT[/PROTOCOL]`. `ls` lists ports, where
 each is named, and URLs. The list has a tab for each sandbox. List keys:
-`space` or `x` switch, `←`/`→` (`h`/`l`) another sandbox's tab, `m` on at a host port typed there (as `name=HOST_PORT`), `d` on
+`space` or `x` switch, `←`/`→` (`h`/`l`) another sandbox's tab, `s` move
+a port of yours (`e` the env, `r` its env repo, `g` every env; as
+`port move`), `m` on at a host port typed there (as `name=HOST_PORT`), `d` on
 or off at each start, for you (as `port default`), `enter` or `q` leave.
 `default` writes whether a named port is on at start into your
 `config.yaml` under the env, or with `--env-repo` for every env of its
@@ -464,23 +473,30 @@ repository; `-` takes it back to the team's.
 unibox network [-s <sandbox>]
 unibox network init [balanced|allow-all|deny-all]
 unibox network ls [-s <sandbox>] [--all]
-unibox network allow <host...> [-s <sandbox>] [--protocol tcp|udp|tcp,udp]
-unibox network deny <host...> [-s <sandbox>] [--protocol tcp|udp|tcp,udp]
-unibox network rm <host...> [-s <sandbox>]
+unibox network allow <host...> [-s <sandbox> | -e <env> | -g] [--protocol tcp|udp|tcp,udp]
+unibox network deny <host...> [-s <sandbox> | -e <env> | -g] [--protocol tcp|udp|tcp,udp]
+unibox network rm <host...> [-s <sandbox> | -e <env> | -g]
+unibox network move <host> sandbox|env|every|env:<name>|sandbox:<name> [-s <sandbox> | -e <env> | -g]
 unibox network export [-s <sandbox>]
 ```
 
 `init` chooses, once, the policy every sandbox starts from, which sbx
-creates no sandbox without; at a terminal it asks. The rest are a
-sandbox's own network rules, kept in `config.yaml`, applied again after
-each create, removed with the sandbox. `ls` lists your rules, rules added
+creates no sandbox without; at a terminal it asks. The rest are your
+network rules, kept in `config.yaml` for a sandbox, with `-e` every
+sandbox of an env, or with `-g` every sandbox; unibox gives each of its
+sandboxes its rules as it starts and at once while it runs, a sandbox's
+over its env's over every sandbox's. A sandbox's own go with it. `move`
+moves your rule to another of those scopes. `ls` lists your rules, rules added
 with sbx, and hosts refused lately; `--all` adds the env's and sbx's
 defaults. `deny` wins over the env. `rm` removes your rule or an sbx one
-for the sandbox. A host is `name`, `*.name`, `**.name` or `name:port`;
+for the sandbox; with `-e` or `-g` only your rule said there, leaving
+what sbx was given for a sandbox itself. A host is `name`, `*.name`, `**.name` or `name:port`;
 `--protocol` defaults to `tcp`. `export` writes the rules the env's kits
 lack, and the hosts refused lately commented out, as a kit's
 `network-policy@2` entry; `--json` gives them as `allow`, `deny` and
-`refused`. List keys: `a` allow, `n` deny, `d` remove, `x` export.
+`refused`. The list has a Global tab of your rules for every sandbox,
+then one for each sandbox, its rules grouped by scope. List keys: `a`
+allow, `n` deny, `s` move, `d` remove, `x` export, `v` the sandbox's own.
 
 ### `unibox repo`
 
@@ -489,6 +505,7 @@ unibox repo [-e <env>]
 unibox repo ls [-e <env>]
 unibox repo add [name] <url|directory> [--ref <branch>] [--default always|on|off] [--context true|false] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
 unibox repo default <name> always|on|off|- [-e <env> | -g, --every-env | --env-repo]
+unibox repo move <name> env|env-repo|every [--from env|env-repo|every] [-e <env>]
 unibox repo describe <name|directory|url> <text>|- [-e <env>]
 unibox repo describe <name|directory|url> --ai [-e <env>] [--json]
 unibox repo rm <name> [-e <env> | -g, --every-env | --env-repo]
@@ -546,7 +563,9 @@ The list has a tab of your repositories for every env, then one for each
 env, whose rows are grouped by where each is named - this env, its env
 repo, every env - and `v` shows the env's own alone. List keys: `/`
 filter, `n` new task with it, `space` off/on/always, `a` add, `w`
-describe, `i` describe by AI, `d` remove yours, `v` only this env. `recent` lists the repositories your tasks in the
+describe, `i` describe by AI, `d` remove yours, `s` move yours, `v`
+only this env. `move` moves a repository of yours to the env alone, every
+env of its env repo, or every env. `recent` lists the repositories your tasks in the
 env's sandboxes have held, the newest first, which `task new` and adding
 to a task offer beside the index (`--all`: every env's); `recent rm`
 forgets them by path or address.
@@ -565,6 +584,8 @@ unibox skill rm <name> [-e <env> | -g, --every-env | --env-repo]
 unibox skill update [-e <env>]
 unibox skill source add <name> <url|owner/repo|directory> [--path <dir>] [--ref <ref>] [-e <env> | -g, --every-env | --env-repo]
 unibox skill source rm <name> [-e <env> | -g, --every-env | --env-repo]
+unibox skill source move <name> env|env-repo|every [--from env|env-repo|every] [-e <env>]
+unibox skill move <name> env|env-repo|every [--from env|env-repo|every] [-e <env>]
 ```
 
 The agent skills an env's sandboxes get: the team's under `skills:` and
@@ -588,7 +609,8 @@ above what it may install from, which the filter searches. List keys:
 `/` filter, `1`/`2` installed or to install from, `space` install or
 uninstall for the tab (a skill of the host is taken and installed), `E`
 for every sandbox of the env, `G` for every env, `a` add, `n` write new,
-`o` edit, `s` add a source, `d` remove yours, `u` update, `e` expand. See [Skills](/guide/skills).
+`o` edit, `r` add a source, `s` move yours, `d` remove yours, `u`
+update, `e` expand. See [Skills](/guide/skills).
 
 ### `unibox prune`
 

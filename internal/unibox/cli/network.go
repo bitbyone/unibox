@@ -24,8 +24,34 @@ is removed. unibox network ls lists them, rules added with sbx itself, and
 the hosts the sandbox was refused lately - what its env's files may want
 to say. A host is a name, *.name for its subdomains, **.name for any
 depth, or name:port.`, Example: "  unibox network allow registry.npmjs.org *.npmjs.org -s dev\n  unibox network allow stun.example.com:3478 --protocol udp\n  unibox network deny ads.example.com\n  unibox network ls --all"}
-	var sandbox, protocol string
-	var all bool
+	var sandbox, protocol, netEnv string
+	var all, netEvery bool
+	// The scope a rule is said in: -g every sandbox, -e an env's
+	// sandboxes, else -s's sandbox, the context's.
+	scopeOf := func() (unibox.NetScope, error) {
+		switch {
+		case netEvery:
+			if sandbox != "" || netEnv != "" {
+				return unibox.NetScope{}, fmt.Errorf("-g is every sandbox; leave out -s and -e")
+			}
+			return unibox.NetScope{}, nil
+		case netEnv != "":
+			if sandbox != "" {
+				return unibox.NetScope{}, fmt.Errorf("-e is every sandbox of the env; leave out -s")
+			}
+			if _, ok := o.manager.Config.Envs[netEnv]; !ok {
+				return unibox.NetScope{}, fmt.Errorf("there is no env %s; unibox env ls lists them", netEnv)
+			}
+			return unibox.NetScope{Env: netEnv}, nil
+		}
+		name, err := o.sandboxName(sandbox)
+		return unibox.NetScope{Sandbox: name}, err
+	}
+	scopeFlags := func(c *cobra.Command) {
+		sandboxFlag(c, &sandbox)
+		c.Flags().StringVarP(&netEnv, "env", "e", "", "Say it for every sandbox of this env")
+		c.Flags().BoolVarP(&netEvery, "every", "g", false, "Say it for every sandbox")
+	}
 	rule := func(decision string) *cobra.Command {
 		short := "Let a sandbox reach hosts"
 		if decision == "deny" {
@@ -35,39 +61,39 @@ depth, or name:port.`, Example: "  unibox network allow registry.npmjs.org *.npm
 			if err := unibox.ValidHosts(args); err != nil {
 				return err
 			}
-			name, err := o.sandboxName(sandbox)
+			scope, err := scopeOf()
 			if err != nil {
 				return err
 			}
-			applied, err := o.manager.SetHostRules(cmd.Context(), name, decision, protocol, args)
+			applied, err := o.manager.SetNetworkRules(cmd.Context(), scope, decision, protocol, args)
 			if err != nil {
 				return err
 			}
 			verb := map[string]string{"allow": "may reach", "deny": "may not reach"}[decision]
-			said := fmt.Sprintf("sandbox %s %s %s", name, verb, strings.Join(args, ", "))
+			said := fmt.Sprintf("%s %s %s", scope, verb, strings.Join(args, ", "))
 			if protocol != "" && protocol != "tcp" {
 				said += " over " + protocol
 			}
-			if !applied {
+			if applied == 0 && scope.Sandbox != "" {
 				said += "; it applies once the sandbox is created"
 			}
 			return o.success(said)
 		}}
-		sandboxFlag(cmd, &sandbox)
+		scopeFlags(cmd)
 		cmd.Flags().StringVar(&protocol, "protocol", "tcp", "tcp, udp or tcp,udp")
 		return cmd
 	}
 	rm := &cobra.Command{Use: "rm host...", Args: cobra.MinimumNArgs(1), Short: "Take away a rule for hosts", Long: "Take away your rule for the hosts, and one added with sbx itself for the\nsandbox. What the env's kits and sbx's defaults say stays.", RunE: func(cmd *cobra.Command, args []string) error {
-		name, err := o.sandboxName(sandbox)
+		scope, err := scopeOf()
 		if err != nil {
 			return err
 		}
-		if err := o.manager.RemoveHostRules(cmd.Context(), name, args); err != nil {
+		if _, err := o.manager.RemoveNetworkRules(cmd.Context(), scope, args); err != nil {
 			return err
 		}
-		return o.success(fmt.Sprintf("took the rule for %s away from sandbox %s", strings.Join(args, ", "), name))
+		return o.success(fmt.Sprintf("took the rule for %s away from %s", strings.Join(args, ", "), scope))
 	}}
-	sandboxFlag(rm, &sandbox)
+	scopeFlags(rm)
 	ls := &cobra.Command{Use: "ls", Args: cobra.NoArgs, Short: "List a sandbox's rules and the hosts it was refused", RunE: func(cmd *cobra.Command, args []string) error {
 		name, err := o.sandboxName(sandbox)
 		if err != nil {
@@ -125,7 +151,9 @@ sandbox's own rules to it later.`, Example: "  unibox network init\n  unibox net
 		}
 		return o.success("sbx starts every sandbox from the " + policy + " network policy")
 	}}
-	c.AddCommand(ls, rule("allow"), rule("deny"), rm, choose, o.networkExportCommand())
+	mv := o.networkMoveCommand(&sandbox, scopeOf)
+	scopeFlags(mv)
+	c.AddCommand(ls, rule("allow"), rule("deny"), rm, choose, o.networkExportCommand(), mv)
 	c.Args = cobra.NoArgs
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		ls.SetContext(cmd.Context())
@@ -136,7 +164,13 @@ sandbox's own rules to it later.`, Example: "  unibox network init\n  unibox net
 		if err != nil {
 			return err
 		}
-		return o.inTabs(o.sandboxTabs(false), name, "network", func(id string) error { return o.networkUI(cmd, id) })
+		// Your rules for every sandbox, then a tab for each sandbox.
+		tabs, boxes := newTabSet(), o.sandboxTabs(false)
+		tabs.add("Global", "", false)
+		for i, label := range boxes.labels {
+			tabs.add(label, boxes.ids[i], i == boxes.mark)
+		}
+		return o.inTabs(tabs, name, "network", func(id string) error { return o.networkUI(cmd, id) })
 	}
 	sandboxFlag(c, &sandbox)
 	return c
@@ -162,7 +196,8 @@ func (o *options) ensureNetworkPolicy(cmd *cobra.Command) error {
 func networkRules(v unibox.NetworkView, all bool) []api.NetworkRule {
 	out := []api.NetworkRule{}
 	for _, r := range v.Yours {
-		out = append(out, api.NetworkRule{Decision: r.Decision(), Host: r.Host(), Protocol: r.Proto(), From: "yours", Sandbox: "", Applied: r.Applied})
+		scope := map[string]string{unibox.FromYoursSandbox: "sandbox", unibox.FromYours: "env", unibox.FromYoursAll: "every"}[r.From]
+		out = append(out, api.NetworkRule{Decision: r.Decision(), Host: r.Host(), Protocol: r.Proto(), From: "yours", Sandbox: "", Applied: r.Applied, Scope: scope})
 	}
 	for _, r := range v.Others {
 		for _, h := range r.Hosts {
@@ -192,6 +227,10 @@ func fromText(r api.NetworkRule) string {
 	switch {
 	case r.From == "yours" && !r.Applied:
 		return "yours, once created"
+	case r.From == "yours" && r.Scope == "env":
+		return "yours, the env's sandboxes"
+	case r.From == "yours" && r.Scope == "every":
+		return "yours, every sandbox"
 	case r.From == "sbx" && r.Sandbox == "":
 		return "sbx, every sandbox"
 	case r.From == "env":

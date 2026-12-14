@@ -87,6 +87,15 @@ $ unibox repo
 The Global tab of `unibox repo`, `var` and `skill` shows what you say for
 every env alone.
 
+## Moving things between scopes
+
+`s` on a thing of yours moves it to another scope - the env alone, every
+env of its env repo, every env; a network rule to the sandbox alone, its
+env's sandboxes or every sandbox; a token to the sandbox, the env or
+global - so what you allowed in one sandbox becomes every sandbox's in
+one step. On a Global tab it asks for the env, or the sandbox, to take
+it to. What the team says is the team's, and stays.
+
 ## Two panels
 
 A list to pick from - many rows, a filter, each on or off - shows what is

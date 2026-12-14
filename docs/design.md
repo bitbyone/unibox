@@ -771,6 +771,17 @@ never in an sbxenv.
 
 ## Network
 
+The person's rules have the layers the rest of their say has: a
+sandbox's own, its env's sandboxes', every sandbox's (`network:` in
+config.yaml), the narrowest winning for a host. unibox gives each of its
+sandboxes its rules as that sandbox's own in sbx, as it starts and at once
+when they change, rather than writing sbx's global policy: that one is
+every sandbox's on the machine, unibox's or not, and is sbx's to keep. It
+keeps on the sandbox what it gave (`NetworkRules`), so a rule taken away,
+or moved to another scope, is taken from sbx, and a rule added with sbx
+itself is left. `move` takes a rule between the scopes, as it does a
+repository, a port, a value or a skill between an env and every env.
+
 What a sandbox may reach is sbx's network policy; unibox gives it
 commands so nobody needs `sbx policy` (`policy.go`, `cli/network.go`):
 `network init|ls|allow|deny|rm`. A fresh sbx creates no sandbox until the

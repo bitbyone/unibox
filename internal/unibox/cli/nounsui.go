@@ -400,6 +400,7 @@ func (o *options) varUI(cmd *cobra.Command, envName string, global, envRepo bool
 			{key: "enter", name: "set", help: "set"},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "d", name: "rm", help: "remove", confirm: "remove your value of %s?"},
+			{key: "s", name: "move", help: "move to another scope"},
 		}}
 		clear(values)
 		if global || envRepo {
@@ -464,6 +465,29 @@ func (o *options) varUI(cmd *cobra.Command, envName string, global, envRepo bool
 	}
 	act := func(action, name string) (string, error) {
 		switch action {
+		case "move":
+			v, err := o.paths.LoadEnvValues()
+			if err != nil {
+				return "", err
+			}
+			if global {
+				if _, ok := v.Args[name]; !ok {
+					return "", fmt.Errorf("you set no value of %s for every env", name)
+				}
+				return o.moveStep(cmd, "var", "the value of "+name, name, "", unibox.Scope{})
+			}
+			from := unibox.Scope{}
+			key, _ := o.manager.Config.EnvRepoOf(envName)
+			switch _, mine := v.Envs[envName][name]; {
+			case mine:
+				from = unibox.Scope{Env: envName}
+			case key != "" && v.EnvRepos[key][name] != "":
+				from = unibox.Scope{Env: envName, EnvRepo: true}
+			case v.Args[name] != "":
+			default:
+				return "", fmt.Errorf("you set no value of %s to move", name)
+			}
+			return o.moveStep(cmd, "var", "the value of "+name, name, envName, from)
 		case "add":
 			var err error
 			name, err = o.askText("Name", "The arg the value is for", "", func(s string) error { return unibox.ValidArg(s, "") })

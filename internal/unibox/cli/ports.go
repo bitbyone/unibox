@@ -147,7 +147,10 @@ name=HOST_PORT moves one of those.`, Example: "  unibox port add api 8080\n  uni
 	rm.Flags().BoolVarP(&rmEvery, "every-env", "g", false, "Forget the one named for every env")
 	rm.Flags().BoolVar(&rmEnvRepo, "env-repo", false, "Forget the one named for every env of this env's repository")
 	rm.MarkFlagsMutuallyExclusive("every-env", "env-repo")
-	c.AddCommand(turn(true), turn(false), ls, def, add, rm)
+	var moveEnv string
+	mv := o.portMoveCommand(&moveEnv)
+	mv.Flags().StringVarP(&moveEnv, "env", "e", "", "Env (default: UNIBOX_ENV, the context's, or the only one)")
+	c.AddCommand(turn(true), turn(false), ls, def, add, rm, mv)
 	c.Args = cobra.NoArgs
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		name, err := o.sandboxName(sandbox)
@@ -232,6 +235,29 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 		}
 		ports, _, err := o.manager.SandboxPorts(ctx, name)
 		return ports, fmt.Sprintf("port %s (%s) is named for env %s in your config.yaml, and published", port, spec, b.Env), err
+	}, movePort: func(name, port, to string) ([]unibox.PortState, string, error) {
+		b, env, err := o.manager.Definition(unibox.Request{Sandbox: name})
+		if err != nil {
+			return nil, "", err
+		}
+		from, ok := unibox.PortScope(b.Env, env.Ports[port].From)
+		if !ok {
+			return nil, "", fmt.Errorf("port %s is not yours to move", port)
+		}
+		target, err := o.toScope(b.Env, to)
+		if err != nil {
+			return nil, "", err
+		}
+		if err := o.manager.MovePort(port, from, target); err != nil {
+			return nil, "", err
+		}
+		for _, s := range []unibox.Scope{from, target} {
+			if err := o.manager.SyncScopePorts(ctx, s); err != nil {
+				return nil, "", err
+			}
+		}
+		ports, _, err := o.manager.SandboxPorts(ctx, name)
+		return ports, "port " + port + " is said " + o.scopeText(target) + " now", err
 	}, removePort: func(name string, row unibox.PortState) ([]unibox.PortState, string, error) {
 		b, _, err := o.manager.Definition(unibox.Request{Sandbox: name})
 		if err != nil {

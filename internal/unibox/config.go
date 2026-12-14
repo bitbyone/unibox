@@ -86,6 +86,9 @@ type Config struct {
 	// Skills are the person's agent skills for every env's sandboxes, or
 	// their switches of the teams', under each env's own.
 	Skills map[string]Skill `yaml:"skills,omitempty" json:"skills,omitempty"`
+	// Network are the person's network rules for every sandbox, under
+	// each env's and each sandbox's own.
+	Network []HostRule `yaml:"network,omitempty" json:"network,omitempty"`
 	// SkillSources are the person's repositories of skills, offered to
 	// every env as a team's are to its env.
 	SkillSources map[string]SkillSource `yaml:"skill_sources,omitempty" json:"skill_sources,omitempty"`
@@ -256,6 +259,18 @@ func (p Paths) loadConfig() (Config, error) {
 		for _, r := range s.Network {
 			if err = r.Validate(); err != nil {
 				return c, fmt.Errorf("invalid unibox configuration: sandboxes.%s.network: %w", name, err)
+			}
+		}
+	}
+	for _, r := range c.Network {
+		if err = r.Validate(); err != nil {
+			return c, fmt.Errorf("invalid unibox configuration: network: %w", err)
+		}
+	}
+	for name, e := range c.Envs {
+		for _, r := range e.Network {
+			if err = r.Validate(); err != nil {
+				return c, fmt.Errorf("invalid unibox configuration: envs.%s.network: %w", name, err)
 			}
 		}
 	}

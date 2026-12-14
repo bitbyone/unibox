@@ -58,6 +58,33 @@ unibox network rm jitpack.io         # remove your rule
 unibox network                       # the same as a list
 ```
 
+## For one sandbox, an env's, or every sandbox
+
+A rule is a sandbox's own unless you say otherwise: `-e` says it for every
+sandbox of an env, `-g` for every sandbox. unibox gives each of its
+sandboxes its rules as it starts, and at once to those running; a rule for
+one sandbox wins over its env's, and an env's over every sandbox's, for
+the same host. sbx's own policy for every sandbox is left as it is.
+
+```sh
+unibox network allow registry.npmjs.org -g     # every sandbox
+unibox network allow '*.my2n.com' -e dev       # every sandbox of env dev
+unibox network move jitpack.io every           # a rule of this sandbox's, now every sandbox's
+unibox network move '*.my2n.com' sandbox:dev-b -g
+unibox network rm registry.npmjs.org -g
+```
+
+`move` takes your rule a sandbox has - wherever you said it - or with `-e`
+or `-g` the one you said there, to the sandbox alone (`sandbox`), every
+sandbox of its env (`env`), every sandbox (`every`), or an env or a
+sandbox named (`env:<name>`, `sandbox:<name>`).
+
+`unibox network` has a Global tab of your rules for every sandbox, then
+a tab for each sandbox, whose rules stand grouped - this sandbox, this
+env, every sandbox, sbx's, then what was refused - and `v` shows the
+sandbox's own alone. `s` moves the rule under the cursor, `a` and `n`
+ask for which sandboxes a new one is.
+
 ## Hand rules over to the env
 
 What one sandbox needed is often what everyone does. `unibox network

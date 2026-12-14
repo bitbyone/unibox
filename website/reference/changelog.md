@@ -15,6 +15,8 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   on; `space` or `x` switches it, as before.
 - **`p` locks a task in `unibox task`.** `l` was it; `h`/`l` turn tabs
   there now, as in every list.
+- **`r` adds a source of skills in `unibox skill`.** `s` was it; `s`
+  moves a thing of yours to another scope in every list now.
 
 ### New
 
@@ -25,6 +27,15 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   Their rows are grouped by where each is said - this env, its env repo,
   every env - and `v` shows what is the env's own alone.
   [Tabs](/guide/interactive#tabs)
+- **Network rules for an env's sandboxes, or every sandbox.**
+  `unibox network allow -e <env>` and `-g` say a rule for every sandbox of
+  an env or every sandbox, given to each sandbox of unibox's; sbx's own
+  policy stays as it is. [Network](/guide/network)
+- **Move things between scopes.** `s` in the lists - and `move` of
+  `network`, `repo`, `var`, `port` and `skill` - takes what you said for
+  one sandbox or env to its env, every env or every sandbox, and back;
+  running sandboxes get a moved rule, port or skill at once.
+  [Moving](/guide/interactive#moving-things-between-scopes)
 - **Your repositories for every env, switched.**
   `unibox repo default <name> on -g`, and `space` on the Global tab of
   `unibox repo`.

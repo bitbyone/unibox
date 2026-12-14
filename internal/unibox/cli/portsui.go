@@ -40,6 +40,10 @@ type portsModel struct {
 	// removePort forgets one of theirs. Both read the ports anew.
 	addPort    func(sandbox, name, spec string) ([]unibox.PortState, string, error)
 	removePort func(sandbox string, row unibox.PortState) ([]unibox.PortState, string, error)
+	// movePort moves a port of the person's to another scope - env,
+	// env-repo or every - which moving asks for.
+	movePort func(sandbox, name, to string) ([]unibox.PortState, string, error)
+	moving   bool
 	// width and height are the terminal's: the keys are wrapped to the
 	// one, the rows scroll within the other.
 	width, height int
@@ -144,6 +148,19 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.asking {
 			return m.ask(msg)
 		}
+		if m.moving {
+			m.moving = false
+			to := map[string]string{"e": "env", "r": "env-repo", "g": "every"}[msg.String()]
+			if to == "" || m.movePort == nil {
+				return m, nil
+			}
+			row := m.rows[m.cursor]
+			m.busy, m.err, m.note = true, nil, ""
+			return m, func() tea.Msg {
+				rows, note, err := m.movePort(m.sandbox, row.Name, to)
+				return portsSwitched{rows, note, err}
+			}
+		}
 		if m.adding > 0 {
 			return m.add(msg)
 		}
@@ -209,6 +226,15 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				rows, note, err := m.removePort(m.sandbox, row)
 				return portsSwitched{rows, note, err}
 			}
+		case "s":
+			if m.busy || len(m.rows) == 0 || m.movePort == nil {
+				break
+			}
+			if row := m.rows[m.cursor]; !row.Named || !unibox.IsYours(row.From) {
+				m.err, m.note = nil, "only a port of yours moves; the team's and a project's stay where they are said"
+				break
+			}
+			m.moving, m.err, m.note = true, nil, ""
 		case "m":
 			if m.busy || len(m.rows) == 0 {
 				break
@@ -348,7 +374,7 @@ func (m portsModel) View() string {
 	if m.narrow {
 		view = []string{"v", "show all"}
 	}
-	keys := helpLines(m.width, append(append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), view...), "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "enter/q", "done")...)
+	keys := helpLines(m.width, append(append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), view...), "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "s", "move yours", "enter/q", "done")...)
 	// The title, the lines of how many more, the blank one, the note, the
 	// keys and the line the cursor is left on take the rest.
 	groups := map[string]bool{}
@@ -399,6 +425,11 @@ func (m portsModel) View() string {
 			b.WriteString(portHelp.Render("[[HOST_IP:]HOST_PORT:]SANDBOX_PORT[/PROTOCOL]: 8080 takes any free host port, 18080:8080 host port 18080") + "\n")
 		}
 		b.WriteString(strings.Join(helpLines(m.width, "enter", map[int]string{1: "next", 2: "add and publish it"}[m.adding], "esc", "cancel"), "\n") + "\n")
+		return b.String()
+	}
+	if m.moving {
+		fmt.Fprintf(&b, "move port %s to:\n", m.rows[m.cursor].Name)
+		b.WriteString(strings.Join(helpLines(m.width, "e", "the env alone", "r", "every env of its env repo", "g", "every env", "esc", "cancel"), "\n") + "\n")
 		return b.String()
 	}
 	if m.asking {
