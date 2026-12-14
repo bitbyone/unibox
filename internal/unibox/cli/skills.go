@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -544,15 +545,18 @@ directory of this machine.`, Example: "  unibox skill source add spring https://
 	add.Flags().BoolVar(&envRepo, "env-repo", false, "Name it for every env of this env's repository")
 	add.MarkFlagsMutuallyExclusive("every-env", "env-repo")
 	var rmEvery, rmEnvRepo bool
-	rm := &cobra.Command{Use: "rm name", Args: cobra.ExactArgs(1), Short: "Forget a repository of skills of yours", RunE: func(cmd *cobra.Command, args []string) error {
+	rm := &cobra.Command{Use: "rm name", Args: cobra.ExactArgs(1), Short: "Forget a repository of skills of yours, and uninstall its skills", Long: `Forget a repository of skills of yours, and with it what you said of
+its skills: those installed are uninstalled from the sandboxes, for the
+env, its env repo or a sandbox alike.`, RunE: func(cmd *cobra.Command, args []string) error {
 		scope, err := o.repoScope(*envFlag, rmEvery, rmEnvRepo)
 		if err != nil {
 			return err
 		}
-		if err := o.manager.RemoveSkillSource(scope, args[0]); err != nil {
+		offered, installed, err := o.manager.RemoveSkillSource(scope, args[0])
+		if err != nil {
 			return err
 		}
-		if err := o.success(fmt.Sprintf("forgot skill source %s %s", args[0], o.scopeText(scope))); err != nil {
+		if err := o.success(fmt.Sprintf("forgot skill source %s %s, with the %d skills it offered (%d installed)", args[0], o.scopeText(scope), offered, installed)); err != nil {
 			return err
 		}
 		o.syncSkillsNow(cmd, scope)
@@ -791,6 +795,9 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 		if err != nil {
 			return listModel{}, err
 		}
+		if o.skillSources {
+			return o.skillSourcesList(title, envName, env, skills)
+		}
 		m := listModel{title: title, header: []string{"", "SKILL", "WHY", "SOURCE", "ABOUT"}, actions: []listAction{
 			{key: "enter", name: "install", help: "install/uninstall", inPlace: true},
 			{key: "E", name: "install-env", help: "for the env", inPlace: true},
@@ -802,6 +809,7 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			{key: "s", name: "move", help: "move to another scope"},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?", inPlace: true},
 			{key: "u", name: "update", help: "update", any: true, inPlace: true},
+			{key: "S", name: "view", help: "sources", any: true, inPlace: true},
 		}, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; enter installs a skill below"}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "install-env" || a.name == "install-every" })
@@ -846,6 +854,38 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 		host, name := strings.HasPrefix(id, hostPrefix), strings.TrimPrefix(id, hostPrefix)
 		wide := map[string]string{"install-env": "env", "install-every": "every"}[action]
 		switch action {
+		case "view":
+			o.skillSources = !o.skillSources
+			return "", nil
+		case "rm-source", "move-source":
+			_, env, err := read()
+			if err != nil {
+				return "", err
+			}
+			sources := env.SkillSources
+			if envName == "" {
+				if sources, err = o.manager.Config.GlobalSkillSources(); err != nil {
+					return "", err
+				}
+			}
+			src, ok := sources[name]
+			scope, yours := unibox.PortScope(envName, src.From)
+			if !ok || !yours {
+				return "", fmt.Errorf("skill source %s is the team's, not yours; enter on a skill of it says whether it is installed", name)
+			}
+			if action == "move-source" {
+				return o.moveStep(cmd, "skill source", "skill source "+name, name, envName, scope)
+			}
+			args := []string{"skill", "source", "rm", name}
+			switch {
+			case scope.Env == "":
+				args = append(args, "-g")
+			case scope.EnvRepo:
+				args = append(args, "--env-repo", "-e", envName)
+			default:
+				args = append(args, "-e", envName)
+			}
+			return o.quietStep(cmd, args...)
 		case "install", "install-env", "install-every":
 			if host {
 				// Taken for the tab's env or every env; a sandbox alone
@@ -1004,4 +1044,46 @@ func (o *options) askSkillScope(envName string) ([]string, error) {
 		return []string{"--env-repo", "-e", envName}, nil
 	}
 	return []string{"-e", envName}, nil
+}
+
+// skillSourcesList is unibox skill's list of the sources of skills a tab
+// reaches: whose each is, how many skills it offers and how many of those
+// the tab installs.
+func (o *options) skillSourcesList(title, envName string, env unibox.Env, skills map[string]unibox.EnvSkill) (listModel, error) {
+	sources := env.SkillSources
+	if envName == "" {
+		var err error
+		if sources, err = o.manager.Config.GlobalSkillSources(); err != nil {
+			return listModel{}, err
+		}
+	}
+	m := listModel{title: strings.Replace(title, "skills", "sources of skills", 1), header: []string{"SOURCE", "WHOSE", "SKILLS", "INSTALLED", "WHERE"}, actions: []listAction{
+		{key: "r", name: "source", help: "add", any: true},
+		{key: "s", name: "move-source", help: "move to another scope"},
+		{key: "d", name: "rm-source", help: "remove yours", confirm: "forget %s and uninstall its skills?", confirmName: func(id string) string { return "skill source " + id }, inPlace: true},
+		{key: "u", name: "update", help: "update", any: true, inPlace: true},
+		{key: "S", name: "view", help: "skills", any: true, inPlace: true},
+	}}
+	for _, name := range sortedKeys(sources) {
+		src := sources[name]
+		total, on := 0, 0
+		for _, s := range skills {
+			if s.Source == name {
+				total++
+				if s.Install {
+					on++
+				}
+			}
+		}
+		where := src.URL
+		if src.Path != "" {
+			where += " · " + src.Path
+		}
+		if src.Ref != "" {
+			where += " @" + src.Ref
+		}
+		m.rows = append(m.rows, []string{name, skillWhy(unibox.EnvSkill{InstallFrom: src.From}), strconv.Itoa(total), strconv.Itoa(on), tildePath(where)})
+		m.ids = append(m.ids, name)
+	}
+	return m, nil
 }

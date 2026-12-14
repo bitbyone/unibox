@@ -109,6 +109,13 @@ unibox skill source add drafts ~/skills -g
 unibox skill source rm drafts -g
 ```
 
+Forgetting a source takes its skills with it: those installed are
+uninstalled, and what you said of them - for an env or a sandbox - goes.
+`S` in `unibox skill` lists the sources a tab reaches instead of the
+skills: whose each is, how many skills it offers and how many of those
+the tab installs, to add (`r`), move (`s`), remove (`d`) or update
+(`u`); `S` again lists the skills.
+
 `unibox skill new <name>` writes a skill of your own in
 `~/.config/unibox/skills/<name>` and opens its `SKILL.md` in `$VISUAL` or
 `$EDITOR`. `unibox skill edit <name>` edits one: yours where it is, and a
@@ -158,7 +165,7 @@ $ unibox skill
   [dim]•[/]  frontend     on host · claude  ~/.claude/skills/frontend                 Builds UIs
 
 [key]/[/] filter · [key]←/→ h/l[/] tab · [key]enter[/] install/uninstall
-[key]E[/] for the env · [key]G[/] for every env · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]r[/] add a source · [key]s[/] move · [key]d[/] remove yours · [key]u[/] update · [key]q[/] quit
+[key]E[/] for the env · [key]G[/] for every env · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]r[/] add a source · [key]s[/] move · [key]d[/] remove yours · [key]u[/] update · [key]S[/] sources · [key]q[/] quit
 ```
 
 ## In the sandbox

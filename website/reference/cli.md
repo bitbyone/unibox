@@ -614,7 +614,9 @@ above what it may install from, which the filter searches. List keys:
 uninstall for the tab (a skill of the host is taken and installed), `E`
 for every sandbox of the env, `G` for every env, `a` add, `n` write new,
 `o` edit, `r` add a source, `s` move yours, `d` remove yours, `u`
-update, `e` expand. See [Skills](/guide/skills).
+update, `e` expand, `S` the sources instead: how many skills each offers
+and the tab installs, `d` forgetting one with its skills. `source rm`
+uninstalls the skills of the source it forgets. See [Skills](/guide/skills).
 
 ### `unibox prune`
 

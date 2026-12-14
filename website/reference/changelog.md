@@ -62,6 +62,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **The sources of skills, listed.** `S` in `unibox skill` lists the
+  sources a tab reaches - how many skills each offers and how many are
+  installed - and `d` there forgets one of yours; forgetting a source
+  uninstalls its skills. [Skills](/guide/skills)
 - **A skill by its page's address.** `unibox skill add` and `skill
   source add` take the address of a directory on GitHub or GitLab, as
   `https://github.com/OWNER/REPO/tree/main/skills/pdf`, for the

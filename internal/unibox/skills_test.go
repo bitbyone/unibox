@@ -362,3 +362,68 @@ func TestYourSourceOffersItsSkillsAndOneSandboxGetsOneAlone(t *testing.T) {
 		t.Fatal("an empty say for a sandbox was kept")
 	}
 }
+
+// TestForgettingASourceUninstallsItsSkills: a source forgotten takes its
+// skills with it, and the person's says of them - for the env and for a
+// sandbox - that nothing offers any more.
+func TestForgettingASourceUninstallsItsSkills(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	mine := t.TempDir()
+	for _, s := range []string{"probe", "notes", "lint"} {
+		write(t, filepath.Join(mine, s, "SKILL.md"), "---\ndescription: "+s+"\n---\n")
+	}
+	if err := m.SetSkillSource(Scope{Env: "dev"}, "mine", SkillSource{URL: mine}); err != nil {
+		t.Fatal(err)
+	}
+	if src := mustEnv(t, m).SkillSources["mine"]; src.From != FromYours {
+		t.Fatalf("%+v", src)
+	}
+	yes := true
+	if err := m.SetSkillInstall(Scope{Env: "dev"}, "probe", &yes); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Paths.State(func(s *State) error {
+		s.Sandboxes["box-b"] = api.Sandbox{Name: "box-b", Env: "dev"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetSandboxSkillInstall("box-b", "notes", &yes); err != nil {
+		t.Fatal(err)
+	}
+	offered, installed, err := m.RemoveSkillSource(Scope{Env: "dev"}, "mine")
+	if err != nil || offered != 3 || installed != 1 {
+		t.Fatalf("%v %d %d", err, offered, installed)
+	}
+	c, _ := m.Paths.LoadConfig()
+	if c.Envs["dev"].Skills != nil || c.Envs["dev"].SkillSources != nil || c.Sandboxes["box-b"].Skills != nil {
+		t.Fatalf("%+v %+v", c.Envs["dev"], c.Sandboxes)
+	}
+	if skills := mustEnv(t, m).Skills; len(skills) != 0 {
+		t.Fatalf("%+v", skills)
+	}
+}
+
+// TestASourceForEveryEnvGoesWithTheSkillsAnEnvTookFromIt.
+func TestASourceForEveryEnvGoesWithTheSkillsAnEnvTookFromIt(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	mine := t.TempDir()
+	write(t, filepath.Join(mine, "probe", "SKILL.md"), "---\ndescription: probe\n---\n")
+	if err := m.SetSkillSource(Scope{}, "mine", SkillSource{URL: mine}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetSkill(Scope{Env: "dev"}, "probe", Skill{Source: "mine"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := mustEnv(t, m).Skills["probe"]; !s.Install || s.Source != "mine" {
+		t.Fatalf("%+v", s)
+	}
+	if offered, installed, err := m.RemoveSkillSource(Scope{}, "mine"); err != nil || offered != 1 || installed != 1 {
+		t.Fatalf("%v %d %d", err, offered, installed)
+	}
+	if c, _ := m.Paths.LoadConfig(); c.Envs["dev"].Skills != nil || c.SkillSources != nil {
+		t.Fatalf("%+v", c.Envs["dev"])
+	}
+}

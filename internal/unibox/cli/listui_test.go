@@ -384,7 +384,7 @@ func TestAnActionInPlaceKeepsTheListDrawnAndReadsItAgain(t *testing.T) {
 	}
 	m.run = func(_ int, action, id string, _ []string) actedInPlace {
 		installed[id] = !installed[id]
-		return actedInPlace{note: action + " " + id, fresh: read()}
+		return actedInPlace{note: action + " " + id, fresh: read(), read: true}
 	}
 	var tm tea.Model = listKeys(m, "j")
 	tm, cmd := tm.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -442,5 +442,22 @@ func TestATabTurnedFromReadsNoMore(t *testing.T) {
 	tm, cmd = tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
 	if _, cmd = tm.Update(cmd()); cmd == nil {
 		t.Fatal("a tab that reads again started no reading")
+	}
+}
+
+func TestAnActionInPlaceMayShowTheListOtherwise(t *testing.T) {
+	t.Parallel()
+	skills := listModel{header: []string{"SKILL"}, rows: [][]string{{"pdf"}}, ids: []string{"pdf"},
+		actions: []listAction{{key: "S", name: "view", help: "sources", any: true, inPlace: true}}}
+	sources := listModel{header: []string{"SOURCE", "SKILLS"},
+		actions: []listAction{{key: "d", name: "rm-source", help: "remove yours"}, {key: "S", name: "view", help: "skills", any: true, inPlace: true}}}
+	skills.run = func(int, string, string, []string) actedInPlace { return actedInPlace{fresh: sources, read: true} }
+	var tm tea.Model = skills
+	tm, cmd := tm.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("S")})
+	tm, _ = tm.Update(cmd())
+	// None there is a list too.
+	got := tm.(listModel)
+	if got.id() != "" || !strings.Contains(ansi.Strip(got.View()), "d remove yours") || !strings.Contains(ansi.Strip(got.View()), "nothing yet") {
+		t.Fatalf("%s", ansi.Strip(got.View()))
 	}
 }

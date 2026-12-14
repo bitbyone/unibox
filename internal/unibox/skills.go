@@ -41,6 +41,8 @@ type SkillSource struct {
 	Ref         string `yaml:"ref,omitempty" json:"ref,omitempty"`
 	Path        string `yaml:"path,omitempty" json:"path,omitempty"`
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+	// From is the layer that names it, as an env reads it.
+	From string `yaml:"-" json:"from,omitempty"`
 }
 
 // EnvSkill is a skill as an env's sandboxes get it, every layer laid over
@@ -317,6 +319,7 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 			if err := skillLocation(src.URL, src.Path); err != nil {
 				return fmt.Errorf("%s: skill source %s: %w", name, k, err)
 			}
+			src.From = from
 			sources[k], sourceFrom[k], localSource[k] = src, from, local[k]
 		}
 		if err := layerSkills(out, doc.Skills, sources, from); err != nil {
@@ -350,6 +353,7 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 				src.URL, src.Ref = filepath.Join(dir, filepath.FromSlash(src.Path)), ""
 				src.Path = ""
 			}
+			src.From = layer.from
 			sources[k], sourceFrom[k], localSource[k] = src, layer.from, local
 		}
 	}
@@ -400,6 +404,12 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 func (c Config) GlobalSkills() (map[string]EnvSkill, error) {
 	skills, _, err := c.envSkills(EnvConfig{})
 	return skills, err
+}
+
+// GlobalSkillSources are the person's sources of skills for every env.
+func (c Config) GlobalSkillSources() (map[string]SkillSource, error) {
+	_, sources, err := c.envSkills(EnvConfig{})
+	return sources, err
 }
 
 // SandboxSkills are the skills a sandbox gets or is offered: its env's,
@@ -999,15 +1009,156 @@ func (m *Manager) SetSkillSource(s Scope, name string, src SkillSource) error {
 }
 
 // RemoveSkillSource forgets a repository of skills of the person's in the
-// scope s says.
-func (m *Manager) RemoveSkillSource(s Scope, name string) error {
-	return m.updateSkills(s, func(_ map[string]Skill, sources map[string]SkillSource) error {
-		if _, ok := sources[name]; !ok {
-			return fmt.Errorf("your config.yaml names no skill source %s %s", name, scopeWords(s))
+// scope s says, and with it what of theirs would name its skills after:
+// a skill taken from it, and a say of whether one of its skills is
+// installed - for an env, its env repo or a sandbox - that nothing else
+// offers once it is gone. Its skills are uninstalled so, at the
+// sandboxes' next sync. It says how many skills it offered the envs the
+// scope reaches, and how many of those were installed.
+func (m *Manager) RemoveSkillSource(s Scope, name string) (offered, installed int, err error) {
+	lock, err := LockFile(filepath.Join(m.Paths.Config, "config.lock"), false, true)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer lock.Close()
+	c, err := m.Paths.LoadConfig()
+	if err != nil {
+		return 0, 0, err
+	}
+	c.paths = m.Paths
+	key := ""
+	if s.EnvRepo {
+		if key, err = c.EnvRepoOf(s.Env); err != nil {
+			return 0, 0, err
 		}
-		delete(sources, name)
-		return nil
-	})
+	}
+	var reached []string
+	for _, env := range sortedKeys(c.Envs) {
+		switch {
+		case s.Env == "":
+		case s.EnvRepo:
+			if EnvRepoKey(c.Envs[env]) != key {
+				continue
+			}
+		case env != s.Env:
+			continue
+		}
+		reached = append(reached, env)
+	}
+	// What the source gave each env, before.
+	had := map[string]map[string]bool{}
+	offers, on := map[string]bool{}, map[string]bool{}
+	for _, env := range reached {
+		skills, _, err := c.envSkills(c.Envs[env])
+		if err != nil {
+			continue
+		}
+		had[env] = map[string]bool{}
+		for n, sk := range skills {
+			if sk.Source == name {
+				had[env][n], offers[n] = true, true
+				if sk.Install {
+					on[n] = true
+				}
+			}
+		}
+	}
+	c.Envs, c.EnvRepos, c.Sandboxes = maps.Clone(c.Envs), maps.Clone(c.EnvRepos), maps.Clone(c.Sandboxes)
+	dropFrom := func(skills map[string]Skill, drop func(string, Skill) bool) map[string]Skill {
+		skills = maps.Clone(skills)
+		maps.DeleteFunc(skills, drop)
+		if len(skills) == 0 {
+			return nil
+		}
+		return skills
+	}
+	taken := func(_ string, sk Skill) bool { return sk.Source == name }
+	switch {
+	case s.Env == "":
+		if _, ok := c.SkillSources[name]; !ok {
+			return 0, 0, fmt.Errorf("your config.yaml names no skill source %s %s", name, scopeWords(s))
+		}
+		c.SkillSources = maps.Clone(c.SkillSources)
+		delete(c.SkillSources, name)
+		c.Skills = dropFrom(c.Skills, taken)
+	case s.EnvRepo:
+		er := c.EnvRepos[key]
+		if _, ok := er.SkillSources[name]; !ok {
+			return 0, 0, fmt.Errorf("your config.yaml names no skill source %s %s", name, scopeWords(s))
+		}
+		er.SkillSources = maps.Clone(er.SkillSources)
+		delete(er.SkillSources, name)
+		er.Skills = dropFrom(er.Skills, taken)
+		c.setEnvRepo(key, er)
+	default:
+		ec := c.Envs[s.Env]
+		if _, ok := ec.SkillSources[name]; !ok {
+			return 0, 0, fmt.Errorf("your config.yaml names no skill source %s %s", name, scopeWords(s))
+		}
+		ec.SkillSources = maps.Clone(ec.SkillSources)
+		delete(ec.SkillSources, name)
+		ec.Skills = dropFrom(ec.Skills, taken)
+		c.Envs[s.Env] = ec
+	}
+	if len(c.SkillSources) == 0 {
+		c.SkillSources = nil
+	}
+	// A skill taken from the source by a narrower layer goes too, where
+	// no source of its name is left to the env.
+	for _, env := range reached {
+		bare := c
+		bare.Skills, bare.EnvRepos = nil, maps.Clone(c.EnvRepos)
+		for k, er := range bare.EnvRepos {
+			er.Skills = nil
+			bare.EnvRepos[k] = er
+		}
+		ec := c.Envs[env]
+		ec.Skills = nil
+		if _, sources, err := bare.envSkills(ec); err != nil || sources[name].URL != "" {
+			continue
+		}
+		ec = c.Envs[env]
+		ec.Skills = dropFrom(ec.Skills, taken)
+		c.Envs[env] = ec
+		if k := EnvRepoKey(ec); k != "" && c.EnvRepos[k].Skills != nil {
+			er := c.EnvRepos[k]
+			er.Skills = dropFrom(er.Skills, taken)
+			c.setEnvRepo(k, er)
+		}
+	}
+	// A say of whether a skill only the source offered is installed names
+	// nothing now, for the env or a sandbox of it. One for its env repo or
+	// every env passes over an env without the skill, and may name one
+	// another env has, so it stays.
+	state, _ := m.Paths.ReadState()
+	for _, env := range reached {
+		skills, _, err := c.envSkills(c.Envs[env])
+		if err != nil {
+			continue
+		}
+		gone := func(n string, sk Skill) bool {
+			return had[env][n] && sk.URL == "" && sk.Source == "" && skills[n].URL == ""
+		}
+		ec := c.Envs[env]
+		ec.Skills = dropFrom(ec.Skills, gone)
+		c.Envs[env] = ec
+		for box, b := range state.Sandboxes {
+			if sc, ok := c.Sandboxes[box]; ok && b.Env == env && sc.Skills != nil {
+				sc.Skills = dropFrom(sc.Skills, gone)
+				c.Sandboxes[box] = sc
+			}
+		}
+	}
+	for env, e := range c.Envs {
+		if _, _, err := c.envSkills(e); err != nil {
+			return 0, 0, fmt.Errorf("env %s: %w", env, err)
+		}
+	}
+	if err := m.Paths.SaveConfig(c); err != nil {
+		return 0, 0, err
+	}
+	m.Config = c
+	return len(offers), len(on), nil
 }
 
 // SetSandboxSkillInstall says whether one sandbox gets a skill, apart from

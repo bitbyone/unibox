@@ -41,6 +41,9 @@ type options struct {
 	// listTabs are the tabs the next list is shown in, set by inTabs and
 	// taken by actList.
 	listTabs *listTabs
+	// skillSources has unibox skill list the sources of skills rather
+	// than the skills, on every tab, as S switches.
+	skillSources bool
 	// picked are the rows of a list an action acts on, when it was taken
 	// in the panel of those picked; acted gives them.
 	picked []string

@@ -394,13 +394,13 @@ func (o *options) moveStep(cmd *cobra.Command, noun, what, name, env string, fro
 		if err != nil {
 			return "", err
 		}
-		return o.quietStep(cmd, noun, "move", name, "env", "-e", to, "--from", "every")
+		return o.quietStep(cmd, append(strings.Fields(noun), "move", name, "env", "-e", to, "--from", "every")...)
 	}
 	to, err := o.askMove(what, env, from)
 	if err != nil {
 		return "", err
 	}
-	return o.quietStep(cmd, noun, "move", name, to, "-e", env, "--from", scopeTarget(from))
+	return o.quietStep(cmd, append(strings.Fields(noun), "move", name, to, "-e", env, "--from", scopeTarget(from))...)
 }
 
 // rulesFor says the rules for hosts, and is or are after them.

@@ -129,6 +129,8 @@ type actedInPlace struct {
 	fresh  listModel
 	err    error
 	picked bool
+	// read says fresh is the list read after, empty or not.
+	read bool
 }
 
 // tabLoaded is a tab's list, read while another was shown.
@@ -214,6 +216,10 @@ func (m listModel) takeRows(fresh listModel) listModel {
 	}
 	m.sub, m.header, m.rows, m.ids, m.long, m.under = fresh.sub, fresh.header, fresh.rows, fresh.ids, fresh.long, fresh.under
 	m.group, m.wide = fresh.group, fresh.wide
+	// An action may show the list otherwise, with keys of its own.
+	if fresh.actions != nil {
+		m.actions, m.upperLabel, m.lowerLabel, m.upperEmpty = fresh.actions, fresh.upperLabel, fresh.lowerLabel, fresh.upperEmpty
+	}
 	if m.pickable {
 		m.pickUpper()
 	} else {
@@ -404,7 +410,7 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.note = portErr.Render(msg.err.Error())
 		}
-		if msg.fresh.ids != nil || msg.fresh.rows != nil {
+		if msg.read {
 			// A row the action moved to the other panel is not followed:
 			// the next one is under the cursor, as after any action.
 			above, top, cursor := m.above, m.top, m.cursor
@@ -828,7 +834,7 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 				return actedInPlace{note: note, err: cmp.Or(err, berr), picked: len(picked) > 0}
 			}
 			fresh = decorate(fresh, t)
-			return actedInPlace{note: note, fresh: fresh, err: err, picked: len(picked) > 0}
+			return actedInPlace{note: note, fresh: fresh, err: err, picked: len(picked) > 0, read: true}
 		}
 		a, done, err := o.runList(cmd, m)
 		if err != nil {
