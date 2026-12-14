@@ -647,9 +647,9 @@ func (m taskPickModel) View() string {
 		table = append(table, []string{box, r.name, locationCell(shown), role, from, branch, push, ""})
 	}
 	// ABOUT gets what the other columns leave of the terminal's width.
-	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[order[k]].expanded }, m.width, func(k int) (int, []string) {
+	table, starts := fitAbout(table, abouts, func(k int) bool { return m.rows[order[k]].expanded }, m.width, func(k int) []string {
 		_, whole := m.rows[order[k]].location()
-		return 2, whole
+		return whole
 	})
 	if len(m.rows) == 0 {
 		lines = append(lines, portHelp.Render("  the index names no repositories; unibox repo add names one"))

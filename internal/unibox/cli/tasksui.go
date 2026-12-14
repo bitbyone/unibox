@@ -392,12 +392,19 @@ func paintWhere(pieces []string) []string {
 func drawTable(cols [][]string, cursor int) string {
 	widths := make([]int, len(cols[0]))
 	for _, c := range cols {
+		if isRawRow(c) {
+			continue
+		}
 		for i, v := range c {
 			widths[i] = max(widths[i], lipgloss.Width(v))
 		}
 	}
 	var b strings.Builder
 	for n, c := range cols {
+		if isRawRow(c) {
+			b.WriteString("  " + strings.TrimPrefix(c[0], rawRow) + "\n")
+			continue
+		}
 		cells := []string{}
 		for i, v := range c {
 			cells = append(cells, v+strings.Repeat(" ", widths[i]-lipgloss.Width(v)))

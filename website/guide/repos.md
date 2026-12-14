@@ -113,8 +113,9 @@ token. What is picked stands in a panel of its own above the rest,
 in the order picked - a few rows of it, scrolled to the one last picked -
 so it is seen whatever the list below; `1` and `2` go between the two
 panels, each keeping its row. LOCATION says where a repository is: your checkout on this
-machine, under `~`, else the forge it is cloned from; `e` expands a row,
-showing its whole path and, for a checkout, its forge address too. The
+machine, under `~`, else the forge it is cloned from; `e` expands a row
+into a block under it, across the width: its whole path and, for a
+checkout, its forge address too, then all its description says. The
 task's name stands at the top as it will be.
 
 ```term

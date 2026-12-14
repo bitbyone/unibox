@@ -487,7 +487,7 @@ func (o *options) repoUI(cmd *cobra.Command, envName string) error {
 			{key: "w", name: "describe", help: "describe"},
 			{key: "i", name: "describe-ai", help: "describe by AI"},
 			{key: "s", name: "move", help: "move to another scope"},
-		}, underCol: 1}
+		}}
 		if envName == "" {
 			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "new" })
 		}

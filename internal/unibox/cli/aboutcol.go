@@ -43,66 +43,74 @@ func locationCell(location string) string {
 	return portHelp.Render(location)
 }
 
-// fitAbout puts long, the ABOUT of each row after the header, into the
-// table's last column, expanded the rows it says; starts are where each
-// row's lines begin among the lines after the header. under, when set,
-// is what a row expanded shows in another column, col: each line wrapped
-// to that column's width, dimmed, in place of its one line.
-func fitAbout(table [][]string, long []string, expanded func(int) bool, width int, under ...func(k int) (col int, lines []string)) ([][]string, []int) {
+// rawRow starts the one cell of a table's row that is a line of its own,
+// across the columns, as an expanded row's block is.
+const rawRow = "\x1f"
+
+func isRawRow(row []string) bool { return len(row) == 1 && strings.HasPrefix(row[0], rawRow) }
+
+// fitAbout cuts each row's ABOUT, the table's last column, to one line of
+// the room the other columns leave, so no row wraps. A row expanded is
+// followed by a block across the terminal's width, set off by a bar: what
+// under says of it - a repository's checkout and address, a skill's
+// source - then the whole of its ABOUT, paragraph by paragraph. starts
+// are where each row's lines begin among the lines after the header.
+func fitAbout(table [][]string, long []string, expanded func(int) bool, width int, under ...func(k int) []string) ([][]string, []int) {
 	room := aboutRoom(table, width)
 	last := len(table[0]) - 1
+	block := aboutWidth
+	if width > 0 {
+		block = max(width-1-2-len(blockBar), 20)
+	}
 	starts := make([]int, len(long))
 	out := [][]string{table[0]}
 	for k, about := range long {
 		starts[k] = len(out) - 1
 		row := table[k+1]
+		row[last] = ansi.Truncate(oneLine(about), room, "…")
+		out = append(out, row)
 		if !expanded(k) {
-			row[last] = ansi.Truncate(oneLine(about), room, "…")
-			out = append(out, row)
 			continue
 		}
-		cols := map[int][]string{last: aboutLines(about, room)}
-		height := len(cols[last])
+		var lines []string
 		for _, u := range under {
-			col, lines := u(k)
-			if len(lines) == 0 {
-				continue
-			}
-			w := columnWidth(table, col)
-			var wrapped []string
-			for _, l := range lines {
-				for _, part := range strings.Split(ansi.Hardwrap(l, w, true), "\n") {
-					wrapped = append(wrapped, portHelp.Render(part))
+			for _, l := range u(k) {
+				for _, part := range strings.Split(ansi.Wrap(l, block, " /"), "\n") {
+					lines = append(lines, portHelp.Render(part))
 				}
 			}
-			cols[col] = wrapped
-			height = max(height, len(wrapped))
 		}
-		for n := range height {
-			line := row
-			if n > 0 {
-				line = make([]string, len(row))
+		if text := paragraphs(about, block); len(text) > 0 {
+			if len(lines) > 0 {
+				lines = append(lines, "")
 			}
-			for col, lines := range cols {
-				if n < len(lines) {
-					line[col] = lines[n]
-				} else if n == 0 {
-					line[col] = ""
-				}
-			}
-			out = append(out, line)
+			lines = append(lines, text...)
 		}
+		for _, l := range lines {
+			out = append(out, []string{rawRow + portHelp.Render(blockBar) + l})
+		}
+		out = append(out, []string{rawRow})
 	}
 	return out, starts
 }
 
-// columnWidth is how wide a table's column is: its widest cell.
-func columnWidth(table [][]string, col int) int {
-	w := 1
-	for _, row := range table {
-		w = max(w, lipgloss.Width(row[col]))
+// blockBar sets off the lines of an expanded row's block.
+const blockBar = "   │ "
+
+// paragraphs are a text's paragraphs wrapped to width, a blank line
+// between each.
+func paragraphs(text string, width int) []string {
+	var out []string
+	for _, p := range strings.Split(text, "\n") {
+		if p = oneLine(p); p == "" {
+			continue
+		}
+		if len(out) > 0 {
+			out = append(out, "")
+		}
+		out = append(out, strings.Split(ansi.Wrap(p, width, " "), "\n")...)
 	}
-	return w
+	return out
 }
 
 // aboutWindow is which lines after the header show, given room for some:

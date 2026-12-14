@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -824,8 +825,10 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			if state := skillState(s); state != "" && s.Install {
 				about = portErr.Render(state) + " " + about
 			}
-			m.rows = append(m.rows, []string{mark, name, skillWhy(s), skillSource(env, s), oneLine(about)})
+			short, whole := skillSourceCell(env, s)
+			m.rows = append(m.rows, []string{mark, name, skillWhy(s), short, oneLine(about)})
 			m.long = append(m.long, about)
+			m.under = append(m.under, whole)
 			m.ids = append(m.ids, name)
 			m.upper = append(m.upper, s.Install)
 		}
@@ -833,8 +836,9 @@ func (o *options) skillUI(cmd *cobra.Command, id string) error {
 			if _, ok := skills[h.Name]; ok {
 				continue
 			}
-			m.rows = append(m.rows, []string{portHelp.Render("•"), h.Name, "on host · " + h.Agent, tildePath(h.Dir), oneLine(h.Description)})
+			m.rows = append(m.rows, []string{portHelp.Render("•"), h.Name, "on host · " + h.Agent, locationCell(tildePath(h.Dir)), oneLine(h.Description)})
 			m.long = append(m.long, h.Description)
+			m.under = append(m.under, []string{tildePath(h.Dir)})
 			m.ids = append(m.ids, hostPrefix+h.Name)
 			m.upper = append(m.upper, false)
 		}
@@ -1086,4 +1090,30 @@ func (o *options) skillSourcesList(title, envName string, env unibox.Env, skills
 		m.ids = append(m.ids, name)
 	}
 	return m, nil
+}
+
+// skillSourceCell is where a skill comes from as unibox skill's SOURCE
+// column shows it - a forge's repository by its path there, a directory
+// cut to the column - and whole, all of it, as the row expanded shows it:
+// the repository's address, then the skill's directory in it and its ref.
+func skillSourceCell(env unibox.Env, s unibox.EnvSkill) (short string, whole []string) {
+	if s.URL == "" {
+		return "-", nil
+	}
+	if s.Local() {
+		where := skillSource(env, s)
+		return locationCell(where), []string{where}
+	}
+	short = s.URL
+	if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
+		short = strings.Trim(u.Path, "/")
+	} else if _, after, ok := strings.Cut(s.URL, ":"); ok {
+		short = after
+	}
+	short = strings.TrimSuffix(short, ".git")
+	whole = []string{s.URL}
+	if in := strings.TrimSpace(strings.Trim(s.Path, "/") + map[bool]string{true: " @ " + s.Ref, false: ""}[s.Ref != ""]); in != "" {
+		whole = append(whole, in)
+	}
+	return locationCell(short), whole
 }

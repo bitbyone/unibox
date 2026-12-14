@@ -62,6 +62,9 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **An expanded row reads on a narrow terminal.** `e` shows what a row
+  says in a block under it, across the width, rather than in its column;
+  `unibox skill` shows a skill's source shortly, and whole there.
 - **The sources of skills, listed.** `S` in `unibox skill` lists the
   sources a tab reaches - how many skills each offers and how many are
   installed - and `d` there forgets one of yours; forgetting a source

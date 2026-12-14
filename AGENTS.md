@@ -104,6 +104,12 @@ Every list follows these, so one learnt is every one learnt:
 - **The keys under a list are its own.** Moving, `1`/`2` and the like,
   the same in every list, are not repeated there; tabs, `/`, `v`,
   `space` and the list's actions are.
+- **A row expands under itself.** A list whose rows say more than a line
+  (`long`) cuts each to one; `e` opens a block under the row, across the
+  terminal's width behind a bar - what `under` says of it in full, such
+  as a source's address, then the whole text - never in a column, which
+  is unreadable on a narrow terminal. A column whose values are long
+  (a location, a source) is cut, its whole in the block.
 - **`space` picks several rows, and nothing else.** Switching the row
   under the cursor - installed or not, on or off, always/on/off - is
   `enter`; a list whose `enter` opens the row says the default by `m`.

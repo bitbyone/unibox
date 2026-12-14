@@ -341,14 +341,14 @@ func TestARepositorysAboutIsOneLineUntilExpanded(t *testing.T) {
 	if len(got) < 4 || !strings.Contains(got[len(got)-2], "end.") || !strings.Contains(got[len(got)-1], "The web.") {
 		t.Fatalf("expanded, the whole of it shows, web after it: %s", v)
 	}
-	first := ansi.Strip(got[0])
-	at := lipgloss.Width(first[:strings.Index(first, "Access is")])
-	if at < 10 {
-		t.Fatalf("no ABOUT column: %q", got)
+	// The row stays one line; the whole of it stands in a block under it,
+	// across the width.
+	if !strings.HasSuffix(strings.TrimSpace(ansi.Strip(got[0])), "…") {
+		t.Fatalf("the row itself is cut: %q", got[0])
 	}
 	for _, l := range got[1 : len(got)-1] {
-		if plain := ansi.Strip(l); len(plain) < at || strings.TrimSpace(plain[:at]) != "" || plain[at] == ' ' {
-			t.Fatalf("a line of it left the ABOUT column: %q", l)
+		if !strings.HasPrefix(ansi.Strip(l), "     │ ") {
+			t.Fatalf("a line of it stands outside the block: %q", l)
 		}
 	}
 	if got := rowsOf(taskKeys(tm, "e").View()); len(got) != 2 {
@@ -370,7 +370,7 @@ func TestARepositorysLocationIsItsCheckoutAndExpandedItsForgeToo(t *testing.T) {
 	if !regexp.MustCompile(`web +/src/web +work`).MatchString(v) || !regexp.MustCompile(`api +https://forge.example.com/x/api.git +work .*The API\.`).MatchString(v) || strings.Contains(v, "x/web.git") {
 		t.Fatalf("%s", v)
 	}
-	if v := taskKeys(tm, "e").View(); !regexp.MustCompile(`(?m)^ +https://forge.example.com/x/web.git *$`).MatchString(ansi.Strip(v)) {
+	if v := taskKeys(tm, "e").View(); !regexp.MustCompile(`(?m)^ +│ https://forge.example.com/x/web.git *$`).MatchString(ansi.Strip(v)) {
 		t.Fatalf("%s", v)
 	}
 }

@@ -52,16 +52,16 @@ type listModel struct {
 	// under the cursor, as expanded keeps by its ID.
 	long     []string
 	expanded map[string]bool
-	// under, when set, is what each row expanded shows in column underCol
-	// beside its ABOUT: a repository's checkout and its forge address.
-	under    [][]string
-	underCol int
-	actions  []listAction
-	note     string
-	cursor   int
-	pending  *listAction
-	chosen   *listAction
-	done     bool
+	// under, when set, is what each row expanded shows above its ABOUT
+	// in full: a repository's checkout and its forge address, a skill's
+	// source.
+	under   [][]string
+	actions []listAction
+	note    string
+	cursor  int
+	pending *listAction
+	chosen  *listAction
+	done    bool
 	// width and height are the terminal's, once it says them.
 	width, height int
 	// context stands in the title's corner: where commands work.
@@ -684,9 +684,9 @@ func (m listModel) View() string {
 			for k, i := range visible {
 				long[k] = m.long[i]
 			}
-			var under []func(int) (int, []string)
+			var under []func(int) []string
 			if m.under != nil {
-				under = append(under, func(k int) (int, []string) { return m.underCol, m.under[visible[k]] })
+				under = append(under, func(k int) []string { return m.under[visible[k]] })
 			}
 			shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[visible[k]]] }, m.width, under...)
 			at = starts[min(m.cursor, len(starts)-1)]
@@ -951,7 +951,11 @@ func (m listModel) panels(visible []int, taken int) []string {
 		starts[k] = k
 	}
 	if m.long != nil {
-		shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[order[k]]] }, m.width)
+		var under []func(int) []string
+		if m.under != nil {
+			under = append(under, func(k int) []string { return m.under[order[k]] })
+		}
+		shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[order[k]]] }, m.width, under...)
 	}
 	at := len(upper) + m.cursor
 	if m.above {
