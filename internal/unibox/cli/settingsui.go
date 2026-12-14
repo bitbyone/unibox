@@ -69,7 +69,11 @@ func (o *options) settingsUI(cmd *cobra.Command) error {
 	build := func() (listModel, error) {
 		envs := sorted(o.manager.Config.Envs)
 		tab = min(tab, len(envs))
-		m := listModel{tabs: append([]string{"Global"}, envs...), tab: tab, header: []string{"", "SETTING", "VALUE", "FROM", "ABOUT"}, actions: []listAction{
+		mark := 0
+		if env := o.defaultEnv(); env != "" {
+			mark = slices.Index(envs, env) + 2
+		}
+		m := listModel{tabs: append([]string{"Global"}, envs...), tab: tab, tabMark: mark, header: []string{"", "SETTING", "VALUE", "FROM", "ABOUT"}, actions: []listAction{
 			{key: "enter", name: "change", help: "change"},
 			{key: "d", name: "default", help: "take the wider one"},
 			{key: "a", name: "add", help: "add a value", any: true},

@@ -33,9 +33,14 @@ type SandboxConfig struct {
 	// Secrets are tokens this sandbox takes apart from its env's other
 	// sandboxes, over its env's own and the global ones, as an env's are.
 	Secrets map[string]EnvSecret `yaml:"secrets,omitempty" json:"secrets,omitempty"`
+	// Skills say which skills this sandbox gets apart from its env's other
+	// sandboxes, over what its env says.
+	Skills map[string]Skill `yaml:"skills,omitempty" json:"skills,omitempty"`
 }
 
-func (s SandboxConfig) empty() bool { return len(s.Network) == 0 && len(s.Secrets) == 0 }
+func (s SandboxConfig) empty() bool {
+	return len(s.Network) == 0 && len(s.Secrets) == 0 && len(s.Skills) == 0
+}
 
 // HostRule allows or denies one host, over tcp unless Protocol says udp
 // or tcp,udp.

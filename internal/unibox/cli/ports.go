@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -154,7 +155,28 @@ name=HOST_PORT moves one of those.`, Example: "  unibox port add api 8080\n  uni
 		if err != nil {
 			return err
 		}
-		return o.portsUI(cmd, name)
+		if o.json || !o.interactive {
+			return o.portsUI(cmd, name)
+		}
+		// A tab for each sandbox, opening on -s's or the context's.
+		tabs := o.sandboxTabs(false)
+		tab := tabs.index(name)
+		if tab < 0 {
+			return o.portsUI(cmd, name)
+		}
+		for {
+			if tab < len(tabs.ids) {
+				name = tabs.ids[tab]
+			}
+			o.portTabs = &listTabs{set: tabs, tab: tab}
+			err := o.portsUI(cmd, name)
+			o.portTabs = nil
+			var turn tabSwitch
+			if !errors.As(err, &turn) {
+				return err
+			}
+			tab = turn.to
+		}
 	}
 	sandboxFlag(c, &sandbox)
 	return c
@@ -173,7 +195,10 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	if err != nil {
 		return err
 	}
-	if o.json || !o.interactive || !running {
+	tabs := o.portTabs
+	o.portTabs = nil
+	inTabs := tabs != nil && len(tabs.set.labels) > 1
+	if o.json || !o.interactive || !running && !inTabs {
 		if !o.json && o.interactive && !running {
 			fmt.Fprintf(o.log, "sandbox %s is not running; its ports can be switched once it runs (unibox resume, unibox sandbox shell)\n", name)
 		}
@@ -240,9 +265,17 @@ func (o *options) portsUI(cmd *cobra.Command, name string) error {
 	// The theme asks the terminal for its background; asked here, before
 	// the program reads keys, the answer is not taken for typing.
 	m.context = o.contextCorner()
+	m.stopped = !running
+	if inTabs {
+		m.tabs, m.tab, m.tabMark = tabs.set.labels, tabs.tab, tabs.set.mark+1
+	}
 	lipgloss.HasDarkBackground()
-	if _, err := tea.NewProgram(m, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(ctx)).Run(); err != nil {
+	out, err := tea.NewProgram(m, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(ctx)).Run()
+	if err != nil {
 		return err
+	}
+	if done := out.(portsModel); done.turned {
+		return tabSwitch{to: done.turnTo}
 	}
 	return o.listPorts(cmd, name)
 }

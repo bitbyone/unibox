@@ -136,7 +136,7 @@ sandbox's own rules to it later.`, Example: "  unibox network init\n  unibox net
 		if err != nil {
 			return err
 		}
-		return o.networkUI(cmd, name)
+		return o.inTabs(o.sandboxTabs(false), name, "network", func(id string) error { return o.networkUI(cmd, id) })
 	}
 	sandboxFlag(c, &sandbox)
 	return c

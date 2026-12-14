@@ -44,6 +44,14 @@ type portsModel struct {
 	width, height int
 	// context stands in the title's corner: where commands work.
 	context string
+	// tabs are each sandbox, tab the one shown, tabMark the context's;
+	// turned says the list ended to show turnTo. running says the
+	// sandbox runs, so its ports switch.
+	tabs         []string
+	tab, tabMark int
+	turned       bool
+	turnTo       int
+	stopped      bool
 }
 
 type portsSwitched struct {
@@ -71,6 +79,10 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.adding > 0 {
 			return m.add(msg)
 		}
+		if to := tabKey(msg.String(), len(m.tabs), m.tab, true); to >= 0 && !m.busy {
+			m.turned, m.turnTo = true, to
+			return m, tea.Quit
+		}
 		switch msg.String() {
 		case "ctrl+c", "q", "esc", "enter":
 			m.done = true
@@ -79,10 +91,6 @@ func (m portsModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = max(m.cursor-1, 0)
 		case "down", "j":
 			m.cursor = min(m.cursor+1, max(len(m.rows)-1, 0))
-		case "left", "h":
-			return m.turn(func(bool) bool { return false })
-		case "right", "l":
-			return m.turn(func(bool) bool { return true })
 		case " ", "x":
 			return m.turn(func(on bool) bool { return !on })
 		case "d":
@@ -207,6 +215,10 @@ func (m portsModel) turn(to func(bool) bool) (tea.Model, tea.Cmd) {
 	if m.busy || len(m.rows) == 0 {
 		return m, nil
 	}
+	if m.stopped {
+		m.err, m.note = nil, "sandbox "+m.sandbox+" is not running; its ports switch once it runs (unibox resume, unibox sandbox shell)"
+		return m, nil
+	}
 	row := m.rows[m.cursor]
 	on := to(row.On)
 	if on == row.On {
@@ -220,17 +232,25 @@ func (m portsModel) turn(to func(bool) bool) (tea.Model, tea.Cmd) {
 }
 
 func (m portsModel) View() string {
-	if m.done {
+	if m.done || m.turned {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n%s\n", titleLine(listTitle.Render("Ports of sandbox "+m.sandbox+", until it next starts"), m.context, m.width), noticeLine(m.width))
+	title := listTitle.Render("Ports of sandbox " + m.sandbox + ", until it next starts")
+	if len(m.tabs) > 1 {
+		title = tabsTitle("Ports", m.tabs, m.tab, m.tabMark-1, m.width, m.context)
+	}
+	fmt.Fprintf(&b, "%s\n%s\n", titleLine(title, m.context, m.width), noticeLine(m.width))
 	nameW, specW, startW, urlW := 4, 7, 0, 0
 	url := func(r unibox.PortState) string { return cmp.Or(strings.Join(portURLs(r), " "), "-") }
 	for _, r := range m.rows {
 		nameW, specW, startW, urlW = max(nameW, len(r.Name)), max(specW, len(r.Spec)), max(startW, len(atStart(r))), max(urlW, len(url(r)))
 	}
-	keys := helpLines(m.width, "↑/↓ j/k", "move", "←/h", "off", "→/l", "on", "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "enter/q", "done")
+	tabKeys := []string{}
+	if len(m.tabs) > 1 {
+		tabKeys = []string{"←/→ h/l", "tab"}
+	}
+	keys := helpLines(m.width, append(append([]string{"↑/↓ j/k", "move"}, tabKeys...), "space", "switch", "m", "on another host port", "d", "on/off at start", "a", "add yours", "r", "forget yours", "enter/q", "done")...)
 	// The title, the lines of how many more, the blank one, the note, the
 	// keys and the line the cursor is left on take the rest.
 	first, end := rowWindow(len(m.rows), m.cursor, listRoom(m.height, len(keys)+8))

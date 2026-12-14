@@ -313,7 +313,7 @@ at once, asking nothing, and printed (--json for tools).`, RunE: func(cmd *cobra
 		if err != nil {
 			return err
 		}
-		return o.repoUI(cmd, name)
+		return o.inTabs(o.envTabs(false), name, "repositories", func(id string) error { return o.repoUI(cmd, id) })
 	}
 	return c
 }

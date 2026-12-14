@@ -56,10 +56,12 @@ instructions: |                   # yours for every task's agents
   Answer in Czech.
 skills:                           # yours, for every env
   notes: {url: ~/.config/unibox/skills/notes}
+skill_sources:                    # repositories of skills of yours, offered to every env
+  mine: {url: https://github.com/jdoe/agent-skills.git, path: skills}
   pdf: {url: https://github.com/anthropics/skills.git, path: skills/pdf, install: yes}
 env_repos:                        # yours for every env of one env repository:
   github.com/acme/agent-envs:     # its host and path, or a checkout's path
-    repos:                        # ports, repos, skills and instructions, as above
+    repos:                        # ports, repos, skills, skill_sources and instructions, as above
       spec: https://github.com/acme/spec.git
     instructions: |
       Tickets are in Jira project ACME.
@@ -67,6 +69,8 @@ sandboxes:                        # one sandbox's own, dropped with it
   personal:
     secrets:                      # its tokens, over its env's and the global ones
       github: {command: pass github-personal}
+    skills:                       # what it gets apart from its env's other sandboxes
+      probe: {install: yes}
   dev:
     network:                      # unibox network rules
       - allow: jitpack.io

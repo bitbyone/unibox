@@ -327,6 +327,32 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 	if err != nil {
 		return nil, nil, err
 	}
+	// The person's sources, offered as the team's are: a repository of
+	// theirs, or a directory of this machine.
+	for _, layer := range c.yourLayers(ec) {
+		for _, k := range sortedKeys(layer.SkillSources) {
+			src := layer.SkillSources[k]
+			if err := ValidName(k); err != nil {
+				return nil, nil, fmt.Errorf("config.yaml: skill source %q: %w", k, err)
+			}
+			if src.URL == "" {
+				return nil, nil, fmt.Errorf("config.yaml: skill source %s needs the url of a git repository, or a directory of this machine", k)
+			}
+			if err := skillLocation(src.URL, src.Path); err != nil {
+				return nil, nil, fmt.Errorf("config.yaml: skill source %s: %w", k, err)
+			}
+			local := localAddress(src.URL)
+			if local {
+				dir, err := ExpandPath(src.URL)
+				if err != nil {
+					return nil, nil, err
+				}
+				src.URL, src.Ref = filepath.Join(dir, filepath.FromSlash(src.Path)), ""
+				src.Path = ""
+			}
+			sources[k], sourceFrom[k], localSource[k] = src, layer.from, local
+		}
+	}
 	for _, k := range sortedKeys(sources) {
 		src := sources[k]
 		root := src.URL
@@ -367,6 +393,39 @@ func (c Config) envSkills(ec EnvConfig) (map[string]EnvSkill, map[string]SkillSo
 		out[name] = s
 	}
 	return out, sources, nil
+}
+
+// GlobalSkills are the person's skills for every env and what their
+// sources for every env offer, as an env with nothing of its own has them.
+func (c Config) GlobalSkills() (map[string]EnvSkill, error) {
+	skills, _, err := c.envSkills(EnvConfig{})
+	return skills, err
+}
+
+// SandboxSkills are the skills a sandbox gets or is offered: its env's,
+// with what the person says for the sandbox alone over them.
+func (c Config) SandboxSkills(env Env, sandbox string) (map[string]EnvSkill, error) {
+	out := maps.Clone(env.Skills)
+	own := c.Sandboxes[sandbox].Skills
+	if len(own) == 0 {
+		return out, nil
+	}
+	if out == nil {
+		out = map[string]EnvSkill{}
+	}
+	if err := layerSkills(out, own, env.SkillSources, FromYoursSandbox); err != nil {
+		return nil, fmt.Errorf("config.yaml: sandbox %s: %w", sandbox, err)
+	}
+	for name, s := range out {
+		if s.Dir == "" && s.URL != "" {
+			s.Dir = c.paths.skillDir(s)
+			if s.Description == "" && s.Dir != "" {
+				s.Description = SkillDescription(s.Dir)
+			}
+			out[name] = s
+		}
+	}
+	return out, nil
 }
 
 // known says whether the paths are unibox's, rather than a configuration
@@ -776,7 +835,7 @@ func (p Paths) CopySkill(name, from string) (string, error) {
 
 // updateSkills changes the person's skills in config.yaml in the scope s
 // says, and checks every env's skills still read.
-func (m *Manager) updateSkills(s Scope, change func(skills map[string]Skill) error) error {
+func (m *Manager) updateSkills(s Scope, change func(skills map[string]Skill, sources map[string]SkillSource) error) error {
 	lock, err := LockFile(filepath.Join(m.Paths.Config, "config.lock"), false, true)
 	if err != nil {
 		return err
@@ -788,40 +847,46 @@ func (m *Manager) updateSkills(s Scope, change func(skills map[string]Skill) err
 	}
 	c.Envs = maps.Clone(c.Envs)
 	c.EnvRepos = maps.Clone(c.EnvRepos)
-	skills, key := c.Skills, ""
+	skills, sources, key := c.Skills, c.SkillSources, ""
 	if s.Env != "" {
 		ec, ok := c.Envs[s.Env]
 		if !ok {
 			return Fail(4, "env_not_found", "there is no env %s; unibox env ls lists them", s.Env)
 		}
-		skills = ec.Skills
+		skills, sources = ec.Skills, ec.SkillSources
 		if s.EnvRepo {
 			if key, err = c.EnvRepoOf(s.Env); err != nil {
 				return err
 			}
-			skills = c.EnvRepos[key].Skills
+			skills, sources = c.EnvRepos[key].Skills, c.EnvRepos[key].SkillSources
 		}
 	}
-	skills = maps.Clone(skills)
+	skills, sources = maps.Clone(skills), maps.Clone(sources)
 	if skills == nil {
 		skills = map[string]Skill{}
 	}
-	if err := change(skills); err != nil {
+	if sources == nil {
+		sources = map[string]SkillSource{}
+	}
+	if err := change(skills, sources); err != nil {
 		return err
 	}
 	if len(skills) == 0 {
 		skills = nil
 	}
+	if len(sources) == 0 {
+		sources = nil
+	}
 	switch {
 	case s.Env == "":
-		c.Skills = skills
+		c.Skills, c.SkillSources = skills, sources
 	case s.EnvRepo:
 		er := c.EnvRepos[key]
-		er.Skills = skills
+		er.Skills, er.SkillSources = skills, sources
 		c.setEnvRepo(key, er)
 	default:
 		ec := c.Envs[s.Env]
-		ec.Skills = skills
+		ec.Skills, ec.SkillSources = skills, sources
 		c.Envs[s.Env] = ec
 	}
 	c.paths = m.Paths
@@ -852,7 +917,7 @@ func (m *Manager) SetSkill(s Scope, name string, skill Skill) error {
 			return fmt.Errorf("%s has no SKILL.md; a skill is a directory with one", skill.URL)
 		}
 	}
-	return m.updateSkills(s, func(skills map[string]Skill) error {
+	return m.updateSkills(s, func(skills map[string]Skill, _ map[string]SkillSource) error {
 		was := skills[name]
 		if skill.URL != "" {
 			was.URL, was.Path, was.Ref, was.Source = skill.URL, skill.Path, skill.Ref, ""
@@ -874,7 +939,7 @@ func (m *Manager) SetSkill(s Scope, name string, skill Skill) error {
 // RemoveSkill forgets a skill of the person's in the scope s says, or
 // their switch of a team's.
 func (m *Manager) RemoveSkill(s Scope, name string) error {
-	return m.updateSkills(s, func(skills map[string]Skill) error {
+	return m.updateSkills(s, func(skills map[string]Skill, _ map[string]SkillSource) error {
 		if _, ok := skills[name]; !ok {
 			return fmt.Errorf("your config.yaml names no skill %s %s; unibox skill ls says where each comes from", name, scopeWords(s))
 		}
@@ -886,7 +951,7 @@ func (m *Manager) RemoveSkill(s Scope, name string) error {
 // SetSkillInstall says whether the env's sandboxes get a skill, for the
 // person, in the scope s says; nil takes their say back.
 func (m *Manager) SetSkillInstall(s Scope, name string, install *bool) error {
-	return m.updateSkills(s, func(skills map[string]Skill) error {
+	return m.updateSkills(s, func(skills map[string]Skill, _ map[string]SkillSource) error {
 		mine, had := skills[name]
 		if !had && install == nil {
 			return nil
@@ -909,4 +974,81 @@ func scopeWords(s Scope) string {
 		return "for the env repo of env " + s.Env
 	}
 	return "for env " + s.Env
+}
+
+// SetSkillSource names a repository of skills of the person's - a git
+// repository, or a directory of this machine - in the scope s says, its
+// skills offered to the envs it reaches.
+func (m *Manager) SetSkillSource(s Scope, name string, src SkillSource) error {
+	if err := ValidName(name); err != nil {
+		return err
+	}
+	if localAddress(src.URL) {
+		dir, err := ExpandPath(src.URL)
+		if err != nil {
+			return err
+		}
+		if !isDir(filepath.Join(dir, filepath.FromSlash(src.Path))) {
+			return fmt.Errorf("%s is no directory of this machine", src.URL)
+		}
+	}
+	return m.updateSkills(s, func(_ map[string]Skill, sources map[string]SkillSource) error {
+		sources[name] = src
+		return nil
+	})
+}
+
+// RemoveSkillSource forgets a repository of skills of the person's in the
+// scope s says.
+func (m *Manager) RemoveSkillSource(s Scope, name string) error {
+	return m.updateSkills(s, func(_ map[string]Skill, sources map[string]SkillSource) error {
+		if _, ok := sources[name]; !ok {
+			return fmt.Errorf("your config.yaml names no skill source %s %s", name, scopeWords(s))
+		}
+		delete(sources, name)
+		return nil
+	})
+}
+
+// SetSandboxSkillInstall says whether one sandbox gets a skill, apart from
+// its env's other sandboxes; nil takes the person's say for it back.
+func (m *Manager) SetSandboxSkillInstall(sandbox, name string, install *bool) error {
+	lock, err := LockFile(filepath.Join(m.Paths.Config, "config.lock"), false, true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	c, err := m.Paths.LoadConfig()
+	if err != nil {
+		return err
+	}
+	c.Sandboxes = maps.Clone(c.Sandboxes)
+	if c.Sandboxes == nil {
+		c.Sandboxes = map[string]SandboxConfig{}
+	}
+	sc := c.Sandboxes[sandbox]
+	sc.Skills = maps.Clone(sc.Skills)
+	if sc.Skills == nil {
+		sc.Skills = map[string]Skill{}
+	}
+	mine := sc.Skills[name]
+	mine.Install = install
+	if mine == (Skill{}) {
+		delete(sc.Skills, name)
+	} else {
+		sc.Skills[name] = mine
+	}
+	if len(sc.Skills) == 0 {
+		sc.Skills = nil
+	}
+	if sc.empty() {
+		delete(c.Sandboxes, sandbox)
+	} else {
+		c.Sandboxes[sandbox] = sc
+	}
+	if err := m.Paths.SaveConfig(c); err != nil {
+		return err
+	}
+	m.Config = c
+	return nil
 }

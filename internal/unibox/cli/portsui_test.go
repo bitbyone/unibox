@@ -84,7 +84,7 @@ func TestDSaysWhetherANamedPortIsOnAtStartForThePerson(t *testing.T) {
 	}
 }
 
-func TestPortsAreSwitchedWhereTheyStandWithArrowsAndHL(t *testing.T) {
+func TestPortsAreSwitchedWithSpaceAndTheArrowsTurnTabs(t *testing.T) {
 	t.Parallel()
 	rows := []unibox.PortState{{Name: "api", Spec: "8080:8080", Named: true, On: true}, {Name: "vite", Spec: "5173:5173", Named: true}}
 	calls := []string{}
@@ -101,11 +101,10 @@ func TestPortsAreSwitchedWhereTheyStandWithArrowsAndHL(t *testing.T) {
 		return append([]unibox.PortState(nil), rows...), "ports of sandbox dev: " + key, nil
 	}}
 	press := func(key string) { t.Helper(); pressPort(&m, key) }
-	// l on a port that is on asks nothing; h switches it off.
-	press("l")
-	press("h")
+	// Space switches the port under the cursor.
+	press(" ")
 	press("j")
-	press("l")
+	press(" ")
 	press("j") // past the last stays on it
 	if len(calls) != 2 || calls[0] != "api off" || calls[1] != "vite on" || m.cursor != 1 || m.rows[0].On || !m.rows[1].On {
 		t.Fatalf("%v %d %+v", calls, m.cursor, m.rows)
@@ -122,6 +121,12 @@ func TestPortsAreSwitchedWhereTheyStandWithArrowsAndHL(t *testing.T) {
 	press("enter")
 	if !m.done || m.View() != "" {
 		t.Fatal("enter did not end it")
+	}
+	// With a tab for each sandbox, the arrows turn to another.
+	tabbed := portsModel{sandbox: "dev", tabs: []string{"dev", "web"}, rows: rows}
+	pressPort(&tabbed, "l")
+	if !tabbed.turned || tabbed.turnTo != 1 || len(calls) != 3 {
+		t.Fatalf("%+v %v", tabbed, calls)
 	}
 }
 

@@ -65,6 +65,8 @@ const (
 	FromYoursAll     = "yours-all"
 	FromYoursEnvRepo = "yours-env-repo"
 	FromYours        = "yours"
+	// FromYoursSandbox is the person's say for one sandbox alone.
+	FromYoursSandbox = "yours-sandbox"
 	// FromProject is a port a repository of a task names in its own
 	// .unibox.yaml.
 	FromProject = "project"
@@ -73,7 +75,7 @@ const (
 // IsYours says whether a layer is the person's config.yaml rather than a
 // team's file.
 func IsYours(from string) bool {
-	return from == FromYoursAll || from == FromYoursEnvRepo || from == FromYours
+	return from == FromYoursAll || from == FromYoursEnvRepo || from == FromYours || from == FromYoursSandbox
 }
 
 // yourLayer is one scope of the person's config.yaml as an env gets it.
@@ -95,9 +97,9 @@ func (c Config) yourLayers(ec EnvConfig) []yourLayer {
 		}
 	}
 	return []yourLayer{
-		{FromYoursAll, EnvRepoConfig{Ports: c.Ports, Repos: c.Repos, Instructions: c.Instructions, Skills: c.Skills}},
+		{FromYoursAll, EnvRepoConfig{Ports: c.Ports, Repos: c.Repos, Instructions: c.Instructions, Skills: c.Skills, SkillSources: c.SkillSources}},
 		{FromYoursEnvRepo, repo},
-		{FromYours, EnvRepoConfig{Ports: ec.Ports, Repos: ec.Repos, Instructions: ec.Instructions, Skills: ec.Skills}},
+		{FromYours, EnvRepoConfig{Ports: ec.Ports, Repos: ec.Repos, Instructions: ec.Instructions, Skills: ec.Skills, SkillSources: ec.SkillSources}},
 	}
 }
 

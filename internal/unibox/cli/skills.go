@@ -132,17 +132,27 @@ remove yours, or update them.`, Example: "  unibox skill ls\n  unibox skill add 
 		}
 		return o.manager.Config.LoadEnv(name)
 	}
-	ls := &cobra.Command{Use: "ls", Args: cobra.NoArgs, Short: "List an env's skills, whether each is installed and where it comes from", RunE: func(cmd *cobra.Command, args []string) error {
+	var lsSandbox string
+	ls := &cobra.Command{Use: "ls", Args: cobra.NoArgs, Short: "List an env's skills, or a sandbox's, whether each is installed and where it comes from", RunE: func(cmd *cobra.Command, args []string) error {
+		if lsSandbox != "" && envFlag == "" {
+			envFlag = o.sandboxEnv(lsSandbox)
+		}
 		env, err := load(cmd)
 		if err != nil {
 			return err
 		}
+		all := env.Skills
+		if lsSandbox != "" {
+			if all, err = o.manager.Config.SandboxSkills(env, lsSandbox); err != nil {
+				return err
+			}
+		}
 		skills := []unibox.EnvSkill{}
-		for _, name := range skillOrder(env.Skills) {
-			skills = append(skills, env.Skills[name])
+		for _, name := range skillOrder(all) {
+			skills = append(skills, all[name])
 		}
 		if o.json {
-			return o.write(map[string]any{"api_version": api.Version, "env": env.Name, "skills": skills})
+			return o.write(map[string]any{"api_version": api.Version, "env": env.Name, "sandbox": lsSandbox, "skills": skills})
 		}
 		if len(skills) == 0 {
 			fmt.Fprintf(o.output, "env %s has no skills; unibox skill add adds one, unibox skill import takes one an agent of this machine has\n", env.Name)
@@ -155,6 +165,7 @@ remove yours, or update them.`, Example: "  unibox skill ls\n  unibox skill add 
 		}
 		return w.Flush()
 	}}
+	ls.Flags().StringVarP(&lsSandbox, "sandbox", "s", "", "List what this sandbox gets, with what you say for it alone")
 	var add unibox.Skill
 	var addInstall string
 	var addEvery, addEnvRepo bool
@@ -236,11 +247,11 @@ A skill of the team's named again is yours from then on, where you say.`, Exampl
 	rm.Flags().BoolVar(&rmEnvRepo, "env-repo", false, "Forget the one named for every env of this env's repository")
 	rm.MarkFlagsMutuallyExclusive("every-env", "env-repo")
 	var instEvery, instEnvRepo bool
-	install := &cobra.Command{Use: "install name yes|no|-", Args: cobra.ExactArgs(2), Short: "Say whether the env's sandboxes get a skill, for you", RunE: func(cmd *cobra.Command, args []string) error {
-		scope, err := o.repoScope(envFlag, instEvery, instEnvRepo)
-		if err != nil {
-			return err
-		}
+	var instSandbox string
+	install := &cobra.Command{Use: "install name yes|no|-", Args: cobra.ExactArgs(2), Short: "Say whether the env's sandboxes, or one of them, get a skill, for you", Long: `Say whether a skill is installed: for the env's sandboxes, with -s for
+one sandbox alone - over what its env says, to try a skill in one of two -
+with -g for every env, or with --env-repo for every env of the env's
+repository. - takes your say there back.`, RunE: func(cmd *cobra.Command, args []string) error {
 		var on *bool
 		if args[1] != "-" {
 			v, ok := yesOrNo(args[1])
@@ -248,6 +259,40 @@ A skill of the team's named again is yours from then on, where you say.`, Exampl
 				return fmt.Errorf("say yes, no, or - to take your say back, not %s", args[1])
 			}
 			on = &v
+		}
+		said := "as the layers beneath say"
+		if on != nil {
+			said = map[bool]string{true: "installed", false: "not installed"}[*on]
+		}
+		if instSandbox != "" {
+			if instEvery || instEnvRepo || envFlag != "" {
+				return fmt.Errorf("-s is one sandbox; leave out -e, -g and --env-repo")
+			}
+			envName := o.sandboxEnv(instSandbox)
+			if envName == "" {
+				return fmt.Errorf("sandbox %s not found; unibox sandbox ls lists them", instSandbox)
+			}
+			env, err := o.manager.Config.LoadEnv(envName)
+			if err != nil {
+				return err
+			}
+			if all, err := o.manager.Config.SandboxSkills(env, instSandbox); err == nil {
+				if _, ok := all[args[0]]; !ok {
+					return fmt.Errorf("sandbox %s has no skill %s; unibox skill ls -s %s lists them", instSandbox, args[0], instSandbox)
+				}
+			}
+			if err := o.manager.SetSandboxSkillInstall(instSandbox, args[0], on); err != nil {
+				return err
+			}
+			if err := o.success(fmt.Sprintf("skill %s is %s for sandbox %s", args[0], said, instSandbox)); err != nil {
+				return err
+			}
+			o.syncSandboxSkillsNow(cmd, instSandbox)
+			return nil
+		}
+		scope, err := o.repoScope(envFlag, instEvery, instEnvRepo)
+		if err != nil {
+			return err
 		}
 		if scope.Env != "" {
 			env, err := o.manager.Config.LoadEnv(scope.Env)
@@ -264,10 +309,6 @@ A skill of the team's named again is yours from then on, where you say.`, Exampl
 		if err := o.reloadConfig(); err != nil {
 			return err
 		}
-		said := "as the layers beneath say"
-		if on != nil {
-			said = map[bool]string{true: "installed", false: "not installed"}[*on]
-		}
 		if err := o.success(fmt.Sprintf("skill %s is %s %s", args[0], said, o.scopeText(scope))); err != nil {
 			return err
 		}
@@ -276,6 +317,7 @@ A skill of the team's named again is yours from then on, where you say.`, Exampl
 	}}
 	install.Flags().BoolVarP(&instEvery, "every-env", "g", false, "Say it for every env")
 	install.Flags().BoolVar(&instEnvRepo, "env-repo", false, "Say it for every env of this env's repository")
+	install.Flags().StringVarP(&instSandbox, "sandbox", "s", "", "Say it for this sandbox alone")
 	install.MarkFlagsMutuallyExclusive("every-env", "env-repo")
 	var newEvery, newEnvRepo, newNoEdit bool
 	newCmd := &cobra.Command{Use: "new name", Args: cobra.ExactArgs(1), Short: "Write a skill of your own, and edit it", Long: `Write a skill of your own in unibox's configuration directory (skills/
@@ -342,6 +384,7 @@ the team's to change - unibox skill rm takes your copy back.`, RunE: func(cmd *c
 		return nil
 	}}
 	var impEvery, impEnvRepo bool
+	var impInstall string
 	imp := &cobra.Command{Use: "import [name...]", Short: "Take skills the agents of this machine have, or list them", Long: `List the skills the agents of this machine have - in ~/.agents/skills,
 ~/.claude/skills, ~/.config/opencode/skills, ~/.copilot/skills,
 ~/.codex/skills, ~/.cursor/skills and ~/.factory/skills, the first copy of
@@ -373,7 +416,15 @@ starts, so editing it on this machine reaches the sandboxes too.`, RunE: func(cm
 			if i < 0 {
 				return fmt.Errorf("no agent of this machine has a skill %s; unibox skill import lists them", name)
 			}
-			if err := o.manager.SetSkill(scope, name, unibox.Skill{URL: tildePath(host[i].Dir)}); err != nil {
+			skill := unibox.Skill{URL: tildePath(host[i].Dir)}
+			if impInstall != "" {
+				on, ok := yesOrNo(impInstall)
+				if !ok {
+					return fmt.Errorf("--install is yes or no")
+				}
+				skill.Install = &on
+			}
+			if err := o.manager.SetSkill(scope, name, skill); err != nil {
 				return err
 			}
 		}
@@ -385,6 +436,7 @@ starts, so editing it on this machine reaches the sandboxes too.`, RunE: func(cm
 	}}
 	imp.Flags().BoolVarP(&impEvery, "every-env", "g", false, "Take them for every env")
 	imp.Flags().BoolVar(&impEnvRepo, "env-repo", false, "Take them for every env of this env's repository")
+	imp.Flags().StringVar(&impInstall, "install", "", "yes or no (default yes)")
 	imp.MarkFlagsMutuallyExclusive("every-env", "env-repo")
 	update := &cobra.Command{Use: "update", Args: cobra.NoArgs, Short: "Fetch the repositories the env's skills come from, and give its running sandboxes the new skills", RunE: func(cmd *cobra.Command, args []string) error {
 		name, err := o.envName(envFlag)
@@ -415,18 +467,114 @@ starts, so editing it on this machine reaches the sandboxes too.`, RunE: func(cm
 		o.syncSkillsNow(cmd, unibox.Scope{Env: name})
 		return nil
 	}}
-	c.AddCommand(ls, addCmd, rm, install, newCmd, edit, imp, update)
+	c.AddCommand(ls, addCmd, rm, install, newCmd, edit, imp, update, o.skillSourceCommand(&envFlag))
+	var sandboxFlagValue string
+	c.Flags().StringVarP(&sandboxFlagValue, "sandbox", "s", "", "Sandbox whose tab the list opens on (default: UNIBOX_SANDBOX or the context's, when of the env)")
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		if o.json || !o.interactive {
 			return o.runStep(cmd, append([]string{"skill", "ls"}, envArgs(envFlag)...)...)
 		}
-		name, err := o.envName(envFlag)
+		name, err := o.secretEnv(envFlag, sandboxFlagValue)
 		if err != nil {
 			return err
 		}
-		return o.skillUI(cmd, name)
+		env, err := o.manager.Config.LoadEnv(name)
+		if err != nil {
+			return err
+		}
+		// Your skills for every env, then a tab for each sandbox of an env.
+		tabs := o.pairTabs(true)
+		start := name + "/" + o.secretSandbox(env, sandboxFlagValue)
+		if !slices.Contains(tabs.ids, start) {
+			start = name + "/"
+		}
+		return o.inTabs(tabs, start, "skills", func(id string) error { return o.skillUI(cmd, id) })
 	}
 	return c
+}
+
+// skillSourceCommand names and forgets the person's repositories of
+// skills, whose skills every env it reaches offers.
+func (o *options) skillSourceCommand(envFlag *string) *cobra.Command {
+	c := &cobra.Command{Use: "source", Short: "Name or forget a repository of skills of yours, offered to the envs as the team's are"}
+	var src unibox.SkillSource
+	var every, envRepo bool
+	add := &cobra.Command{Use: "add name url|owner/repo|directory", Args: cobra.ExactArgs(2), Short: "Name a repository of skills, or a directory of them, whose skills the envs offer", RunE: func(cmd *cobra.Command, args []string) error {
+		scope, err := o.repoScope(*envFlag, every, envRepo)
+		if err != nil {
+			return err
+		}
+		s := src
+		if p, err := unibox.ExpandPath(args[1]); err == nil && isDirectory(p) {
+			s.URL = tildePath(p)
+		} else if s.URL, err = skillAddress(args[1]); err != nil {
+			return err
+		}
+		if err := o.manager.SetSkillSource(scope, args[0], s); err != nil {
+			return err
+		}
+		if err := o.reloadConfig(); err != nil {
+			return err
+		}
+		if !localSkillAddress(s.URL) {
+			if err := o.fetchFor(cmd, scope); err != nil {
+				return err
+			}
+		}
+		return o.success(fmt.Sprintf("skill source %s offers its skills %s; unibox skill installs them", args[0], o.scopeText(scope)))
+	}}
+	add.Flags().StringVar(&src.Path, "path", "", "The directory of its skills in the repository")
+	add.Flags().StringVar(&src.Ref, "ref", "", "Branch, tag or commit (default: the repository's default branch)")
+	add.Flags().StringVar(&src.Description, "description", "", "What it is")
+	add.Flags().BoolVarP(&every, "every-env", "g", false, "Name it for every env")
+	add.Flags().BoolVar(&envRepo, "env-repo", false, "Name it for every env of this env's repository")
+	add.MarkFlagsMutuallyExclusive("every-env", "env-repo")
+	var rmEvery, rmEnvRepo bool
+	rm := &cobra.Command{Use: "rm name", Args: cobra.ExactArgs(1), Short: "Forget a repository of skills of yours", RunE: func(cmd *cobra.Command, args []string) error {
+		scope, err := o.repoScope(*envFlag, rmEvery, rmEnvRepo)
+		if err != nil {
+			return err
+		}
+		if err := o.manager.RemoveSkillSource(scope, args[0]); err != nil {
+			return err
+		}
+		if err := o.success(fmt.Sprintf("forgot skill source %s %s", args[0], o.scopeText(scope))); err != nil {
+			return err
+		}
+		o.syncSkillsNow(cmd, scope)
+		return nil
+	}}
+	rm.Flags().BoolVarP(&rmEvery, "every-env", "g", false, "Forget the one named for every env")
+	rm.Flags().BoolVar(&rmEnvRepo, "env-repo", false, "Forget the one named for every env of this env's repository")
+	rm.MarkFlagsMutuallyExclusive("every-env", "env-repo")
+	c.AddCommand(add, rm)
+	return c
+}
+
+func localSkillAddress(u string) bool {
+	return strings.HasPrefix(u, "/") || strings.HasPrefix(u, "~") || strings.HasPrefix(u, ".") || filepath.IsAbs(u)
+}
+
+// syncSandboxSkillsNow gives a running sandbox its skills at once.
+func (o *options) syncSandboxSkillsNow(cmd *cobra.Command, sandbox string) {
+	if o.manager.SBX == nil || !o.manager.SBX.Present() {
+		return
+	}
+	if err := o.reloadConfig(); err != nil {
+		return
+	}
+	var synced []unibox.SyncedSkills
+	_ = o.working("giving sandbox "+sandbox+" its skills", func() error {
+		synced = o.manager.SyncSandboxSkills(cmd.Context(), sandbox)
+		return nil
+	})
+	for _, s := range synced {
+		if s.Err != nil {
+			fmt.Fprintf(o.log, "warning: %v\n", s.Err)
+			continue
+		}
+		fmt.Fprintf(o.log, "sandbox %s has its skills now; an agent running there may need starting again to read them\n", s.Sandbox)
+	}
 }
 
 func indexOfHostSkill(host []unibox.HostSkill, name string) int {
@@ -556,101 +704,185 @@ func (o *options) editSkill(file string) error {
 	return nil
 }
 
-// skillUI is unibox skill at a terminal: an env's skills and those of the
-// agents of this machine not taken yet, to switch, add, write, edit,
-// take, remove or update.
-func (o *options) skillUI(cmd *cobra.Command, envName string) error {
+// skillWhy says who has a skill installed, or not.
+func skillWhy(s unibox.EnvSkill) string {
+	switch s.InstallFrom {
+	case unibox.FromYoursSandbox:
+		return "this sandbox"
+	case unibox.FromYours:
+		return "yours · env"
+	case unibox.FromYoursEnvRepo:
+		return "yours · env repo"
+	case unibox.FromYoursAll:
+		return "yours · every env"
+	case unibox.FromRepo, unibox.FromEnv:
+		if s.Offered {
+			return "offered by " + s.Source
+		}
+		return "team"
+	}
+	if s.Offered {
+		return "offered by " + s.Source
+	}
+	return "-"
+}
+
+// skillUI is unibox skill at a terminal, a tab's: id is "" for your
+// skills of every env, else <env>/<sandbox> - the sandbox "" for an env
+// with none made yet. What is installed stands above what may be: the
+// skills named and offered not installed, and those of the agents of this
+// machine not taken yet. Space installs or uninstalls for the tab - the
+// sandbox, or every env - E for every sandbox of the env, G for every
+// env.
+func (o *options) skillUI(cmd *cobra.Command, id string) error {
 	const hostPrefix = "host:"
+	envName, sandbox, _ := strings.Cut(id, "/")
 	fetched := false
-	build := func() (listModel, error) {
-		if err := o.reloadConfig(); err != nil {
-			return listModel{}, err
+	read := func() (map[string]unibox.EnvSkill, unibox.Env, error) {
+		if envName == "" {
+			skills, err := o.manager.Config.GlobalSkills()
+			return skills, unibox.Env{}, err
 		}
 		env, err := o.manager.Config.LoadEnv(envName)
 		if err != nil {
-			return listModel{}, err
+			return nil, env, err
 		}
-		// The team's sources are fetched once, as the list is first drawn.
+		// The sources are fetched once, as the list is first drawn.
 		if !fetched {
 			fetched = true
 			if errs := o.manager.FetchSkills(cmd.Context(), env, false); len(errs) == 0 {
 				if env, err = o.manager.Config.LoadEnv(envName); err != nil {
-					return listModel{}, err
+					return nil, env, err
 				}
 			}
 		}
-		m := listModel{title: "skills of env " + envName, header: []string{"SKILL", "INSTALL", "FROM", "SOURCE", "ABOUT"}, actions: []listAction{
-			{key: " ", name: "install", help: "install yes/no"},
+		if sandbox == "" {
+			return env.Skills, env, nil
+		}
+		skills, err := o.manager.Config.SandboxSkills(env, sandbox)
+		return skills, env, err
+	}
+	title := "your skills for every env"
+	switch {
+	case sandbox != "":
+		title = "skills of sandbox " + sandbox
+	case envName != "":
+		title = "skills of env " + envName
+	}
+	build := func() (listModel, error) {
+		if err := o.reloadConfig(); err != nil {
+			return listModel{}, err
+		}
+		skills, env, err := read()
+		if err != nil {
+			return listModel{}, err
+		}
+		m := listModel{title: title, header: []string{"", "SKILL", "WHY", "SOURCE", "ABOUT"}, actions: []listAction{
+			{key: " ", name: "install", help: "install/uninstall"},
+			{key: "E", name: "install-env", help: "for the env"},
+			{key: "G", name: "install-every", help: "for every env"},
 			{key: "a", name: "add", help: "add", any: true},
 			{key: "n", name: "new", help: "write new", any: true},
 			{key: "o", name: "edit", help: "edit"},
-			{key: "i", name: "import", help: "take from host"},
+			{key: "s", name: "source", help: "add a source", any: true},
 			{key: "d", name: "rm", help: "remove yours", confirm: "forget skill %s?"},
 			{key: "u", name: "update", help: "update", any: true},
-		}, ownLeave: true}
-		for _, name := range skillOrder(env.Skills) {
-			s := env.Skills[name]
-			inst := skillInstallText(s)
+		}, ownLeave: true, upperLabel: "installed", lowerLabel: "to install from", upperEmpty: "nothing yet; space installs a skill below"}
+		if envName == "" {
+			m.actions = slices.DeleteFunc(m.actions, func(a listAction) bool { return a.name == "install-env" || a.name == "install-every" })
+		}
+		for _, name := range skillOrder(skills) {
+			s := skills[name]
+			mark := portHelp.Render("•")
 			if s.Install {
-				inst = portOn.Render(inst)
-			} else {
-				inst = portOff.Render(inst)
+				mark = portOn.Render("✓")
 			}
 			about := strings.TrimSpace(s.Description)
-			if state := skillState(s); state != "" {
+			if state := skillState(s); state != "" && s.Install {
 				about = portErr.Render(state) + " " + about
 			}
-			m.rows = append(m.rows, []string{name, inst, skillFrom(s), skillSource(env, s), oneLine(about)})
+			m.rows = append(m.rows, []string{mark, name, skillWhy(s), skillSource(env, s), oneLine(about)})
 			m.long = append(m.long, about)
 			m.ids = append(m.ids, name)
+			m.upper = append(m.upper, s.Install)
 		}
 		for _, h := range unibox.HostSkills() {
-			if _, ok := env.Skills[h.Name]; ok {
+			if _, ok := skills[h.Name]; ok {
 				continue
 			}
-			m.rows = append(m.rows, []string{h.Name, portOff.Render("-"), "on host · " + h.Agent, tildePath(h.Dir), oneLine(h.Description)})
+			m.rows = append(m.rows, []string{portHelp.Render("•"), h.Name, "on host · " + h.Agent, tildePath(h.Dir), oneLine(h.Description)})
 			m.long = append(m.long, h.Description)
 			m.ids = append(m.ids, hostPrefix+h.Name)
+			m.upper = append(m.upper, false)
 		}
 		return m, nil
 	}
+	// The flags that say a tab's scope, and one's wider.
+	scopeOf := func(wide string) []string {
+		switch {
+		case wide == "every" || envName == "":
+			return []string{"-g"}
+		case wide == "env" || sandbox == "":
+			return []string{"-e", envName}
+		}
+		return []string{"-s", sandbox}
+	}
 	act := func(action, id string) (string, error) {
 		host, name := strings.HasPrefix(id, hostPrefix), strings.TrimPrefix(id, hostPrefix)
+		wide := map[string]string{"install-env": "env", "install-every": "every"}[action]
 		switch action {
-		case "install", "import":
+		case "install", "install-env", "install-every":
 			if host {
-				return o.quietStep(cmd, "skill", "import", name, "-e", envName)
+				// Taken for the tab's env or every env; a sandbox alone
+				// gets it installed over its env not having it.
+				scope := scopeOf(wide)
+				if scope[0] == "-s" {
+					if _, err := o.quietStep(cmd, "skill", "import", name, "-e", envName, "--install", "no"); err != nil {
+						return "", err
+					}
+					return o.quietStep(cmd, "skill", "install", name, "yes", "-s", sandbox)
+				}
+				return o.quietStep(cmd, append([]string{"skill", "import", name}, scope...)...)
 			}
-			if action == "import" {
-				return "skill " + name + " is the env's already", nil
-			}
-			env, err := o.manager.Config.LoadEnv(envName)
+			skills, _, err := read()
 			if err != nil {
 				return "", err
 			}
-			return o.quietStep(cmd, "skill", "install", name, yesNoText(!env.Skills[name].Install), "-e", envName)
+			return o.quietStep(cmd, append([]string{"skill", "install", name, yesNoText(!skills[name].Install)}, scopeOf(wide)...)...)
 		case "edit":
 			if host {
-				return "", fmt.Errorf("take skill %s with i first, then edit it", name)
+				return "", fmt.Errorf("install skill %s first, then edit it", name)
+			}
+			if envName == "" {
+				return "", fmt.Errorf("edit it on an env's tab, where it is read")
 			}
 			return "", o.runStep(cmd, "skill", "edit", name, "-e", envName)
 		case "rm":
 			if host {
 				return "", fmt.Errorf("skill %s is an agent's of this machine, not unibox's", name)
 			}
-			env, err := o.manager.Config.LoadEnv(envName)
+			skills, _, err := read()
 			if err != nil {
 				return "", err
 			}
-			args := []string{"skill", "rm", name, "-e", envName}
-			switch env.Skills[name].From {
+			args := []string{"skill", "rm", name}
+			switch skills[name].From {
 			case unibox.FromYoursAll:
-				args = []string{"skill", "rm", name, "--every-env"}
+				args = append(args, "--every-env")
 			case unibox.FromYoursEnvRepo:
-				args = append(args, "--env-repo")
+				args = append(args, "--env-repo", "-e", envName)
+			case unibox.FromYours:
+				args = append(args, "-e", envName)
+			case unibox.FromYoursSandbox:
+				return o.quietStep(cmd, "skill", "install", name, "-", "-s", sandbox)
+			default:
+				return "", fmt.Errorf("skill %s is the team's; space uninstalls it for you", name)
 			}
 			return o.quietStep(cmd, args...)
 		case "update":
+			if envName == "" {
+				return "", fmt.Errorf("update on an env's tab, whose repositories of skills are fetched")
+			}
 			return o.quietStep(cmd, "skill", "update", "-e", envName)
 		case "new":
 			name, err := o.askText("Skill name", "Lower case letters, digits and dashes; the agent's /command", "", unibox.ValidName)
@@ -662,8 +894,12 @@ func (o *options) skillUI(cmd *cobra.Command, envName string) error {
 				return "", err
 			}
 			return "", o.runStep(cmd, append([]string{"skill", "new", name}, scope...)...)
-		case "add":
-			source, err := o.askText("Where the skill is", "A git address or GitHub's owner/repository, or a directory of this machine with a SKILL.md", "", func(s string) error {
+		case "add", "source":
+			what := "Where the skill is"
+			if action == "source" {
+				what = "Where the skills are"
+			}
+			source, err := o.askText(what, "A git address or GitHub's owner/repository, or a directory of this machine", "", func(s string) error {
 				if p, err := unibox.ExpandPath(s); err == nil && isDirectory(p) {
 					return nil
 				}
@@ -674,8 +910,15 @@ func (o *options) skillUI(cmd *cobra.Command, envName string) error {
 				return "", err
 			}
 			args := []string{"skill", "add", source}
+			if action == "source" {
+				name, err := o.askText("Name of the source", "How the skills it offers say where they come from", repoNameOf(source), unibox.ValidName)
+				if err != nil {
+					return "", err
+				}
+				args = []string{"skill", "source", "add", name, source}
+			}
 			if p, err := unibox.ExpandPath(source); err != nil || !isDirectory(p) {
-				dir, err := o.askText("Its directory in the repository", "Empty to find the one of its name", "", nil)
+				dir, err := o.askText("Its directory in the repository", "Empty for the whole repository, or the one of its name", "", nil)
 				if err != nil {
 					return "", err
 				}
@@ -699,11 +942,18 @@ func (o *options) skillUI(cmd *cobra.Command, envName string) error {
 		return "", nil
 	}
 	return o.actList(cmd, build, act, func() error {
-		env, err := o.manager.Config.LoadEnv(envName)
+		skills, _, err := read()
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(o.output, skillSummary(envName, env.Skills))
+		where := "every env"
+		if envName != "" {
+			where = "env " + envName
+		}
+		if sandbox != "" {
+			where = "sandbox " + sandbox
+		}
+		fmt.Fprintln(o.output, skillSummary(where, skills))
 		return nil
 	})
 }
@@ -713,6 +963,9 @@ func yesNoText(on bool) string { return map[bool]string{true: "yes", false: "no"
 // askSkillScope asks for which envs a skill of the person's is, as the
 // flags of a skill command say it.
 func (o *options) askSkillScope(envName string) ([]string, error) {
+	if envName == "" {
+		return []string{"--every-env"}, nil
+	}
 	scopes := []pick{{"env", "env " + envName}}
 	if ec := o.manager.Config.Envs[envName]; unibox.EnvRepoKey(ec) != "" {
 		scopes = append(scopes, pick{"env-repo", "every env of " + envRepoText(ec)})
@@ -732,9 +985,9 @@ func (o *options) askSkillScope(envName string) ([]string, error) {
 
 // skillSummary says how many skills an env has, how many installed, and
 // how many are yours.
-func skillSummary(env string, skills map[string]unibox.EnvSkill) string {
+func skillSummary(where string, skills map[string]unibox.EnvSkill) string {
 	if len(skills) == 0 {
-		return "env " + env + " has no skills; unibox skill add adds one"
+		return where + " has no skills; unibox skill add adds one"
 	}
 	installed, yours := 0, 0
 	for _, s := range skills {
@@ -749,7 +1002,7 @@ func skillSummary(env string, skills map[string]unibox.EnvSkill) string {
 	if len(skills) == 1 {
 		noun = "skill"
 	}
-	parts := []string{fmt.Sprintf("%d %s in env %s", len(skills), noun, env), fmt.Sprintf("%d installed", installed)}
+	parts := []string{fmt.Sprintf("%d %s in %s", len(skills), noun, where), fmt.Sprintf("%d installed", installed)}
 	if yours > 0 {
 		parts = append(parts, fmt.Sprintf("%d yours", yours))
 	}

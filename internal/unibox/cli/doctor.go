@@ -270,7 +270,7 @@ func (o *options) doctorCommand() *cobra.Command {
 				}
 			}
 			if b, ok := state.Sandboxes[sandbox]; ok && b.Env == name {
-				if unibox.SkillsDrift(b, env) {
+				if o.manager.Config.SkillsDrift(b, env) {
 					add(area, "skills of "+sandbox, "warn", "the sandbox has other skills than the env installs", "its next start gives it them, or unibox skill update -e "+name+" while it runs")
 				}
 				if b.Skills != nil {

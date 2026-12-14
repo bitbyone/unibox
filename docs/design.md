@@ -660,7 +660,15 @@ into each sandbox itself, leaving sbx's store to the person.
   with `env update` and `env branch`.
 - **The list puts the team's picks first** (`skillOrder`): those it names,
   installed first, then the person's, then what sources offer unnamed,
-  by source; a team's `install` alone of an offered skill names it.
+  by source; a team's `install` alone of an offered skill names it. It is
+  in tabs - the person's for every env, then each sandbox of each env -
+  and in two panels, installed above what may be installed, as `task
+  new` sets what is picked above the rest.
+- **A sandbox's own say.** Two sandboxes of one env may differ - to see
+  what a skill changes - so the person says for one sandbox alone in
+  `sandboxes.<name>.skills`, over its env (`SandboxSkills`); it goes with
+  the sandbox. The person's own `skill_sources:`, in every layer, offer
+  their skills as the team's do; a directory of this machine is one too.
 - **Repositories of skills are cloned with the person's git**, not by
   `sbx skills add`, which takes only a remote address and clones with
   nothing of the person's: a team's private repository works as their
@@ -950,6 +958,15 @@ needs. Only an archive downloaded with a browser is quarantined. The jobs that w
 the repository's code.
 
 ### The command line
+
+The lists of what an env or a sandbox has show one a tab (`tabs.go`,
+`inTabs`), opening on the context's, which is marked, and turning to
+another without changing it: a context was something to set and switch
+before looking anywhere else, and the lists mixed every sandbox's tasks.
+Turning a tab ends the list and shows it again for the other tab, with
+the filter it had, so each list keeps its own reading and actions; the
+actions take the tab's env or sandbox as `-e` or `-s`. A list to pick
+from - skills - has what is on above the rest, as `task new` has.
 
 Everything a list shows has `--json`; a long operation prints its
 progress as lines, for a log. Called with `--json` or `--yes` it never

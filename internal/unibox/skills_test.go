@@ -316,3 +316,49 @@ skills:
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestYourSourceOffersItsSkillsAndOneSandboxGetsOneAlone(t *testing.T) {
+	t.Parallel()
+	m, f := managerFixture(t)
+	mine := t.TempDir()
+	for _, s := range []string{"probe", "notes"} {
+		write(t, filepath.Join(mine, s, "SKILL.md"), "---\ndescription: "+s+"\n---\n")
+	}
+	if err := m.SetSkillSource(Scope{}, "mine", SkillSource{URL: mine}); err != nil {
+		t.Fatal(err)
+	}
+	env := mustEnv(t, m)
+	if s := env.Skills["probe"]; !s.Offered || s.Install || s.Source != "mine" || s.Dir != filepath.Join(mine, "probe") {
+		t.Fatalf("%+v", s)
+	}
+	global, err := m.Config.GlobalSkills()
+	if err != nil || !global["notes"].Offered {
+		t.Fatalf("%v %+v", err, global)
+	}
+	// Installed in one of the env's two sandboxes alone.
+	yes := true
+	if err := m.SetSandboxSkillInstall("box-b", "probe", &yes); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, name := range []string{"box-a", "box-b"} {
+		b := api.Sandbox{Name: name, Env: "dev", Agent: "copilot"}
+		if err := m.syncSkills(ctx, &b, mustEnv(t, m)); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Stat(filepath.Join(f.root, name, "home", ".agents", "skills", "probe", "SKILL.md"))
+		if got := err == nil; got != (name == "box-b") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	all, err := m.Config.SandboxSkills(mustEnv(t, m), "box-b")
+	if err != nil || !all["probe"].Install || all["probe"].InstallFrom != FromYoursSandbox {
+		t.Fatalf("%v %+v", err, all["probe"])
+	}
+	if err := m.SetSandboxSkillInstall("box-b", "probe", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := m.Config.Sandboxes["box-b"]; kept {
+		t.Fatal("an empty say for a sandbox was kept")
+	}
+}

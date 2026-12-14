@@ -58,6 +58,12 @@ type tasksModel struct {
 	// removeErr is why the last removal of the task under the cursor
 	// failed, and typed what is typed to force it.
 	removeErr, typed string
+	// tabs are All and each sandbox, tab the one shown, tabMark the
+	// context's; turned says the list ended to show turnTo.
+	tabs         []string
+	tab, tabMark int
+	turned       bool
+	turnTo       int
 }
 
 func (m tasksModel) Init() tea.Cmd { return nil }
@@ -68,8 +74,15 @@ func (m tasksModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	key, ok := msg.(tea.KeyMsg)
+	if ok && m.mode == tasksList {
+		if to := tabKey(key.String(), len(m.tabs), m.tab, false); to >= 0 {
+			m.turned, m.turnTo = true, to
+			return m, tea.Quit
+		}
+	}
 	if !ok || len(m.rows) == 0 {
-		if ok {
+		if ok && (len(m.tabs) < 2 || key.String() == "q" || key.String() == "esc" || key.String() == "ctrl+c") {
+			m.done = true
 			return m, tea.Quit
 		}
 		return m, nil
@@ -174,11 +187,15 @@ func (m tasksModel) View() string {
 	if m.chosen != nil || m.done {
 		return ""
 	}
-	if len(m.rows) == 0 {
+	if m.turned {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(titleLine(listTitle.Render("Tasks"), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
+	b.WriteString(titleLine(tabsTitle("Tasks", m.tabs, m.tab, m.tabMark-1, m.width, m.context), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
+	if len(m.rows) == 0 {
+		b.WriteString("\n" + portHelp.Render("  no tasks in this sandbox") + "\n\n" + strings.Join(helpLines(m.width, "←/→", "tab", "q", "quit"), "\n") + "\n")
+		return b.String()
+	}
 	cols := [][]string{{"TASK", "SANDBOX", "AGENT", "STATE", "CREATED", "SESSIONS", "REPOSITORIES"}}
 	for _, r := range m.rows {
 		name := r.ID
@@ -224,7 +241,11 @@ func (m tasksModel) View() string {
 			fmt.Sprintf("Write '%s' to delete it, with its work: %s█", forceWord, m.typed))
 		foot = append(foot, helpLines(m.width, "enter", "delete", "esc", "back")...)
 	default:
-		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "l", lockWord(row.Locked), "d", "remove", "q", "quit")
+		keys := []string{"↑/↓ j/k", "move"}
+		if len(m.tabs) > 1 {
+			keys = append(keys, "←/→", "tab")
+		}
+		foot = helpLines(m.width, append(keys, "enter", "resume", "t", "new task", "a", "attach agent", "r", "add repos", "u", "remove a repo", "s", "shell", "n", "rename", "l", lockWord(row.Locked), "d", "remove", "q", "quit")...)
 	}
 	header, blocks := tallTable(cols, m.cursor, m.width)
 	heights := []int{}

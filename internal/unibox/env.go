@@ -20,7 +20,8 @@ type EnvConfig struct {
 	Instructions string `yaml:"instructions,omitempty" json:"instructions,omitempty"`
 	// Skills are the person's agent skills for this env's sandboxes, or
 	// their switches of the team's.
-	Skills map[string]Skill `yaml:"skills,omitempty" json:"skills,omitempty"`
+	Skills       map[string]Skill       `yaml:"skills,omitempty" json:"skills,omitempty"`
+	SkillSources map[string]SkillSource `yaml:"skill_sources,omitempty" json:"skill_sources,omitempty"`
 	// Secrets are tokens this env's sandboxes take apart from every other
 	// sandbox's, by service: a command sbx runs on the host for the value,
 	// never the value. unibox has sbx keep each for every sandbox of the

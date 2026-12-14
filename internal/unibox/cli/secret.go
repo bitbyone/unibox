@@ -367,8 +367,22 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 		if err != nil {
 			return err
 		}
-		sandbox := o.secretSandbox(env, sandboxFlag)
-		return o.secretUI(cmd, name, sandbox, func() error { return o.runStep(cmd, "secret", "ls", "-e", name, "-s", sandbox) })
+		// A tab for each sandbox of an env, as the tokens of one are its
+		// own over its env's and the global ones.
+		tabs := o.pairTabs(false)
+		start := name + "/" + o.secretSandbox(env, sandboxFlag)
+		if !slices.Contains(tabs.ids, start) {
+			start = name + "/"
+		}
+		return o.inTabs(tabs, start, "tokens", func(id string) error {
+			name, sandbox, _ := strings.Cut(id, "/")
+			if sandbox == "" {
+				if env, err := o.manager.Config.LoadEnv(name); err == nil {
+					sandbox = env.SandboxName()
+				}
+			}
+			return o.secretUI(cmd, name, sandbox, func() error { return o.runStep(cmd, "secret", "ls", "-e", name, "-s", sandbox) })
+		})
 	}
 	return c
 }

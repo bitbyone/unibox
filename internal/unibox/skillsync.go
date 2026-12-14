@@ -23,12 +23,12 @@ import (
 // else is - not sbx's links to its store, nor a kit's own skills.
 const SkillMarker = ".unibox-skill"
 
-// installedSkills are the skills an env's sandboxes get: installed, and
-// found on the host.
-func installedSkills(env Env) []EnvSkill {
+// installedSkills are the skills a sandbox gets: installed, and found on
+// the host.
+func installedSkills(skills map[string]EnvSkill) []EnvSkill {
 	out := []EnvSkill{}
-	for _, name := range sortedKeys(env.Skills) {
-		if s := env.Skills[name]; s.Install && s.Dir != "" {
+	for _, name := range sortedKeys(skills) {
+		if s := skills[name]; s.Install && s.Dir != "" {
 			out = append(out, s)
 		}
 	}
@@ -236,7 +236,7 @@ type SkillsReport struct {
 // unibox has no clone of is cloned first; one it cannot reach leaves the
 // sandbox's skills as they are, told.
 func (m *Manager) syncSkills(ctx context.Context, b *api.Sandbox, env Env) error {
-	if len(env.Skills) == 0 && b.Skills == nil {
+	if len(env.Skills) == 0 && len(m.Config.Sandboxes[b.Name].Skills) == 0 && b.Skills == nil {
 		return nil
 	}
 	if errs := m.FetchSkills(ctx, env, false); len(errs) > 0 {
@@ -249,7 +249,11 @@ func (m *Manager) syncSkills(ctx context.Context, b *api.Sandbox, env Env) error
 	if err == nil {
 		env = again
 	}
-	skills := installedSkills(env)
+	all, err := m.Config.SandboxSkills(env, b.Name)
+	if err != nil {
+		return err
+	}
+	skills := installedSkills(all)
 	if len(skills) == 0 && b.Skills == nil {
 		return nil
 	}
@@ -300,8 +304,12 @@ func skillsFingerprint(b api.Sandbox, skills []EnvSkill) ([]byte, string, error)
 
 // SkillsDrift says whether a sandbox's skills are not those its env
 // installs now, as far as the host has them.
-func SkillsDrift(b api.Sandbox, env Env) bool {
-	skills := installedSkills(env)
+func (c Config) SkillsDrift(b api.Sandbox, env Env) bool {
+	all, err := c.SandboxSkills(env, b.Name)
+	if err != nil {
+		return false
+	}
+	skills := installedSkills(all)
 	if len(skills) == 0 {
 		return b.Skills != nil
 	}
@@ -348,6 +356,16 @@ type SyncedSkills struct {
 // next starts, and one busy being prepared is left to its next start. An
 // agent running there may need starting again to read them.
 func (m *Manager) SyncSkills(ctx context.Context, envs []string) []SyncedSkills {
+	return m.syncSkillsOf(ctx, func(b api.Sandbox) bool { return slices.Contains(envs, b.Env) })
+}
+
+// SyncSandboxSkills gives one sandbox its skills now, as SyncSkills does
+// the sandboxes of envs.
+func (m *Manager) SyncSandboxSkills(ctx context.Context, sandbox string) []SyncedSkills {
+	return m.syncSkillsOf(ctx, func(b api.Sandbox) bool { return b.Name == sandbox })
+}
+
+func (m *Manager) syncSkillsOf(ctx context.Context, which func(api.Sandbox) bool) []SyncedSkills {
 	s, err := m.Paths.ReadState()
 	if err != nil {
 		return []SyncedSkills{{Err: err}}
@@ -359,7 +377,7 @@ func (m *Manager) SyncSkills(ctx context.Context, envs []string) []SyncedSkills 
 	out := []SyncedSkills{}
 	for _, name := range sortedKeys(s.Sandboxes) {
 		b := s.Sandboxes[name]
-		if !slices.Contains(envs, b.Env) || !slices.ContainsFunc(boxes, func(v Box) bool { return v.Name == name && v.State == "running" }) {
+		if !which(b) || !slices.ContainsFunc(boxes, func(v Box) bool { return v.Name == name && v.State == "running" }) {
 			continue
 		}
 		guard, err := m.guard(name)

@@ -31,6 +31,12 @@ type sandboxesModel struct {
 	// current is the sandbox they work in when not told.
 	context string
 	current string
+	// tabs are All and each env, tab the one shown, tabMark the context's;
+	// turned says the list ended to show turnTo.
+	tabs         []string
+	tab, tabMark int
+	turned       bool
+	turnTo       int
 }
 
 func (m sandboxesModel) Init() tea.Cmd { return nil }
@@ -44,9 +50,18 @@ func (m sandboxesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	if key.String() == "ctrl+c" || len(m.rows) == 0 {
+	if m.confirm == "" {
+		if to := tabKey(key.String(), len(m.tabs), m.tab, true); to >= 0 {
+			m.turned, m.turnTo = true, to
+			return m, tea.Quit
+		}
+	}
+	if k := key.String(); k == "ctrl+c" || len(m.rows) == 0 && (len(m.tabs) < 2 || k == "q" || k == "esc") {
 		m.done = true
 		return m, tea.Quit
+	}
+	if len(m.rows) == 0 {
+		return m, nil
 	}
 	choose := func(kind string) (tea.Model, tea.Cmd) {
 		m.chosen = &sandboxAction{kind: kind, sandbox: m.rows[m.cursor].Name, box: m.rows[m.cursor]}
@@ -93,11 +108,15 @@ func (m sandboxesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m sandboxesModel) View() string {
-	if m.chosen != nil || m.done || len(m.rows) == 0 {
+	if m.chosen != nil || m.done || m.turned {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString(titleLine(listTitle.Render("Sandboxes"), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
+	b.WriteString(titleLine(tabsTitle("Sandboxes", m.tabs, m.tab, m.tabMark-1, m.width, m.context), m.context, m.width) + "\n" + noticeLine(m.width) + "\n")
+	if len(m.rows) == 0 {
+		b.WriteString("\n" + portHelp.Render("  no sandbox of this env yet; unibox env, c, creates one") + "\n\n" + strings.Join(helpLines(m.width, "←/→ h/l", "tab", "q", "quit"), "\n") + "\n")
+		return b.String()
+	}
 	cols := [][]string{{"SANDBOX", "ENV", "AGENT", "STATE", "TASKS", "SESSIONS"}}
 	for _, r := range m.rows {
 		state := r.State
@@ -122,7 +141,11 @@ func (m sandboxesModel) View() string {
 	case "remove":
 		foot = []string{fmt.Sprintf("Remove sandbox %s? [y/N]", name)}
 	default:
-		foot = helpLines(m.width, "↑/↓ j/k", "move", "enter", "tasks", "space", "make default", "s", "shell", "p", "ports", "i", "inspect", "r", "resources", "b", "keep running", "x", "stop", "c", "recreate", "d", "remove", "q", "quit")
+		keys := []string{"↑/↓ j/k", "move"}
+		if len(m.tabs) > 1 {
+			keys = append(keys, "←/→ h/l", "tab")
+		}
+		foot = helpLines(m.width, append(keys, "enter", "tasks", "space", "make default", "s", "shell", "p", "ports", "i", "inspect", "r", "resources", "b", "keep running", "x", "stop", "c", "recreate", "d", "remove", "q", "quit")...)
 	}
 	table := strings.Split(strings.TrimSuffix(drawTable(cols, m.cursor), "\n"), "\n")
 	// The title, the header, the lines of how many more, the blank one,

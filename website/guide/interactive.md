@@ -16,7 +16,7 @@ $ unibox sandbox
 ```
 
 Lists open from `unibox` (the tasks, as `task`), `sandbox`, `task new`, `repo`,
-`port`, `network`, `secret`, `env`, `var` and `context`. Most filter with
+`skill`, `port`, `network`, `secret`, `env`, `var`, `config` and `context`. Most filter with
 `/`.
 
 A list takes a part of the terminal below your prompt, not all of it: at
@@ -32,6 +32,39 @@ or the only one - also in a list that does not depend on it, such as
 `unibox env` - one row for each sandbox of an env - sets it: of two
 sandboxes of one env, either may be the default. Keys that do not fit
 the terminal's width wrap onto the next line.
+
+## Tabs
+
+A list of what an env or a sandbox has shows one a tab, as `unibox
+config` does: it opens on the one `-e` or `-s` says, else the context's,
+which its tab marks with `●`, and `←`/`→` (also `h`/`l` and `tab`) turn
+to another without changing the context. So you look at or change
+another env's or sandbox's without setting the context, and see tab by
+tab what lies where. A filter typed after `/` stays as the tab turns.
+
+| List | Tabs |
+| --- | --- |
+| `unibox` / `unibox task` | All, then each sandbox's tasks |
+| `unibox sandbox` | All, then each env's sandboxes |
+| `unibox var` | your values for every env, then each env |
+| `unibox repo` | each env |
+| `unibox skill` | your skills for every env, then each sandbox of each env |
+| `unibox secret` | each sandbox of each env |
+| `unibox port`, `unibox network` | each sandbox |
+
+Where the tabs do not fit the terminal's width, those around the one
+shown stand in the title, and `‹ 3` and `4 ›` say how many more lie
+either side. In `unibox task`, where `l` locks a task, `←`/`→` and `tab`
+alone turn.
+
+## Two panels
+
+A list to pick from - many rows, a filter, each on or off - shows what is
+on above the rest, as `unibox task new` does: `unibox skill` has what is
+installed above what may be installed. The filter searches the lower
+panel; the upper one stays in sight. `1` and `2` go between them, each
+keeping its row, and what is switched moves to the other panel while the
+cursor stays where it was.
 
 ## Without a terminal
 

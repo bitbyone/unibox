@@ -68,6 +68,33 @@ emoji, no exclamation marks. Errors are lower case and say what to do
 about it. Keep command output short: pipe through `head`, `tail` or
 `grep`, and read large files by range.
 
+### Lists at a terminal
+
+Every list follows these, so one learnt is every one learnt:
+
+- **What an env or a sandbox has is shown in tabs**, one env or sandbox a
+  tab, as `unibox config` does (`tabs.go`): opening on the one `-e` or
+  `-s` says, else the context's, marked `●`; `←`/`→` (and `h`/`l` where
+  the list has no other use for them, and `tab`) turn to another without
+  changing the context, keeping the filter. A list spanning more than one
+  has an All tab first, on the left. The bar scrolls with the tab shown,
+  saying how many more lie either side. An action works on the tab shown,
+  never on the context.
+- **A list to pick from has two panels**, as `unibox task new` does: one
+  with potentially many rows, a filter, and each row on or off -
+  installed or not, picked or not. What is on stands above, all of it
+  whatever the filter, a few rows scrolled to its row (`[1] installed ·
+  2`); the rest below, which the filter searches (`[2] to install from ·
+  40`). `1` and `2` go between them, each keeping its row, and `↑`/`↓`
+  cross from one to the other. Switching a row moves it to the other
+  panel; the cursor stays where it was, on the next row, so several are
+  switched one after another. A first column marks each `✓` or `•`, and
+  a column says whose say it is where layers decide it.
+- **Space switches for the narrowest scope the tab shows**; a capital
+  letter widens it (`E` the env, `G` every env). Every key runs the
+  subcommand a person would type, so the list and the command line never
+  differ.
+
 ## The map
 
 | Package | What it owns |
@@ -227,6 +254,8 @@ about it. Keep command output short: pipe through `head`, `tail` or
   has a row for each sandbox of an env (`envRows`), as the context is one
   sandbox; `env`, `var`, `secret`,
   `network`, `repo`, `skill` and `context` are lists of `listModel` (`listui.go`),
+  shown a tab at a time by `inTabs` where they are an env's or a
+  sandbox's (see Lists at a terminal),
   filtered fuzzily after `/` (`fuzzy.go`), whose
   actions run their subcommand through `runStep`, each by a key (`*ui.go`,
   bubbletea). A list's line is cut to the terminal's width, or it wraps
@@ -247,7 +276,10 @@ about it. Keep command output short: pipe through `head`, `tail` or
   `destroy` and `version` stand alone. The argument is what a command
   acts on; the env it works in is `-e`, the sandbox `-s`, which default
   to `UNIBOX_ENV` and `UNIBOX_SANDBOX`, then the context (`unibox context
-  use`), then the only one. `sandbox rm` and `task ls` never take the
+  use`), then the only one. The two never name different envs: the
+  context keeps a sandbox, its env taken from it, `UNIBOX_ENV` means that
+  env's sandbox, and `UNIBOX_SANDBOX` of another env beside it is refused.
+  `sandbox rm` and `task ls` never take the
   default, so a forgotten context cannot remove or hide anything.
 - **Repositories by name.** An env's index (`repos:` in the team's
   unibox.yaml files and the person's config.yaml, `repoindex.go`) gives
@@ -302,6 +334,12 @@ about it. Keep command output short: pipe through `head`, `tail` or
   (`Agent.Skills`) and gets the first filled or writable that is no
   mount; claude's fallback is read through `--add-dir` (`SkillArgs`).
   Only a skill holding `.unibox-skill` is unibox's to replace or remove.
+  The person names sources of their own in every layer
+  (`skill_sources:`), and says for one sandbox alone
+  (`sandboxes.<name>.skills`, `SandboxSkills`, `skill install -s`), so two
+  sandboxes of one env may differ; `syncSkills` gives each sandbox its
+  own. `unibox skill` has a tab of the person's skills for every env, then
+  one per sandbox of each env, installed above what may be.
   `init` asks nothing of skills; the person's own written ones, in
   `~/.config/unibox/skills`, survive `destroy --all`.
 - **Tasks are prepared side by side.** A sandbox's guard covers

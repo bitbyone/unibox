@@ -38,7 +38,12 @@ type options struct {
 	// to before.
 	quiet      sync.Mutex
 	quietDepth int
-	saved      struct {
+	// listTabs are the tabs the next list is shown in, set by inTabs and
+	// taken by actList.
+	listTabs *listTabs
+	// portTabs are the tabs unibox port is shown in.
+	portTabs *listTabs
+	saved    struct {
 		log      io.Writer
 		progress func(string)
 	}
@@ -531,18 +536,27 @@ func (o *options) allTasks(cmd *cobra.Command, sandbox string) ([]api.Task, []ap
 func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 	ctx := cmd.Context()
 	last, removeErr := "", ""
+	// All the tasks first, then a tab for each sandbox's, opening on -s's
+	// or the context's.
+	tabs := o.sandboxTabs(true)
+	tab := max(tabs.index(cmp.Or(sandbox, o.defaultSandbox())), 0)
 	for {
-		_, _, rows, err := o.allTasks(cmd, sandbox)
+		_, _, all, err := o.allTasks(cmd, "")
 		if err != nil {
 			return err
 		}
-		if len(rows) == 0 {
+		if len(all) == 0 {
 			fmt.Fprintln(o.log, "no tasks yet; unibox run <directory> prepares one")
 			return nil
 		}
+		shown := ""
+		if tab < len(tabs.ids) {
+			shown = tabs.ids[tab]
+		}
+		rows := slices.DeleteFunc(slices.Clone(all), func(r taskRow) bool { return shown != "" && r.Sandbox != shown })
 		lipgloss.HasDarkBackground()
 		start := startRow(rows, last, o.defaultSandbox())
-		model := tasksModel{rows: rows, cursor: start, context: o.contextCorner()}
+		model := tasksModel{rows: rows, cursor: start, context: o.contextCorner(), tabs: tabs.labels, tab: tab, tabMark: tabs.mark + 1}
 		// A removal that failed says why on the list, and offers to force it.
 		if removeErr != "" && start < len(rows) && rows[start].ID == last {
 			model.mode, model.removeErr = tasksRemoveFailed, removeErr
@@ -552,13 +566,17 @@ func (o *options) tasksUI(cmd *cobra.Command, sandbox string) error {
 		if err != nil {
 			return err
 		}
+		if done := out.(tasksModel); done.turned {
+			tab = done.turnTo
+			continue
+		}
 		chosen := out.(tasksModel).chosen
 		if chosen == nil {
 			// Left as it is, it is said as task ls says it, as unibox port
 			// leaves its ports.
 			args := []string{"task", "ls"}
-			if sandbox != "" {
-				args = append(args, "-s", sandbox)
+			if shown != "" {
+				args = append(args, "-s", shown)
 			}
 			return o.runStep(cmd, args...)
 		}

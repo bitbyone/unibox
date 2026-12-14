@@ -17,7 +17,10 @@ A noun alone at a terminal (`unibox task`, `sandbox`, `env`, `var`,
 `secret`, `network`, `port`, `repo`, `skill`, `context`) opens a list to act on by
 keys; elsewhere it is the noun's `ls`. `↑` `↓` or `j` `k` move, `q` or
 `esc` leave, `d` removes after `y`; in the `env`, `var`, `secret`,
-`network`, `repo`, `skill` and `context` lists `/` filters.
+`network`, `repo`, `skill` and `context` lists `/` filters. A list of an
+env's or a sandbox's has a tab for each, opening on `-e`'s or `-s`'s, else
+the context's, marked `●`; `←`/`→` turn to another without changing the
+context (see [Interactive lists](/guide/interactive#tabs)).
 
 ### Global flags
 
@@ -446,8 +449,8 @@ the next start goes back to the named ports in the files (see
 [Ports](/guide/ports#named-ports)). `name=HOST_PORT` uses another host
 port; `--map` (repeatable) a mapping no file names, as
 `[[HOST_IP:]HOST_PORT:]SANDBOX_PORT[/PROTOCOL]`. `ls` lists ports, where
-each is named, and URLs. List keys: `←`/`h` off, `→`/`l` on, `space`
-switch, `m` on at a host port typed there (as `name=HOST_PORT`), `d` on
+each is named, and URLs. The list has a tab for each sandbox. List keys:
+`space` or `x` switch, `←`/`→` (`h`/`l`) another sandbox's tab, `m` on at a host port typed there (as `name=HOST_PORT`), `d` on
 or off at each start, for you (as `port default`), `enter` or `q` leave.
 `default` writes whether a named port is on at start into your
 `config.yaml` under the env, or with `--env-repo` for every env of its
@@ -545,15 +548,17 @@ forgets them by path or address.
 ### `unibox skill`
 
 ```
-unibox skill [-e <env>]
-unibox skill ls [-e <env>]
+unibox skill [-e <env>] [-s <sandbox>]
+unibox skill ls [-e <env> | -s <sandbox>]
 unibox skill add [name] <url|owner/repo|directory> [--path <dir>] [--ref <ref>] [--install yes|no] [--description <text>] [-e <env> | -g, --every-env | --env-repo]
-unibox skill install <name> yes|no|- [-e <env> | -g, --every-env | --env-repo]
+unibox skill install <name> yes|no|- [-e <env> | -s <sandbox> | -g, --every-env | --env-repo]
 unibox skill new <name> [--no-edit] [-e <env> | -g, --every-env | --env-repo]
 unibox skill edit <name> [-e <env>]
-unibox skill import [name...] [-e <env> | -g, --every-env | --env-repo]
+unibox skill import [name...] [--install yes|no] [-e <env> | -g, --every-env | --env-repo]
 unibox skill rm <name> [-e <env> | -g, --every-env | --env-repo]
 unibox skill update [-e <env>]
+unibox skill source add <name> <url|owner/repo|directory> [--path <dir>] [--ref <ref>] [-e <env> | -g, --every-env | --env-repo]
+unibox skill source rm <name> [-e <env> | -g, --every-env | --env-repo]
 ```
 
 The agent skills an env's sandboxes get: the team's under `skills:` and
@@ -563,15 +568,21 @@ one, over the team's. `add` names a skill of a git repository - GitHub's
 `owner/repo` is short for its address, `--path` the skill's directory
 there - or a directory of this machine with a `SKILL.md`; unnamed, it is
 named after the directory. `install` says whether the env's sandboxes get
-a skill, `-` takes your say back. `new` writes a skill of yours in
+a skill, or with `-s` one sandbox alone, over its env; `-` takes your say
+back. `source add` names a repository of skills of yours, or a directory of
+them, whose every skill is offered to install, as a team's source's are. `new` writes a skill of yours in
 `~/.config/unibox/skills/` and opens it in `$VISUAL` or `$EDITOR`; `edit`
 opens one, a repository's as a copy that becomes yours for the env.
 `import` lists the skills of the agents on this machine, and takes those
 named. `update` fetches the repositories the env's skills come from. A
 change reaches the env's running sandboxes at once, and a stopped one as
-it starts. List keys: `/` filter, `space` install yes/no (on a skill of
-the host, take it), `a` add, `n` write new, `o` edit, `i` take from the
-host, `d` remove yours, `u` update, `e` expand. See [Skills](/guide/skills).
+it starts. The list has a tab of your skills for every env, then one for
+each sandbox of each env; what the tab's sandbox gets installed stands
+above what it may install from, which the filter searches. List keys:
+`/` filter, `1`/`2` installed or to install from, `space` install or
+uninstall for the tab (a skill of the host is taken and installed), `E`
+for every sandbox of the env, `G` for every env, `a` add, `n` write new,
+`o` edit, `s` add a source, `d` remove yours, `u` update, `e` expand. See [Skills](/guide/skills).
 
 ### `unibox prune`
 

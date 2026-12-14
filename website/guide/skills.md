@@ -79,15 +79,30 @@ branch's. A path leading out of the repository is refused.
 ## Yours
 
 Your own go in `~/.config/unibox/config.yaml`, for every env (`-g`), for
-every env of the env's repository (`--env-repo`) or for one, and win over
-the team's:
+every env of the env's repository (`--env-repo`), for one env, or for one
+sandbox (`-s`), and win over the team's:
 
 ```sh
 unibox skill add https://github.com/anthropics/skills.git --path skills/pdf -g
 unibox skill add ~/notes/skills/review           # a directory of yours, read as it is
-unibox skill install code-review no              # your say over the team's
+unibox skill install code-review no              # your say over the team's, for the env
 unibox skill install code-review -               # the team's again
+unibox skill install probe yes -s dev-b          # in sandbox dev-b alone
 unibox skill rm pdf -g
+```
+
+A say for one sandbox lets two sandboxes of one env differ - to see what
+a skill changes in an agent's work, say. It goes with the sandbox when the
+sandbox is removed.
+
+A repository of skills of your own - or a directory of them - is a source,
+as the team's are: every skill in it is offered, to install where you
+like.
+
+```sh
+unibox skill source add mine https://github.com/jdoe/agent-skills.git --path skills -g
+unibox skill source add drafts ~/skills -g
+unibox skill source rm drafts -g
 ```
 
 `unibox skill new <name>` writes a skill of your own in
@@ -102,29 +117,44 @@ the team's is the team's to change; `unibox skill rm` takes the copy back.
 `~/.agents/skills`, `~/.claude/skills`, `~/.config/opencode/skills`,
 `~/.copilot/skills`, `~/.codex/skills`, `~/.cursor/skills` and
 `~/.factory/skills`, the first copy of each - and, named, takes them as
-yours. A skill taken stays where it is: a sandbox gets it as it is then
-whenever it starts, so editing it on this machine reaches the sandboxes.
+yours (`--install no` takes one without installing it). A skill taken
+stays where it is: a sandbox gets it as it is then whenever it starts,
+and again whenever it changed, so editing it on this machine reaches the
+sandboxes.
 
 ## The list
 
-`unibox skill` lists one env's skills - `-e`'s, else `UNIBOX_ENV`'s, the
-context's or the only env's, as every command takes its env - with yours
-for every env among them. The team's picks come first, those installed
-before the rest, then yours, then what the team's sources offer, by
-source, and last the skills of the agents on this machine not taken yet.
+`unibox skill` has a tab of your skills for every env, then one for each
+sandbox of each env, and one for an env with none made yet; it opens on
+the context's (or `-e`'s and `-s`'s), and `←`/`→` turn to another
+without changing the context. A tab shows what its sandbox gets
+**installed** above what it may **install from**: the skills the team
+names and its sources and yours offer, not installed, and the skills of
+the agents on this machine not taken yet. The filter (`/`) searches what
+may be installed; what is installed stays in sight. `1` and `2` go
+between the two, each keeping its row.
+
+`space` installs or uninstalls the skill under the cursor for the tab -
+its sandbox alone, or on the first tab every env - and moves it up or
+down; `E` does it for every sandbox of the env, `G` for every env. WHY
+says whose say it is: the team's, yours for every env, the env repo or
+the env, or this sandbox's.
 
 ```term
 $ unibox skill
-[blue]skills of env dev[/]
+[blue]skills[/]   Global   dev ●  [blue][dev · dev-b][/]  web · not made                    [dim]context sandbox[/] [b]dev[/] [dim]· env[/] [b]dev[/]
 
-  SKILL          INSTALL     FROM              SOURCE                                                  ABOUT
-[blue]>[/] [b]code-review    yes         the env's         https://gitlab.example.com/acme/agent-skills.git//skills/code-review@main  Reviews a change[/]
-  pdf            [dim]no (yours)[/]  the env's         https://github.com/anthropics/skills.git//skills/pdf    Reads and writes PDF files
-  notes          yes         yours, every env  ~/.config/unibox/skills/notes                           Keeps my notes
-  release-notes  [dim]no[/]          offered by acme   https://gitlab.example.com/acme/agent-skills.git//skills/release-notes@main  Writes release notes
-  frontend       [dim]-[/]           on host · claude  ~/.claude/skills/frontend                               Builds web interfaces
+     SKILL        WHY               SOURCE                                    ABOUT
+  [key][1][/] [b]installed · 2[/]
+  [ok]✓[/]  code-review  team              env repo · skills/code-review             Reviews a change
+  [ok]✓[/]  probe        this sandbox      ~/skills/probe                            Probes
 
-[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]space[/] install yes/no · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]i[/] take from host · [key]d[/] remove yours · [key]u[/] update · [key]q[/] quit
+  [key][2][/] [dim]to install from · 2[/]
+[blue]>[/] [dim]•[/]  [b]pdf          offered by acme   https://github.com/anthropics/skills.git  Reads PDFs[/]
+  [dim]•[/]  frontend     on host · claude  ~/.claude/skills/frontend                 Builds UIs
+
+[key]↑/↓ j/k[/] move · [key]/[/] filter · [key]←/→ h/l[/] tab · [key]1/2[/] installed/to install from · [key]space[/] install/uninstall
+[key]E[/] for the env · [key]G[/] for every env · [key]a[/] add · [key]n[/] write new · [key]o[/] edit · [key]s[/] add a source · [key]d[/] remove yours · [key]u[/] update · [key]q[/] quit
 ```
 
 ## In the sandbox

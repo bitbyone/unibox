@@ -61,6 +61,15 @@ func first(args []string) string {
 // or prints ends it.
 func (o *options) sandboxesUI(cmd *cobra.Command) error {
 	at := ""
+	// All the sandboxes first, then a tab for each env's, opening on the
+	// context's env.
+	tabs := newTabSet()
+	tabs.add("All", "", false)
+	current := o.defaultEnv()
+	for _, name := range sorted(o.manager.Config.Envs) {
+		tabs.add(name, name, name == current)
+	}
+	tab := max(tabs.index(o.defaultEnv()), 0)
 	for {
 		var boxes []api.Sandbox
 		err := o.waiting("reading the sandboxes", func() (err error) {
@@ -74,11 +83,18 @@ func (o *options) sandboxesUI(cmd *cobra.Command) error {
 			fmt.Fprintln(o.log, "no sandboxes yet; unibox sandbox create makes one, unibox run one with a task")
 			return nil
 		}
+		if env := tabs.ids[tab]; env != "" {
+			boxes = slices.DeleteFunc(boxes, func(b api.Sandbox) bool { return b.Env != env })
+		}
 		lipgloss.HasDarkBackground()
 		cursor := max(slices.IndexFunc(boxes, func(b api.Sandbox) bool { return b.Name == at }), 0)
-		out, err := tea.NewProgram(sandboxesModel{rows: boxes, cursor: cursor, context: o.contextCorner(), current: o.defaultSandbox()}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
+		out, err := tea.NewProgram(sandboxesModel{rows: boxes, cursor: cursor, context: o.contextCorner(), current: o.defaultSandbox(), tabs: tabs.labels, tab: tab, tabMark: tabs.mark + 1}, tea.WithInput(o.input), tea.WithOutput(o.log), tea.WithContext(cmd.Context())).Run()
 		if err != nil {
 			return err
+		}
+		if done := out.(sandboxesModel); done.turned {
+			tab = done.turnTo
+			continue
 		}
 		chosen := out.(sandboxesModel).chosen
 		if chosen == nil {

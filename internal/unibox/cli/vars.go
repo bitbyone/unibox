@@ -235,9 +235,16 @@ secret belongs here; store tokens with unibox secret.`}
 				return err
 			}
 		}
-		return o.varUI(cmd, name, global, envRepo, func() error {
-			return o.runStep(cmd, append([]string{"var", "ls"}, varScope(name, global, envRepo)...)...)
-		})
+		show := func(name string, global, envRepo bool) error {
+			return o.varUI(cmd, name, global, envRepo, func() error {
+				return o.runStep(cmd, append([]string{"var", "ls"}, varScope(name, global, envRepo)...)...)
+			})
+		}
+		if envRepo {
+			return show(name, false, true)
+		}
+		// A tab for your values of every env, then one for each env.
+		return o.inTabs(o.envTabs(true), name, "args", func(id string) error { return show(id, id == "", false) })
 	}
 	return c
 }

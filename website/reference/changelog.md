@@ -7,29 +7,48 @@ unibox` or `scoop update unibox` takes the latest.
 
 ## Unreleased
 
+Lists in tabs, skills by env and by sandbox, and ports a project names.
+
+### Breaking changes
+
+- **`←`/`→` turn tabs in `unibox port`.** They switched a port off and
+  on; `space` or `x` switches it, as before.
+
 ### New
 
+- **Lists in tabs.** The lists of what an env or a sandbox has - `unibox
+  skill`, `var`, `repo`, `secret`, `port`, `network`, and `unibox task`
+  and `unibox sandbox` with an All tab first - show one a tab, opening on
+  the context's, and `←`/`→` turn to another without changing the context.
+  [Tabs](/guide/interactive#tabs)
+- **Skills by env, and by sandbox.** The team names the agent skills an
+  env's sandboxes get under `skills:` in its unibox.yaml files - from a
+  repository of skills, or the env repository itself - and offers whole
+  repositories of them under `skill_sources:`. In `unibox skill` you
+  install what is offered, for one sandbox, an env or every env, add or
+  write your own, name sources of your own, and take the skills your
+  agents on this machine have. unibox copies them into each sandbox for
+  every agent it has - copilot, claude, codex and opencode - as it
+  starts, and at once into a running one. [Skills](/guide/skills)
 - **A project names its own ports.** A repository's `.unibox.yaml` says
   the ports its dev servers listen on, and they are published while a
   task has the repository; one the env names already is only switched on.
   [A project's ports](/guide/ports#a-project-s-ports)
-
-- **A taken host port stops nothing.** A port whose host port is taken is
-  published on a free one and told, where it stopped the sandbox from
-  starting before.
 - **Either of an env's sandboxes as the default.** `unibox env` lists a
   row for each sandbox of an env, and `space` there or in `unibox
   sandbox` makes that sandbox the one commands work in when not told.
 
-- **Skills by env.** The team names the agent skills an env's sandboxes
-  get under `skills:` in its unibox.yaml files, and offers whole
-  repositories of them under `skill_sources:`; you add your own, switch
-  the team's with `install: yes|no`, write new ones and take those your
-  agents on this machine have, in `unibox skill`. unibox copies them into
-  each sandbox for every agent it has - copilot, claude, codex and
-  opencode - as it starts, and at once into a running one. Skills may
-  live in the env repository itself, named by their path there.
-  [Skills](/guide/skills)
+### Improvements
+
+- **A taken host port stops nothing.** A port whose host port is taken is
+  published on a free one and told, where it stopped the sandbox from
+  starting before.
+
+### Fixes
+
+- With `UNIBOX_ENV` set, commands work in that env's sandbox, never in
+  the context's sandbox of another env; `UNIBOX_SANDBOX` naming a sandbox
+  of another env beside it is refused.
 
 ## 0.13 <Badge type="tip" text="2026-12-10" />
 

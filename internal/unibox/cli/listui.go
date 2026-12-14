@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -63,8 +64,21 @@ type listModel struct {
 	context string
 	// tabs stand in the title's place, tab the one shown; another is
 	// chosen as the action "tab:N", whose list the command builds anew.
-	tabs []string
-	tab  int
+	// tabMark is the context's tab, plus one; 0 marks none.
+	tabs    []string
+	tab     int
+	tabMark int
+	// upper, when set, says of each row whether it stands in the upper of
+	// two panels, as unibox task new sets what is picked above what is
+	// not: installed above what may be installed. upperLabel and
+	// lowerLabel name the panels, upperEmpty says what an empty upper one
+	// means. The upper panel shows all of its rows whatever the filter,
+	// which searches the lower one; above says the cursor is in the upper
+	// one, where top is its row, cursor the lower one's.
+	upper                              []bool
+	upperLabel, lowerLabel, upperEmpty string
+	above                              bool
+	top                                int
 	// query narrows the rows to those it matches, fuzzily, typed after /
 	// while filtering.
 	query     string
@@ -139,7 +153,40 @@ func (m listModel) visible() []int {
 	for i, r := range m.rows {
 		texts[i] = strings.Join(r, " ")
 	}
-	return fuzzyFilter(m.query, texts)
+	found := fuzzyFilter(m.query, texts)
+	if m.upper == nil {
+		return found
+	}
+	return slices.DeleteFunc(found, func(i int) bool { return i < len(m.upper) && m.upper[i] })
+}
+
+// upperRows are the rows of the upper panel, in their order.
+func (m listModel) upperRows() []int {
+	out := []int{}
+	for i, up := range m.upper {
+		if up && i < len(m.rows) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// settle keeps each panel's row among its rows and the cursor in a panel
+// with some, the lower one where both have.
+func (m *listModel) settle() {
+	if m.upper == nil {
+		m.above = false
+		return
+	}
+	up, low := len(m.upperRows()), len(m.visible())
+	m.top = min(max(m.top, 0), max(up-1, 0))
+	m.cursor = min(max(m.cursor, 0), max(low-1, 0))
+	switch {
+	case m.above && up == 0:
+		m.above = false
+	case !m.above && low == 0 && up > 0 && m.query == "":
+		m.above = true
+	}
 }
 
 // filter takes a key while the query is typed.
@@ -153,16 +200,16 @@ func (m listModel) filter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filtering = false
 	case tea.KeyBackspace:
 		if r := []rune(m.query); len(r) > 0 {
-			m.query, m.cursor = string(r[:len(r)-1]), 0
+			m.query, m.cursor, m.above = string(r[:len(r)-1]), 0, false
 		}
 	case tea.KeyUp:
 		m.cursor = max(m.cursor-1, 0)
 	case tea.KeyDown:
 		m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
 	case tea.KeySpace:
-		m.query, m.cursor = m.query+" ", 0
+		m.query, m.cursor, m.above = m.query+" ", 0, false
 	case tea.KeyRunes:
-		m.query, m.cursor = m.query+string(key.Runes), 0
+		m.query, m.cursor, m.above = m.query+string(key.Runes), 0, false
 	}
 	return m, nil
 }
@@ -223,10 +270,32 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.filtering = true
 		return m, nil
 	case "up", "k":
-		m.cursor = max(m.cursor-1, 0)
+		switch {
+		case m.above:
+			m.top = max(m.top-1, 0)
+		case m.cursor == 0 && len(m.upperRows()) > 0:
+			// Up from the lower panel's first row is the upper one's last.
+			m.above, m.top = true, len(m.upperRows())-1
+		default:
+			m.cursor = max(m.cursor-1, 0)
+		}
 		return m, nil
 	case "down", "j":
-		m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
+		switch {
+		case m.above && m.top+1 >= len(m.upperRows()) && len(m.visible()) > 0:
+			m.above, m.cursor = false, 0
+		case m.above:
+			m.top = min(m.top+1, max(len(m.upperRows())-1, 0))
+		default:
+			m.cursor = min(m.cursor+1, max(len(m.visible())-1, 0))
+		}
+		return m, nil
+	case "1", "2":
+		if m.upper == nil {
+			break
+		}
+		m.above = key.String() == "1"
+		m.settle()
 		return m, nil
 	case "e":
 		if m.long == nil {
@@ -241,18 +310,15 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "left", "h", "shift+tab", "right", "l", "tab":
-		if len(m.tabs) < 2 {
+		to := tabKey(key.String(), len(m.tabs), m.tab, true)
+		if to < 0 {
 			break
 		}
-		step := 1
-		if k := key.String(); k == "left" || k == "h" || k == "shift+tab" {
-			step = len(m.tabs) - 1
-		}
-		m.chosen = &listAction{name: fmt.Sprintf("tab:%d", (m.tab+step)%len(m.tabs)), any: true}
+		m.chosen = &listAction{name: fmt.Sprintf("tab:%d", to), any: true}
 		return m, tea.Quit
 	}
 	for i, a := range m.actions {
-		if a.key != key.String() || (!a.any && len(m.visible()) == 0) {
+		if a.key != key.String() || (!a.any && m.id() == "") {
 			continue
 		}
 		if a.confirm != "" {
@@ -267,6 +333,12 @@ func (m listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // id is the ID of the row under the cursor, "" with none.
 func (m listModel) id() string {
+	if m.above {
+		if u := m.upperRows(); m.top < len(u) && u[m.top] < len(m.ids) {
+			return m.ids[u[m.top]]
+		}
+		return ""
+	}
 	if v := m.visible(); m.cursor < len(v) && v[m.cursor] < len(m.ids) {
 		return m.ids[v[m.cursor]]
 	}
@@ -301,6 +373,9 @@ func (m listModel) View() string {
 		if len(m.tabs) > 1 {
 			help = append(help, "←/→ h/l", "tab")
 		}
+		if m.upper != nil {
+			help = append(help, "1/2", m.upperLabel+"/"+m.lowerLabel)
+		}
 		if m.long != nil {
 			help = append(help, "e", "expand")
 		}
@@ -311,7 +386,11 @@ func (m listModel) View() string {
 	}
 	title := listTitle.Render(m.title)
 	if len(m.tabs) > 0 {
-		title = tabBar(m.tabs, m.tab)
+		lead := ""
+		if m.title != "" {
+			lead = title + "  "
+		}
+		title = lead + tabBar(m.tabs, m.tab, m.tabMark-1, tabRoom(m.width, m.context)-lipgloss.Width(lead))
 	}
 	lines := []string{titleLine(title, m.context, m.width), noticeLine(m.width)}
 	visible := m.visible()
@@ -323,6 +402,8 @@ func (m listModel) View() string {
 		lines = append(lines, cursorMark()+"/"+m.query+typing+"  "+portHelp.Render(fmt.Sprintf("%d of %d", len(visible), len(m.rows))), "")
 	}
 	switch {
+	case m.upper != nil:
+		lines = append(lines, m.panels(visible, len(lines)+len(foot))...)
 	case len(m.rows) == 0:
 		lines = append(lines, portHelp.Render("  nothing yet"))
 	case len(visible) == 0:
@@ -374,6 +455,7 @@ func displayKey(k string) string {
 // left. The model it ends with says where its cursor and filter were.
 func (o *options) runList(cmd *cobra.Command, m listModel) (*listAction, listModel, error) {
 	m.cursor = min(m.cursor, max(len(m.visible())-1, 0))
+	m.settle()
 	m.context = o.contextCorner()
 	if m.reload != nil {
 		m.reloads = &reloads{}
@@ -398,6 +480,16 @@ func (o *options) runList(cmd *cobra.Command, m listModel) (*listAction, listMod
 func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), act func(action, id string) (string, error), leave func() error) error {
 	note, at, query := "", "", ""
 	var expanded map[string]bool
+	// Shown in tabs, the list is a tab's; it is ended to show another.
+	tabs := o.listTabs
+	o.listTabs = nil
+	if tabs != nil {
+		query = tabs.query
+	}
+	// A list of two panels comes back where it was in them: a row moved
+	// to the other panel by the action is not followed, so the next one
+	// is under the cursor.
+	above, top, cursor, panelled := false, 0, 0, false
 	for {
 		var m listModel
 		err := o.waiting("reading", func() (err error) {
@@ -407,9 +499,16 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 		if err != nil {
 			return err
 		}
+		if tabs != nil && len(tabs.set.labels) > 1 {
+			m.title = tabs.title
+			m = m.withTabs(tabs.set, tabs.tab)
+		}
 		m.note, m.query, m.expanded = note, query, expanded
-		if i := slices.Index(m.ids, at); i >= 0 {
+		if i := slices.Index(m.ids, at); i >= 0 && m.upper == nil {
 			m.cursor = max(slices.Index(m.visible(), i), 0)
+		}
+		if m.upper != nil && panelled {
+			m.above, m.top, m.cursor = above, top, cursor
 		}
 		a, done, err := o.runList(cmd, m)
 		if err != nil {
@@ -421,7 +520,12 @@ func (o *options) actList(cmd *cobra.Command, build func() (listModel, error), a
 			}
 			return o.printRows(m)
 		}
+		if n, ok := strings.CutPrefix(a.name, "tab:"); ok && tabs != nil {
+			to, _ := strconv.Atoi(n)
+			return tabSwitch{to, done.query}
+		}
 		at, query, expanded = done.id(), done.query, done.expanded
+		above, top, cursor, panelled = done.above, done.top, done.cursor, done.upper != nil
 		id := at
 		note, err = act(a.name, id)
 		if errors.Is(err, errCancelled) {
@@ -493,15 +597,79 @@ func (o *options) printRows(m listModel) error {
 	return w.Flush()
 }
 
-// tabBar draws tabs in a row, the one shown as a list's title is.
-func tabBar(tabs []string, shown int) string {
-	out := make([]string, len(tabs))
-	for i, t := range tabs {
-		if i == shown {
-			out[i] = listTitle.Render("[" + t + "]")
-		} else {
-			out[i] = portHelp.Render(" " + t + " ")
+// panels draws a list of two panels as unibox task new draws its own: the
+// upper one's rows, a few of them scrolled to its row, then the lower
+// one's in the room left, under one header so the columns line up.
+// taken is how many lines the rest of the list takes.
+func (m listModel) panels(visible []int, taken int) []string {
+	upper := m.upperRows()
+	order := append(slices.Clone(upper), visible...)
+	shown := [][]string{m.header}
+	long := []string{}
+	for _, i := range order {
+		shown = append(shown, slices.Clone(m.rows[i]))
+		if m.long != nil {
+			long = append(long, m.long[i])
 		}
 	}
-	return strings.Join(out, " ")
+	starts := make([]int, len(order))
+	for k := range starts {
+		starts[k] = k
+	}
+	if m.long != nil {
+		shown, starts = fitAbout(shown, long, func(k int) bool { return m.expanded[m.ids[order[k]]] }, m.width)
+	}
+	at := len(upper) + m.cursor
+	if m.above {
+		at = m.top
+	}
+	cursorLine := -1
+	if at < len(starts) && m.id() != "" {
+		cursorLine = starts[at]
+	}
+	table := strings.Split(strings.TrimSuffix(drawTable(shown, cursorLine), "\n"), "\n")
+	body := table[1:]
+	split := len(body)
+	if len(upper) < len(starts) {
+		split = starts[len(upper)]
+	}
+	top, low := body[:split], body[split:]
+	lowStarts := []int{}
+	for _, st := range starts[len(upper):] {
+		lowStarts = append(lowStarts, st-split)
+	}
+	label := func(key, text string, active bool) string {
+		if active {
+			return "  " + helpKey.Render("["+key+"]") + " " + portCursor.Render(text)
+		}
+		return "  " + helpKey.Render("["+key+"]") + " " + portHelp.Render(text)
+	}
+	lines := []string{table[0]}
+	if len(top) == 0 {
+		lines = append(lines, label("1", m.upperLabel+" · "+m.upperEmpty, m.above))
+	} else {
+		// A few rows of it, the cursor's among them; one expanded counts
+		// as one row.
+		room := len(top) - starts[m.top]
+		if m.top+1 < len(upper) {
+			room = starts[m.top+1] - starts[m.top]
+		}
+		first, end := aboutWindow(starts[:len(upper)], m.top, len(top), room+pickedRoom-1)
+		lines = append(lines, label("1", fmt.Sprintf("%s · %d", m.upperLabel, len(upper)), m.above))
+		lines = append(lines, scrolled(top[first:end], first, end, len(top))...)
+	}
+	if m.height <= 0 || listRoom(m.height, taken+len(lines)+6) > listMinLines {
+		lines = append(lines, "")
+	}
+	lines = append(lines, label("2", fmt.Sprintf("%s · %d", m.lowerLabel, len(visible)), !m.above))
+	switch {
+	case len(low) > 0:
+		first, end := aboutWindow(lowStarts, m.cursor, len(low), listRoom(m.height, taken+len(lines)+5))
+		lines = append(lines, scrolled(low[first:end], first, end, len(low))...)
+	case m.query != "":
+		lines = append(lines, portHelp.Render("      nothing matches"))
+	default:
+		lines = append(lines, portHelp.Render("      nothing more"))
+	}
+	return lines
 }

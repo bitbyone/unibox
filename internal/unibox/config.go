@@ -86,6 +86,9 @@ type Config struct {
 	// Skills are the person's agent skills for every env's sandboxes, or
 	// their switches of the teams', under each env's own.
 	Skills map[string]Skill `yaml:"skills,omitempty" json:"skills,omitempty"`
+	// SkillSources are the person's repositories of skills, offered to
+	// every env as a team's are to its env.
+	SkillSources map[string]SkillSource `yaml:"skill_sources,omitempty" json:"skill_sources,omitempty"`
 	// EnvRepos are the person's for every env of one env repository, by
 	// its EnvRepoKey: a person working with several teams says there what
 	// makes sense only for one team's envs.
@@ -116,10 +119,11 @@ type EnvRepoConfig struct {
 	Repos        map[string]IndexedRepo `yaml:"repos,omitempty" json:"repos,omitempty"`
 	Instructions string                 `yaml:"instructions,omitempty" json:"instructions,omitempty"`
 	Skills       map[string]Skill       `yaml:"skills,omitempty" json:"skills,omitempty"`
+	SkillSources map[string]SkillSource `yaml:"skill_sources,omitempty" json:"skill_sources,omitempty"`
 }
 
 func (e EnvRepoConfig) empty() bool {
-	return len(e.Ports) == 0 && len(e.Repos) == 0 && e.Instructions == "" && len(e.Skills) == 0
+	return len(e.Ports) == 0 && len(e.Repos) == 0 && e.Instructions == "" && len(e.Skills) == 0 && len(e.SkillSources) == 0
 }
 
 // Scope is where in config.yaml a person's say is written: with Env ""
