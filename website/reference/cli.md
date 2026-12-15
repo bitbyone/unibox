@@ -389,7 +389,9 @@ unibox task rm <task> [--force]
   work; `--force` discards them. Mounted directories are unmounted, never
   deleted.
 
-List keys: `enter` resume, `t` new task (`task new` in the sandbox of the
+Tasks stand the most recently used first, those a session runs in now
+before all; USED says when a session last started or ended. List keys:
+`enter` resume, `t` new task (`task new` in the sandbox of the
 one under the cursor), `a` attach another agent (`←` `→` or `h` `l`),
 `r` add repositories of the env's index (picked as in `task new`, seen at
 once by a running agent), `u` remove a repository, `s` shell, `n` rename,

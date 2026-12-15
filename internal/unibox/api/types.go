@@ -48,6 +48,9 @@ type Task struct {
 	// Created is when the task was made; a task made before unibox kept
 	// it has none.
 	Created time.Time `json:"created,omitzero"`
+	// Used is when a session of the task last started or ended; a task
+	// not used since unibox kept it has none.
+	Used time.Time `json:"used,omitzero"`
 	// Locked keeps the task from being removed - by task rm, forced or
 	// not, by --rm, or with its sandbox - until it is unlocked.
 	Locked bool `json:"locked,omitempty"`

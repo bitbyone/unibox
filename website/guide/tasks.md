@@ -249,8 +249,11 @@ A locked task is removed by nothing - not `task rm`, not even with
 `--force`, not `--rm` when its session ends, not removing its sandbox, not
 `unibox destroy` - until it is unlocked. In the list of tasks it is red and
 its state says **locked**; `p` locks or unlocks the one under the cursor.
-The list and `task ls` also say when each task was made (**CREATED**); a
-task made before unibox kept that says `-`.
+The list and `task ls` stand the most recently used task first - those
+a session runs in now before all - and say when a session of each last
+started or ended (**USED**, `now` while one runs) and when it was made
+(**CREATED**); a task not used, or made, since unibox kept that says
+`-`, and stands by when it was made.
 
 ## Commits
 

@@ -62,6 +62,9 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **Tasks by their last use.** `unibox task` and `task ls` stand the
+  most recently used task first, a running one before all, and say when
+  each was last used (USED). [Tasks](/guide/tasks)
 - **An agent clones as you ask.** "Clone X here" or "switch to Y" is
   done by the agent with git in its task; it goes through unibox, with a
   plan you approve, only when you ask for unibox, and indexes a

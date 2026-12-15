@@ -1567,3 +1567,44 @@ func TestASpecsBranchesAreCheckedAsTheForgeAndCheckoutHaveThem(t *testing.T) {
 		}
 	}
 }
+
+// TestASessionMarksItsTaskUsed: a task is used when a session of it starts
+// and when it ends, and a task written from an older reading keeps it.
+func TestASessionMarksItsTaskUsed(t *testing.T) {
+	t.Parallel()
+	m, _ := managerFixture(t)
+	b, err := m.Create(context.Background(), Request{Sandbox: "dev", Env: "dev"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := api.Task{ID: "first", Sandbox: "dev", State: "ready"}
+	if err := m.Paths.State(func(s *State) error { putTask(s, b, stale); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	used := func() time.Time {
+		s, _ := m.Paths.ReadState()
+		return s.Sandboxes["dev"].Tasks[0].Used
+	}
+	u, err := m.usage("dev", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, l, err := m.recordRun(b, stale, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := used()
+	if started.IsZero() {
+		t.Fatal("a session started marks nothing")
+	}
+	if err := m.Paths.State(func(s *State) error { putTask(s, b, stale); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !used().Equal(started) {
+		t.Fatal("a task written from an older reading took its use back")
+	}
+	m.finishRun(b, r, l, u, nil, nil)
+	if !used().After(started) {
+		t.Fatal("a session ended marks nothing")
+	}
+}

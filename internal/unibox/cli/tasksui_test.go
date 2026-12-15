@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -262,5 +263,30 @@ func TestResumeAloneStartsNothingWhereNoTaskIs(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "dev-task") || strings.Contains(out.String(), "dev-task") {
 		t.Fatalf("the tasks were listed:\n%s%s", out.String(), log.String())
+	}
+}
+
+func TestTasksStandFromTheMostRecentlyUsed(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	rows := []taskRow{
+		{Task: api.Task{ID: "old", Created: now.Add(-72 * time.Hour)}},
+		{Task: api.Task{ID: "made-lately", Created: now.Add(-2 * time.Hour)}},
+		{Task: api.Task{ID: "used-lately", Created: now.Add(-96 * time.Hour), Used: now.Add(-time.Hour)}},
+		{Task: api.Task{ID: "running", Created: now.Add(-200 * time.Hour), Used: now.Add(-100 * time.Hour)}, sessions: 1},
+	}
+	slices.SortStableFunc(rows, func(x, y taskRow) int { return compareUse(y.Task, y.sessions, x.Task, x.sessions) })
+	got := []string{}
+	for _, r := range rows {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, []string{"running", "used-lately", "made-lately", "old"}) {
+		t.Fatalf("%v", got)
+	}
+	view := ansi.Strip(tasksModel{rows: rows, width: 160, height: 40}.View())
+	for _, want := range []string{"USED", "now", "1h ago"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("%q is not in the list:\n%s", want, view)
+		}
 	}
 }

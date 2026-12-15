@@ -197,7 +197,7 @@ func (m tasksModel) View() string {
 		b.WriteString("\n" + portHelp.Render("  no tasks in this sandbox") + "\n\n" + strings.Join(helpLines(m.width, "←/→ h/l", "tab", "q", "quit"), "\n") + "\n")
 		return b.String()
 	}
-	cols := [][]string{{"TASK", "SANDBOX", "AGENT", "STATE", "CREATED", "SESSIONS", "REPOSITORIES"}}
+	cols := [][]string{{"TASK", "SANDBOX", "AGENT", "STATE", "USED", "CREATED", "SESSIONS", "REPOSITORIES"}}
 	for _, r := range m.rows {
 		name := r.ID
 		if r.Alias != "" {
@@ -213,7 +213,7 @@ func (m tasksModel) View() string {
 			kind, where := repoWhere(repo)
 			repos = append(repos, repo.Name+"@"+branchName.Render(cmp.Or(repo.Branch, "default"))+"\t"+kind+": "+where)
 		}
-		cols = append(cols, []string{style.Render(name), r.Sandbox, cmp.Or(r.Agent, "-"), taskState(r.Task), ago(r.Created), fmt.Sprint(r.sessions), strings.Join(repos, "\n")})
+		cols = append(cols, []string{style.Render(name), r.Sandbox, cmp.Or(r.Agent, "-"), taskState(r.Task), taskUsedText(r.Task, r.sessions), ago(r.Created), fmt.Sprint(r.sessions), strings.Join(repos, "\n")})
 	}
 	row := m.rows[m.cursor]
 	var foot []string

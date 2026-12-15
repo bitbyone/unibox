@@ -207,12 +207,26 @@ func putTask(s *State, b api.Sandbox, t api.Task) api.Sandbox {
 		if t.Created.IsZero() {
 			t.Created = now.Tasks[i].Created
 		}
+		// A session started or ended meanwhile is the newer use.
+		if now.Tasks[i].Used.After(t.Used) {
+			t.Used = now.Tasks[i].Used
+		}
 		replaceTask(&now, t)
 	} else {
 		now.Tasks = append(now.Tasks, t)
 	}
 	s.Sandboxes[b.Name] = now
 	return now
+}
+
+// markUsed says a task of b was used at when: a session of it started or
+// ended.
+func markUsed(b *api.Sandbox, task string, when time.Time) {
+	for i := range b.Tasks {
+		if b.Tasks[i].ID == task {
+			b.Tasks[i].Used = when
+		}
+	}
 }
 
 func replaceTask(b *api.Sandbox, t api.Task) {
@@ -650,6 +664,7 @@ func (m *Manager) recordRun(b api.Sandbox, t api.Task, agent string) (api.Run, *
 			}
 		}
 		box.Runs = append(active, run)
+		markUsed(&box, t.ID, run.Since)
 		s.Sandboxes[b.Name] = box
 		return nil
 	})
@@ -672,6 +687,7 @@ func (m *Manager) finishRun(b api.Sandbox, run api.Run, lease, usage, taskLock *
 			return nil
 		}
 		box.Runs = slices.DeleteFunc(box.Runs, func(v api.Run) bool { return v.ID == run.ID })
+		markUsed(&box, run.Task, time.Now())
 		s.Sandboxes[b.Name] = box
 		return nil
 	}); err != nil {

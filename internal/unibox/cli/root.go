@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"text/tabwriter"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -468,7 +469,7 @@ func (o *options) tasksCommand() *cobra.Command {
 		} else {
 			fmt.Fprint(w, "TASK\t")
 		}
-		fmt.Fprintln(w, "SANDBOX\tAGENT\tSTATE\tCREATED\tSESSIONS\tREPOSITORIES")
+		fmt.Fprintln(w, "SANDBOX\tAGENT\tSTATE\tUSED\tCREATED\tSESSIONS\tREPOSITORIES")
 		for _, t := range tasks {
 			sessions := 0
 			for _, r := range runs {
@@ -485,7 +486,7 @@ func (o *options) tasksCommand() *cobra.Command {
 			if aliased {
 				fmt.Fprintf(w, "%s\t", cmp.Or(t.Alias, "-"))
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d\t%s\n", t.Sandbox, t.Agent, taskState(t), ago(t.Created), sessions, strings.Join(repos, ", "))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", t.Sandbox, t.Agent, taskState(t), taskUsedText(t, sessions), ago(t.Created), sessions, strings.Join(repos, ", "))
 		}
 		if err = w.Flush(); err != nil {
 			return err
@@ -536,7 +537,38 @@ func (o *options) allTasks(cmd *cobra.Command, sandbox string) ([]api.Task, []ap
 	if sandbox != "" && !found {
 		return nil, nil, nil, fmt.Errorf("sandbox %s not found; unibox sandbox ls lists them", sandbox)
 	}
+	// The most recently used first, those running now before all.
+	slices.SortStableFunc(rows, func(x, y taskRow) int { return compareUse(y.Task, y.sessions, x.Task, x.sessions) })
+	tasks = tasks[:0]
+	for _, r := range rows {
+		tasks = append(tasks, r.Task)
+	}
 	return tasks, runs, rows, nil
+}
+
+// lastUse is when a task was last used, as unibox task orders them: now
+// for one a session runs, else when its last one started or ended, else
+// when it was made.
+func lastUse(t api.Task, sessions int) time.Time {
+	if sessions > 0 {
+		return time.Now()
+	}
+	return cmp.Or(t.Used, t.Created)
+}
+
+func compareUse(x api.Task, xs int, y api.Task, ys int) int {
+	if c := lastUse(x, xs).Compare(lastUse(y, ys)); c != 0 {
+		return c
+	}
+	return strings.Compare(y.ID, x.ID)
+}
+
+// taskUsedText is a task's USED column: now while a session runs.
+func taskUsedText(t api.Task, sessions int) string {
+	if sessions > 0 {
+		return "now"
+	}
+	return ago(t.Used)
 }
 
 // tasksUI lets a person pick a task at a terminal and resume it, open a
