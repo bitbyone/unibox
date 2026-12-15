@@ -756,9 +756,10 @@ func TestASocketResolvesAndIndexesARepository(t *testing.T) {
 			t.Errorf("%s %s: %d", route, body, status)
 		}
 	}
-	// A task's agent indexes at once; unibox do's, in the plan it answers.
+	// A task's agent indexes for a plan of its own, at once; unibox do's,
+	// in the plan it answers.
 	do := planPrompt(catalogFixture(), PlanRequest{Request: "x", Socket: "/tmp/s"}, nil)
-	for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve", "no step that indexes", `"sources"`} {
+	for _, want := range []string{"http://unibox/resolve", "http://unibox/repos", "POST /resolve", "no step that\n  indexes", "nothing for work you do here yourself", `"sources"`} {
 		if !strings.Contains(TaskSpawnInstructions, want) {
 			t.Errorf("a task's agent is not told %q", want)
 		}
@@ -880,7 +881,7 @@ func TestAStepAddsRepositoriesToATaskThereIs(t *testing.T) {
 	if _, err := ReadAddSpec([]byte(strings.Replace(string(data), `"task":"refunds",`, "", 1))); err == nil || !strings.Contains(err.Error(), "task is missing") {
 		t.Fatalf("%v", err)
 	}
-	for _, want := range []string{AddSpecKind + "\n    for $UNIBOX_TASK", RemoveSpecKind + " for $UNIBOX_TASK", "Never clone a\n  repository into it yourself", "Still\n  pending after"} {
+	for _, want := range []string{AddSpecKind + " for\n    $UNIBOX_TASK", RemoveSpecKind + " for\n    $UNIBOX_TASK", "never through\n  unibox", "never use it unasked", "Still\n  pending after"} {
 		if !strings.Contains(TaskSpawnInstructions, want) {
 			t.Errorf("a task's agent is not told %q", want)
 		}

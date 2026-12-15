@@ -99,21 +99,28 @@ them all in one session once they are indexed, and writes each one's
 description, a spinner saying what it does. You see both in the plan,
 and nothing is indexed before you start it.
 
-An agent in a task, asked to work with a repository you give by its
-address, indexes it at once instead, as it talks with you.
+An agent in a task, planning other tasks with a repository you give by
+its address, indexes it as it plans them.
 
-Asked to add a repository to its own task - "add ai-meetup-ng-app
-here" - an agent puts a plan of one step that adds it, which you approve
-in a dialog over its terminal; approved, the repository is in its
-directory at once, the session going on. Outside Rex the plan waits, and
-the agent tells you to approve it with `unibox plan ID`. A plan still
-waiting when the agent's session ends is rejected.
+In its own task an agent clones a repository, or switches a branch, as
+you ask - "clone X here", "switch to feature/y" - with git, itself:
+unibox is not asked. Such a clone is the task's directory's alone:
+unibox does not know of it, publishes none of its project's ports and
+does not keep it when the sandbox is made anew.
 
-So with taking one out - "remove ai-meetup-ng-app from this task": a
-plan of one step that removes it, a mount unmounted, a clone deleted once
-checked for work the forge lacks. Asked to clone a repository here, the
-agent indexes it first where your index lacks it, then plans it added:
-what a task holds changes through unibox alone, never by hand.
+Asked to add one through unibox - "add ai-meetup-ng-app to this task
+through unibox" - the agent puts a plan of one step that adds it, which
+you approve in a dialog over its terminal; approved, the repository is
+in its directory at once, the session going on, known to unibox as the
+task's first repositories are. Outside Rex the plan waits, and the agent
+tells you to approve it with `unibox plan ID`. A plan still waiting when
+the agent's session ends is rejected.
+
+So with taking out one unibox gave the task - "remove ai-meetup-ng-app
+from this task": a plan of one step that removes it, a mount unmounted,
+a clone deleted once checked for work the forge lacks. The agent never
+deletes nor unmounts such a repository itself, as a mounted one is your
+own checkout.
 
 ## Ports
 

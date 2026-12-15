@@ -448,6 +448,12 @@ Every list follows these, so one learnt is every one learnt:
   (`askPlan`). `unibox resume` alone does the same matching itself
   (`TasksAt`), with no agent: one task resumes at once, several are
   asked about in a line, none is an error - never the list of every task.
+- **A task's agent uses its socket only when asked.** It clones, switches
+  branches and works with git in its task itself, as the person says
+  (`taskWords`); a repository goes through unibox - indexed, added or
+  removed by a plan - only when the person asks for unibox, or for a
+  plan of other tasks. A repository unibox gave the task it never
+  deletes nor unmounts itself, as a mounted one is the person's own.
 - **`--rm` removes a task as `task rm` would**, after its session's lock
   is let go and before an idle sandbox stops; with work the forge lacks it
   stays and says so. Unibox's own AGENTS.md and its CLAUDE.md link are no

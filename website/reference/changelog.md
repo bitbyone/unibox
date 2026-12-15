@@ -62,6 +62,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **An agent clones as you ask.** "Clone X here" or "switch to Y" is
+  done by the agent with git in its task; it goes through unibox, with a
+  plan you approve, only when you ask for unibox, and indexes a
+  repository only for a plan. [unibox do](/guide/do)
 - **An expanded row reads on a narrow terminal.** `e` shows what a row
   says in a block under it, across the width, rather than in its column;
   `unibox skill` shows a skill's source shortly, and whole there.

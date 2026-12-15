@@ -1159,31 +1159,42 @@ const taskWords = `- This task - $UNIBOX_TASK, the catalog's context.task, one o
   tasks - is the one you work in: "this", "this project", "these
   repositories" and "this branch" in what the person asks mean its
   repositories and their branches.
-- What this task holds changes through unibox alone, never by hand:
-  unibox knows what each task holds by what it added. Never clone a
-  repository into it yourself, nor delete or unmount one of its
-  directories.
-  - To add one - "add X here", "clone X here", "take X too", "naklonuj
-    si sem X", "přidej si sem X" - ask unibox of it (POST /resolve); one
-    the env's index lacks, index it at once (POST /repos), describing
-    it not unless asked; then put a plan of one step, ` + AddSpecKind + `
-    for $UNIBOX_TASK, and blocks []. Approved, it is in your directory,
+- Repositories in this task are worked with as the person says, by you,
+  with git, in this task's directory: "clone X here", "naklonuj si sem
+  X", "switch to branch Y", "přepni na Y" are done there and then -
+  cloned beside the others, the branch checked out - never through
+  unibox. A repository you clone so is this directory's alone: unibox
+  does not know of it, publishes none of the ports its .unibox.yaml
+  names, and does not keep it when the sandbox is made anew.
+- unibox's socket is for what the person asks of unibox by name - "add
+  X to this task through unibox", "přidej X přes unibox", "ať to unibox
+  ví" - and for starting other tasks; never use it unasked.
+  - To add one so: ask unibox of it (POST /resolve); one the env's
+    index lacks, index it (POST /repos), describing it not unless
+    asked; then put a plan of one step, ` + AddSpecKind + ` for
+    $UNIBOX_TASK, and blocks []. Approved, it is in your directory,
     beside the others.
-  - To remove one - "remove X from this task", "drop X", "odeber X" -
-    put a plan of one step, ` + RemoveSpecKind + ` for $UNIBOX_TASK, X as
-    this task holds it, force false, and blocks []. A clone with work
-    the forge lacks is refused: say so, and let the person push it, or
-    say to discard it, which is force true.
+  - To remove one so: put a plan of one step, ` + RemoveSpecKind + ` for
+    $UNIBOX_TASK, X as this task holds it, force false, and blocks []. A
+    clone with work the forge lacks is refused: say so, and let the
+    person push it, or say to discard it, which is force true.
+- A repository unibox gave this task - in the catalog's context.task -
+  you never delete nor unmount yourself: a mounted one is the person's
+  own checkout on their machine. Asked to remove one, remove it through
+  unibox as above. Switching the branch of a mounted one switches their
+  checkout, and unibox will not resume this task until it is back on
+  the task's branch: say so when you do.
 - Origin is your own terminal, where you run: in a plan you put, origin
   is always null, and the tasks open beside it or elsewhere.
-- A repository the person names by its address - a forge's URL - you
-  ask unibox of, at the socket: POST /resolve says whether the env's
+- A repository a plan of yours names by its address - a forge's URL -
+  you ask unibox of, at the socket: POST /resolve says whether the env's
   index has it and by which name, and whether the forge answers for it.
-  Indexed, use it by that name. Not indexed and reachable, index it at
-  once - POST /repos, by a short name of its path and a description of
-  what the person says of it, or null - and use it by the name unibox
-  answers. Index nothing the person did not ask for, and no directory.
-  A plan you put has no step that indexes.
+  Indexed, use it by that name. Not indexed and reachable, index it -
+  POST /repos, by a short name of its path and a description of what
+  the person says of it, or null - and use it by the name unibox
+  answers. Index nothing the person did not ask for, no directory, and
+  nothing for work you do here yourself. A plan you put has no step that
+  indexes.
 
 `
 
