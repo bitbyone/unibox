@@ -62,6 +62,9 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **The JSON unibox prints, described.** [JSON output and the
+  socket](/reference/json) says what each command prints with `--json`,
+  each object's fields, and what an agent's socket answers.
 - **What was done with git is taken as it is.** A task whose repository
   was switched to another branch - a mounted checkout on your machine,
   or a clone in the sandbox - starts again on that branch instead of

@@ -60,8 +60,8 @@ unibox apply --spec plan.json        # a plan saved, started again with no agent
 | `kind` | `unibox.run/v1` |
 | `name` | the task's name: lower case letters, digits and dashes, at most 48; `null` has one made up |
 | `env` | the env |
-| `sandbox` | the env's sandbox; `null` is the env's |
-| `agent` | `claude`, `codex`, `copilot` or `opencode`, one the sandbox has; `null` is the env's, or a resumed task's last |
+| `sandbox` | one of the env's sandboxes; `null` is the one its tasks go to - the context's when it is this env's, else the env's own |
+| `agent` | `claude`, `codex`, `copilot` or `opencode`, one that sandbox has; `null` is its agent, or a resumed task's last |
 | `model` | the model the agent runs on; `null` is its default |
 | `effort` | the reasoning effort: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`; `null` is its default |
 | `resume` | `true` goes on with the task of that name, as `unibox resume`; its `repos` are `[]` |
@@ -162,7 +162,8 @@ that port, it says only that, as `unibox port default` does.
 `unibox.port-remove/v1` forgets a port of yours, as `unibox port rm`
 does; the team's stay.
 
-`unibox.forward/v1` switches ports of a running sandbox while it runs,
+`unibox.forward/v1` switches ports of a running sandbox - any of an
+env's - while it runs,
 as `unibox port on` and `off` do: each a port its env names, by its name
 or the port in the sandbox it maps - `5173` is `vite`. One switched on
 is published on the host port its mapping says, else on its own number,
@@ -233,10 +234,13 @@ A plan an agent puts to you from its session, through its socket, has
 Each task's spec in a plan says its `name`, `sandbox` and `agent`, and
 each new branch's `from`: a plan says what it does.
 
+What unibox answers a plan's agent, and what `--json` prints after,
+is in [JSON output and the socket](/reference/json).
+
 ## `unibox validate`
 
 Checks a spec as unibox would before starting it: every field said and
-none other; what it names there - the env, its sandbox and agents, the
+none other; what it names there - the env, its sandboxes and their agents, the
 repositories, the tasks to resume, names not taken, a checkout another
 task mounts on another branch; each branch against the forge and the
 checkouts; and what `unibox task check` says of each task. With

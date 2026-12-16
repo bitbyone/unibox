@@ -412,6 +412,13 @@ Every list follows these, so one learnt is every one learnt:
   terminal goes to `sbx env create` or the session; `runTask`
   (`cli/spinner.go`) draws it as a spinner, cleared before the manager's
   log writes. Anything new that hands the terminal on says "" first.
+- **The JSON other programs read is a contract.** What `--json` prints
+  (`internal/unibox/api`, and the skills, catalog and socket answers of
+  `internal/unibox`) is in `website/reference/json.md`, what unibox takes
+  (`run --spec`, plans, steps) in `website/reference/specs.md`: a field
+  added there is added to the page in the same change. A field added is
+  no new `api_version`; one renamed, taken away or meaning otherwise is,
+  and a breaking change in the changelog.
 - **`unibox do` plans; the person approves; unibox starts.** By default
   the sandbox's agent is asked once, headless (`PlanTasks`, `plan.go`):
   the catalog and `PlanFormat` are its prompt, each agent's

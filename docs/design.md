@@ -148,6 +148,22 @@ What crosses the line between the machine and the VM:
   its first repository and a digest unless `--task` names it, and is
   **unique across sandboxes**, so a task alone finds its sandbox
   (`unibox resume <task>`).
+- An env may be made into **several sandboxes**: the catalog plans read
+  lists each, a task going to the context's sandbox when it is the
+  env's, and a plan may name any of them.
+- **What is done in a task with git is taken as it is** (`adopt.go`),
+  never refused: a repository switched to another branch - a mounted
+  checkout on the host, a clone in the guest - is on that branch for the
+  task, read at resume and when a session ends, and a clone made in the
+  task by hand, with an origin, is the task's from then on. A refusal
+  only stopped a person whose agent had worked around unibox, which is
+  what agents are told to do when unibox is in the way. The branch a
+  task was asked with stays its identity (`Repository.Asked`), so the
+  command that made it finds it again.
+- Tasks are listed by **their last use** (`Task.Used`, set as a session
+  starts and ends), a running one first.
+- What keeps a task from removal is **git's work alone**; files beside
+  its repositories are named and go with it.
 
 ### A task mounts by default
 
@@ -792,8 +808,9 @@ balanced|allow-all|deny-all`, once; until then `env create` fails with
 first, and init asks it in its first step; `sandbox create` and `run`
 ask too, and away from a terminal stop before sbx is called, naming
 `unibox network init`. Whether it is chosen is sbx diagnose's `Global
-network policy` check. A rule is one sandbox's, never every
-sandbox's, as a forgotten `-s` should not open a host to all of them.
+network policy` check. A rule is one sandbox's unless `-e` or `-g`
+says its env's sandboxes or every sandbox, as a forgotten flag should
+not open a host to all of them.
 sbx refuses a rule for a sandbox it does not have, so unibox keeps the
 person's in config.yaml (`sandboxes.<name>.network`, `network.go`) and
 applies what sbx lacks after each create and when one is added; they go
