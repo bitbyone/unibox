@@ -154,16 +154,18 @@ func safeToRemoveScript(t api.Task) string {
 	for _, r := range t.Repositories {
 		b.WriteString(repoCheck(t, r))
 	}
-	// Files outside the registered clones have no forge copy either.
-	b.WriteString("if [ -d " + Quote(t.Directory) + " ]; then\nfor entry in " + Quote(t.Directory) + "/* " + Quote(t.Directory) + "/.[!.]* " + Quote(t.Directory) + "/..?*; do\n[ -e \"$entry\" ] || continue\ncase \"$entry\" in\n")
+	// The work checked is git's. A repository there unibox does not hold -
+	// one with no origin to have taken it from - has none of it on a
+	// forge; anything else outside the repositories is told, as it goes
+	// with the task, but holds back nothing. unibox's own - the socket's
+	// mount point, the instructions it writes - is passed over.
+	b.WriteString("if [ -d " + Quote(t.Directory) + " ]; then\nfor entry in " + Quote(t.Directory) + "/* " + Quote(t.Directory) + "/.[!.]* " + Quote(t.Directory) + "/..?*; do\n[ -e \"$entry\" ] || [ -L \"$entry\" ] || continue\ncase \"$entry\" in\n")
 	for _, r := range t.Repositories {
 		b.WriteString(Quote(path.Join(t.Directory, r.Name)) + " ) ;;\n")
 	}
-	// What unibox writes before each session is its own, written again by
-	// the next; one the agent replaced is not.
-	b.WriteString(Quote(path.Join(t.Directory, "AGENTS.md")) + " ) head -n 1 \"$entry\" | grep -qF " + Quote(instructionsMark) + " || { echo 'AGENTS.md: not the one unibox writes; preserve it before removing' >&2; exit 4; } ;;\n")
-	b.WriteString(Quote(path.Join(t.Directory, "CLAUDE.md")) + " ) [ \"$(readlink -- \"$entry\")\" = AGENTS.md ] || { echo 'CLAUDE.md: not the link unibox makes; preserve it before removing' >&2; exit 4; } ;;\n")
-	b.WriteString("*) echo \"${entry##*/}: outside the task's repositories; preserve it before removing\" >&2; exit 4 ;;\nesac\ndone\nfi\necho '  nothing outside the repositories'\n")
+	b.WriteString(Quote(path.Join(t.Directory, ".unibox")) + " | " + Quote(path.Join(t.Directory, "CLAUDE.md")) + " ) ;;\n")
+	b.WriteString(Quote(path.Join(t.Directory, "AGENTS.md")) + " ) head -n 1 \"$entry\" | grep -qF " + Quote(instructionsMark) + " || echo '  note: AGENTS.md is not the one unibox writes, and goes with the task' ;;\n")
+	b.WriteString("*) if [ -e \"$entry/.git\" ]; then echo \"${entry##*/}: a repository unibox does not hold, whose work it cannot check; push it and take it out, or remove it\" >&2; exit 4; fi\n   echo \"  note: ${entry##*/} is outside the task's repositories, and goes with the task\" ;;\nesac\ndone\nfi\n")
 	return b.String()
 }
 

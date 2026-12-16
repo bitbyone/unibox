@@ -677,3 +677,34 @@ func TestASocketLeftBehindDoesNotStopTheSandbox(t *testing.T) {
 		t.Fatal("a refusal in the guest is not told apart from a sandbox that did not run it")
 	}
 }
+
+// TestATaskIsKeptBackByWorkAloneNotByFilesBesideIt: what holds a task
+// back from removal is git's work; unibox's own socket directory and a
+// file beside the repositories are passed over, a repository unibox does
+// not hold is not.
+func TestATaskIsKeptBackByWorkAloneNotByFilesBesideIt(t *testing.T) {
+	t.Parallel()
+	_, host := remoteFixture(t)
+	m, f := managerFixture(t)
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"left", "kept"} {
+		if _, err := m.Prepare(ctx, Request{Sandbox: "dev", Task: name, Mount: true, Repositories: []RepoInput{{Source: host}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := func(task string) string { return filepath.Join(f.root, "dev", "work", task) }
+	for _, task := range []string{"left", "kept"} {
+		_ = os.MkdirAll(filepath.Join(dir(task), ".unibox"), 0o755)
+		write(t, filepath.Join(dir(task), "notes.txt"), "scratch\n")
+	}
+	gitTest(t, t.TempDir(), "init", "-q", filepath.Join(dir("kept"), "local-only"))
+	if err := m.Remove(ctx, "dev", "left", false); err != nil {
+		t.Fatalf("files beside the repositories held the task back: %v", err)
+	}
+	if err := m.Remove(ctx, "dev", "kept", false); err == nil {
+		t.Fatal("a repository unibox does not hold was removed unchecked")
+	}
+}

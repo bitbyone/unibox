@@ -227,8 +227,9 @@ your checkout  <── git pull ───┐       /work/<task>/<repo>  a clone 
   own `git push`. The sandbox signs in to the forge only as the env's
   kits and bindings let it.
 - **Removal checks for work only the sandbox has**: uncommitted files,
-  unpushed commits, stashes, files outside the clones. Any of it keeps the
-  task, unless forced.
+  unpushed commits, stashes, and a repository in the task unibox does not
+  hold. Any of it keeps the task, unless forced; other files beside the
+  repositories are named, and go with it, as are unibox's own.
 - **A task can grow while it runs** (`unibox task add-repo <task>
   <directory>...`): one more clone, or one more mount for a mounted task -
   a task's repositories are all mounted or all cloned. The agent in a

@@ -224,9 +224,14 @@ unibox task rm login
 $ unibox task rm pricing
   payments: clean, every commit on the forge, no stashes
   spec: clean, every commit on the forge, no stashes
-  nothing outside the repositories
+  note: notes.txt is outside the task's repositories, and goes with the task
 removed task pricing-3f2a9c1e
 ```
+
+What keeps a task, or its sandbox at `sandbox recreate` and `rm`, is git's
+work alone: a repository with uncommitted files, commits or stashes the
+forge lacks, or one in the task unibox does not hold. Other files beside
+the repositories are named, and go with it.
 
 A task meant to last one session alone is started with `--rm` (`run`,
 `task new`, `resume`): once the session ends it is removed as `task rm`

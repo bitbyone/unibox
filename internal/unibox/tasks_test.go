@@ -986,9 +986,11 @@ func TestForceDiscardsWorkOnlyTheSandboxHas(t *testing.T) {
 	if _, err := m.Prepare(ctx, Request{Sandbox: "dev", Task: "notes", Author: "Person <person@example.com>", Repositories: []RepoInput{{Source: url, Name: "payments", Branch: "main"}}}); err != nil {
 		t.Fatal(err)
 	}
-	// Something an agent left beside the clones has no forge copy.
-	notes := filepath.Join(f.root, "dev", "work", "notes", ".scratch")
-	write(t, notes, "kept by nobody\n")
+	// A file beside the clones goes with the task; work in a clone the
+	// forge lacks holds it back.
+	write(t, filepath.Join(f.root, "dev", "work", "notes", ".scratch"), "kept by nobody\n")
+	notes := filepath.Join(f.root, "dev", "work", "notes", "payments", "draft.md")
+	write(t, notes, "not committed\n")
 	if err := m.Recreate(ctx, "dev", false); err == nil || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("%v", err)
 	}

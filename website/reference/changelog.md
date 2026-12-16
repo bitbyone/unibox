@@ -105,6 +105,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Fixes
 
+- `task rm`, `sandbox recreate` and `sandbox rm` are held back by git's
+  work alone - a repository with what the forge lacks, or one unibox does
+  not hold - not by a file or directory beside a task's repositories,
+  which they name, nor by unibox's own socket directory a session left.
 - A sandbox whose session did not end cleanly starts again: the mount of
   that session's socket, whose directory is gone, no longer stops sbx
   from starting it, and `sandbox recreate` and `rm` say when a sandbox did
