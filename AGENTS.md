@@ -209,7 +209,10 @@ Every list follows these, so one learnt is every one learnt:
   by hand, with an origin, taken as the task's. `--clone` clones from the forge inside
   instead. `sbx ls --json` lists a sandbox's mounts, running or stopped
   (`SBX.Mounts`), which doctor compares with the tasks and `prune`
-  unmounts when no task has them.
+  unmounts when no task has them, but for a running session's socket.
+  sbx does not start a sandbox with a saved mount whose host directory
+  is gone - a socket left by a session that did not end cleanly - so
+  `ensure` takes those away first (`dropGoneMounts`).
 - **The agent is the kit's.** Its entrypoint names it; unibox runs it
   with `sbx exec` in the task's directory and prepares it before every
   session: claude's trust in `~/.claude.json`, copilot's

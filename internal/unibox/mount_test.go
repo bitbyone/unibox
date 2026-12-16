@@ -639,3 +639,41 @@ func TestACheckoutClonedAloneIsClonedFromItsOrigin(t *testing.T) {
 		t.Fatal("a directory of no origin was cloned")
 	}
 }
+
+// TestASocketLeftBehindDoesNotStopTheSandbox: a session that did not end
+// cleanly leaves its socket's mount, whose directory is gone; the next
+// start takes it away, as sbx would not start with it, and prune leaves a
+// running session's socket be.
+func TestASocketLeftBehindDoesNotStopTheSandbox(t *testing.T) {
+	t.Parallel()
+	m, f := managerFixture(t)
+	ctx := context.Background()
+	b, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone, live := filepath.Join(t.TempDir(), "unibox-gone"), t.TempDir()
+	for _, mt := range [][2]string{{gone, "/work/a/.unibox"}, {live, "/work/b/.unibox"}} {
+		_ = os.MkdirAll(mt[0], 0o755)
+		if err := f.Mount(ctx, "dev", mt[0], mt[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	if unmounted, _, err := m.PruneMounts(ctx); err != nil || len(unmounted) != 1 || !strings.Contains(unmounted[0], gone) {
+		t.Fatalf("%v %q", err, unmounted)
+	}
+	if err := f.Mount(ctx, "dev", gone, "/work/a/.unibox"); err != nil {
+		t.Fatal(err)
+	}
+	m.dropGoneMounts(ctx, b)
+	all, _ := f.Mounts(ctx, "dev")
+	if slices.ContainsFunc(all, func(mt [2]string) bool { return mt[0] == gone }) || !slices.ContainsFunc(all, func(mt [2]string) bool { return mt[0] == live }) {
+		t.Fatalf("%v", all)
+	}
+	if !refusedInGuest(exec.Command("sh", "-c", "exit 4").Run()) || refusedInGuest(exec.Command("sh", "-c", "exit 1").Run()) {
+		t.Fatal("a refusal in the guest is not told apart from a sandbox that did not run it")
+	}
+}

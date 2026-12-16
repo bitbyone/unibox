@@ -105,6 +105,11 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Fixes
 
+- A sandbox whose session did not end cleanly starts again: the mount of
+  that session's socket, whose directory is gone, no longer stops sbx
+  from starting it, and `sandbox recreate` and `rm` say when a sandbox did
+  not start rather than that a session may still run. `unibox prune`
+  leaves a running session's socket be.
 - `unibox network` no longer crashes when turned from a sandbox's tab to
   the Global one, and a sandbox's tab turned to shows the hosts refused
   as they come.

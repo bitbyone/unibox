@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -143,6 +144,10 @@ func (m *Manager) PruneMounts(ctx context.Context) (unmounted, busy []string, er
 				return err
 			}
 			for _, mt := range stray {
+				// A running session's socket is no task's, and is its own.
+				if path.Base(mt[1]) == ".unibox" && isDir(mt[0]) {
+					continue
+				}
 				if err := m.SBX.Unmount(ctx, b.Name, mt[0], mt[1]); err != nil {
 					return err
 				}

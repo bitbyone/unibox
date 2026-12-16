@@ -3,10 +3,12 @@ package unibox
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -522,6 +524,9 @@ func (m *Manager) ensure(ctx context.Context, b *api.Sandbox, env Env, recreate,
 	if exists && b.State == "missing" {
 		return Fail(4, "sandbox_taken", "sbx has a sandbox %s that unibox did not create; unibox sandbox create --adopt %s -e %s takes it over, or name another with -s", b.Name, b.Name, env.Name)
 	}
+	if exists {
+		m.dropGoneMounts(ctx, *b)
+	}
 	if exists && recreate {
 		exclusive, err := m.usage(b.Name, false)
 		if err != nil {
@@ -799,14 +804,60 @@ func (m *Manager) Create(ctx context.Context, req Request, adopt bool) (api.Sand
 // holds work only the sandbox has.
 func (m *Manager) safeBox(ctx context.Context, b api.Sandbox) error {
 	if err := runLogged(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-s"}, Input: strings.NewReader(guestIdleScript)}), m.Log); err != nil {
+		if !refusedInGuest(err) {
+			return unreachable(b.Name, err)
+		}
 		return Fail(4, "guest_busy", "sandbox %s may still have a running guest session; inspect it with unibox sandbox shell, or end it with --force", b.Name)
 	}
 	for _, t := range b.Tasks {
 		if err := runLogged(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-s"}, Input: strings.NewReader(safeToRemoveScript(t))}), m.Log); err != nil {
+			if !refusedInGuest(err) {
+				return unreachable(b.Name, err)
+			}
 			return Fail(4, "unpushed_work", "task %s may contain unpushed work; preserve it before recreating or removing the sandbox, or discard it with --force", t.Name())
 		}
 	}
 	return nil
+}
+
+// refusedInGuest says a check run in a sandbox ran there and refused, as
+// its scripts do by exiting 4, rather than not running at all.
+func refusedInGuest(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 4
+}
+
+// unreachable is a sandbox whose checks did not run: sbx did not start it,
+// or it did not answer, which what sbx said above tells.
+func unreachable(name string, err error) error {
+	return Fail(4, "sandbox_unreachable", "sandbox %s did not start or answer, so what it holds was not checked (%v); see what sbx said above, or remove it all the same with --force", name, err)
+}
+
+// dropGoneMounts takes away the mounts of a sandbox under /work whose
+// directory on the host is gone - a session's socket left behind by a
+// session that did not end cleanly, a checkout removed - as sbx would not
+// start the sandbox with them. A task's checkout gone is told; its task
+// is mounted again once it is back.
+func (m *Manager) dropGoneMounts(ctx context.Context, b api.Sandbox) {
+	all, err := m.SBX.Mounts(ctx, b.Name)
+	if err != nil {
+		return
+	}
+	for _, mt := range all {
+		if !strings.HasPrefix(mt[1], "/work/") {
+			continue
+		}
+		if _, err := os.Stat(mt[0]); !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err := m.SBX.Unmount(ctx, b.Name, mt[0], mt[1]); err != nil {
+			fmt.Fprintf(m.Log, "warning: %v\n", err)
+			continue
+		}
+		if path.Base(mt[1]) != ".unibox" {
+			fmt.Fprintf(m.Log, "note: %s is gone from this machine, so it is no longer mounted at %s in sandbox %s\n", mt[0], mt[1], b.Name)
+		}
+	}
 }
 
 // removeBox takes a sandbox out of sbx: its tasks' host directories first,
