@@ -62,6 +62,12 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Improvements
 
+- **What was done with git is taken as it is.** A task whose repository
+  was switched to another branch - a mounted checkout on your machine,
+  or a clone in the sandbox - starts again on that branch instead of
+  being refused, and a repository its agent cloned into it by hand is
+  the task's once the session ends: cloned again when the sandbox is
+  made anew, its project's ports published. [Tasks](/guide/tasks)
 - **Tasks by their last use.** `unibox task` and `task ls` stand the
   most recently used task first, a running one before all, and say when
   each was last used (USED). [Tasks](/guide/tasks)

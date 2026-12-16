@@ -93,7 +93,7 @@ func TestAMountedDirectoryIsWorkedOnInPlaceAndNeverDeletedWithItsTask(t *testing
 	}
 }
 
-func TestATaskIsNotTakenUpOnACheckoutTheHostMovedToAnotherBranch(t *testing.T) {
+func TestATaskTakesTheBranchItsCheckoutWasSwitchedTo(t *testing.T) {
 	t.Parallel()
 	_, host := remoteFixture(t)
 	host, _ = filepath.EvalSymlinks(host)
@@ -105,32 +105,72 @@ func TestATaskIsNotTakenUpOnACheckoutTheHostMovedToAnotherBranch(t *testing.T) {
 	if _, err := m.Prepare(ctx, Request{Sandbox: "dev", Task: "local", Mount: true, Repositories: []RepoInput{{Source: host}}}); err != nil {
 		t.Fatal(err)
 	}
-	refused := func(on string) {
+	branch := func() string {
 		t.Helper()
-		_, err := m.Prepare(ctx, Request{Task: "local"})
-		var f *Failure
-		if !errors.As(err, &f) || f.Code != "branch_moved" || !strings.Contains(err.Error(), "works on branch main, but "+host+" is on "+on) {
-			t.Fatalf("%v", err)
+		s, _ := m.Paths.ReadState()
+		for _, task := range s.Sandboxes["dev"].Tasks {
+			if task.ID == "local" {
+				return task.Repositories[0].Branch
+			}
 		}
+		t.Fatal("no task local")
+		return ""
 	}
-	// Moved off the task's branch on the host, the checkout is left where
-	// the person put it and the task refused.
+	// Switched on the host, or by the agent, the checkout's branch is the
+	// task's: it starts again, and says so; nothing is switched back.
 	gitTest(t, host, "switch", "-qc", "feat/other")
-	refused("branch feat/other")
-	if got := gitTest(t, host, "branch", "--show-current"); got != "feat/other" {
-		t.Fatal(got)
-	}
-	gitTest(t, host, "switch", "-q", "--detach")
-	refused("a detached HEAD")
-	// Its own branch is a task of its own.
-	gitTest(t, host, "switch", "-q", "feat/other")
-	if got, err := m.Prepare(ctx, Request{Sandbox: "dev", Mount: true, Repositories: []RepoInput{{Source: host}}}); err != nil || got.Task == "local" {
-		t.Fatalf("%v %+v", err, got)
-	}
-	// Back on the task's branch, it is taken up again.
-	gitTest(t, host, "switch", "-q", "main")
 	if _, err := m.Prepare(ctx, Request{Task: "local"}); err != nil {
 		t.Fatal(err)
+	}
+	if got := branch(); got != "feat/other" || gitTest(t, host, "branch", "--show-current") != "feat/other" {
+		t.Fatalf("the task is on %s", got)
+	}
+	if log := m.Log.(*bytes.Buffer).String(); !strings.Contains(log, "is on branch feat/other now") {
+		t.Fatalf("not told:\n%s", log)
+	}
+	// Asked for again as it was made, back on main, it is the same task.
+	gitTest(t, host, "switch", "-q", "main")
+	if got, err := m.Prepare(ctx, Request{Sandbox: "dev", Task: "local", Mount: true, Repositories: []RepoInput{{Source: host}}}); err != nil || got.Task != "local" || branch() != "main" {
+		t.Fatalf("%v %+v %s", err, got, branch())
+	}
+	// Detached, it goes on as it is, and is told.
+	gitTest(t, host, "switch", "-q", "--detach")
+	if _, err := m.Prepare(ctx, Request{Task: "local"}); err != nil || branch() != "main" {
+		t.Fatalf("%v %s", err, branch())
+	}
+	if log := m.Log.(*bytes.Buffer).String(); !strings.Contains(log, "detached HEAD") {
+		t.Fatalf("not told:\n%s", log)
+	}
+}
+
+// TestWhatASessionDidWithGitIsTheTasks: a repository the agent cloned
+// into its task by hand, and a branch it switched one to, are the task's
+// once its session ends.
+func TestWhatASessionDidWithGitIsTheTasks(t *testing.T) {
+	t.Parallel()
+	_, host := remoteFixture(t)
+	m, f := managerFixture(t)
+	ctx := context.Background()
+	b, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := m.Prepare(ctx, Request{Sandbox: "dev", Task: "hand", Mount: true, Repositories: []RepoInput{{Source: host}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := filepath.Join(f.root, "dev", strings.Replace(prepared.Directory, "/work", "work", 1), "extra")
+	gitTest(t, t.TempDir(), "init", "-q", "-b", "feat/z", extra)
+	gitTest(t, extra, "remote", "add", "origin", "https://forge.example.com/team/extra.git")
+	gitTest(t, host, "switch", "-qc", "feat/y")
+	m.adoptAtEnd(b, "hand")
+	s, _ := m.Paths.ReadState()
+	task := s.Sandboxes["dev"].Tasks[slices.IndexFunc(s.Sandboxes["dev"].Tasks, func(t api.Task) bool { return t.ID == "hand" })]
+	if len(task.Repositories) != 2 || task.Repositories[0].Branch != "feat/y" {
+		t.Fatalf("%+v", task.Repositories)
+	}
+	if r := task.Repositories[1]; r.Name != "extra" || r.URL != "https://forge.example.com/team/extra.git" || r.Branch != "feat/z" || r.Mounted {
+		t.Fatalf("%+v", r)
 	}
 }
 

@@ -542,9 +542,7 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 	if err != nil {
 		return b, t, nil, nil, err
 	}
-	if err = checkMountedBranches(ctx, t); err != nil {
-		return b, t, nil, nil, err
-	}
+	m.adoptMountedBranches(ctx, &t)
 	taskLock, err := LockFile(filepath.Join(m.Paths.Config, "locks", b.Name+"-task-"+t.ID+".lock"), false, false)
 	if err != nil {
 		// A shell joins a task whose agent works in it: the task is ready,
@@ -608,6 +606,10 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 		t.State = "ready"
 	} else if err = m.remount(ctx, b, t); err != nil {
 		return b, t, nil, nil, err
+	} else if dirs, err := m.taskGit(ctx, b.Name, t); err == nil {
+		for _, line := range adoptGit(&t, dirs) {
+			fmt.Fprintln(m.Log, line)
+		}
 	}
 	if err = m.setAuthor(ctx, b, &t, author); err != nil {
 		return b, t, nil, nil, err
@@ -676,6 +678,8 @@ func (m *Manager) recordRun(b api.Sandbox, t api.Task, agent string) (api.Run, *
 }
 
 func (m *Manager) finishRun(b api.Sandbox, run api.Run, lease, usage, taskLock *FileLock, after func()) {
+	// Read while the task is still the session's alone.
+	m.adoptAtEnd(b, run.Task)
 	lease.Close()
 	usage.Close()
 	if taskLock != nil {
@@ -1365,10 +1369,16 @@ func TaskID(lead string, repos []api.Repository) string { return taskIDNamed(lea
 // withoutBase is a repository as its task is known by: where a branch
 // made in the sandbox started, and whether it is only read, are no part of
 // it.
+// withoutBase is repositories as a task's are asked for: without what
+// unibox learns of them after - the base of a branch made in the sandbox,
+// the ports a project names, a branch switched to since.
 func withoutBase(repos []api.Repository) []api.Repository {
 	out := slices.Clone(repos)
 	for i := range out {
-		out[i].Base, out[i].Context = "", false
+		out[i].Base, out[i].Context, out[i].Ports = "", false, nil
+		if out[i].Asked != nil {
+			out[i].Branch, out[i].Asked = *out[i].Asked, nil
+		}
 	}
 	return out
 }

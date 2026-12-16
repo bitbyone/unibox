@@ -24,6 +24,10 @@ type Repository struct {
 	// Ports are those the repository's own .unibox.yaml names, by name,
 	// as unibox last read it.
 	Ports map[string]RepoPort `json:"ports,omitempty"`
+	// Asked is the branch the task was made with, where what was done in
+	// it since has the repository on another: the task is still the one
+	// its first repositories, as they were asked for, name.
+	Asked *string `json:"asked,omitempty"`
 }
 
 // RepoPort is a port a project names in its .unibox.yaml: Port as a

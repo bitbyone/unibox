@@ -74,10 +74,14 @@ forge, and `docs` is mounted as it is. A per-repository `--push` only
 makes a branch the forge does not have yet - a mounted checkout's from
 the branch it is on, a cloned one's from the forge's default.
 
-A mounted checkout stays on the task's branch: switched to another on
-your machine, the task is refused until it is back, as its agent would go
-on with one branch's conversation among another's files. A checkout run
-from on its new branch is a task of its own.
+What is done in a task with git is taken as it is. A repository
+switched to another branch - a mounted checkout on your machine, or a
+clone by its agent - is on that branch for the task from then on: the
+task starts again there, and says so, and a sandbox made anew clones it
+there. A repository the agent clones into the task by hand is the task's
+once the session ends, as one unibox cloned is. Nothing is switched back,
+so its agent may go on with one branch's conversation among another's
+files: start a task of its own for work on another branch.
 
 A clone needs its branch on the forge, or made there: `--push` pushes
 yours first. `run` names uncommitted or unpushed work the clone would not

@@ -201,9 +201,12 @@ Every list follows these, so one learnt is every one learnt:
   through `sbx mount`; the agent can write the host's `.git`, which is
   told once per directory (`State.Mounted`). `task rm` unmounts, checks
   nothing of the host is left, and removes the root-owned mount points
-  with `rmdir` as root - never `rm -rf` over a mount. A task whose
-  mounted checkout the host moved off its branch is refused, not switched
-  back (`checkMountedBranches`). `--clone` clones from the forge inside
+  with `rmdir` as root - never `rm -rf` over a mount. What was done in a
+  task with git is taken as it is, never refused (`adopt.go`): the branch
+  a repository was switched to, a mounted checkout's on the host, becomes
+  the task's at resume, and at a session's end what its directory holds
+  is read in the guest - each repository's branch, and a clone made there
+  by hand, with an origin, taken as the task's. `--clone` clones from the forge inside
   instead. `sbx ls --json` lists a sandbox's mounts, running or stopped
   (`SBX.Mounts`), which doctor compares with the tasks and `prune`
   unmounts when no task has them.

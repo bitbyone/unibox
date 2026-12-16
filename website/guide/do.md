@@ -104,9 +104,11 @@ its address, indexes it as it plans them.
 
 In its own task an agent clones a repository, or switches a branch, as
 you ask - "clone X here", "switch to feature/y" - with git, itself:
-unibox is not asked. Such a clone is the task's directory's alone:
-unibox does not know of it, publishes none of its project's ports and
-does not keep it when the sandbox is made anew.
+unibox is not asked. unibox takes what it did as it is when the session
+ends, and when the task is resumed: a repository cloned so is the
+task's - cloned again when the sandbox is made anew, its project's
+ports published from the next start - and each repository is on the
+branch it was left on, a mounted checkout too.
 
 Asked to add one through unibox - "add ai-meetup-ng-app to this task
 through unibox" - the agent puts a plan of one step that adds it, which

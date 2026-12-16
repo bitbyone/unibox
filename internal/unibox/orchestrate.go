@@ -1163,9 +1163,11 @@ const taskWords = `- This task - $UNIBOX_TASK, the catalog's context.task, one o
   with git, in this task's directory: "clone X here", "naklonuj si sem
   X", "switch to branch Y", "přepni na Y" are done there and then -
   cloned beside the others, the branch checked out - never through
-  unibox. A repository you clone so is this directory's alone: unibox
-  does not know of it, publishes none of the ports its .unibox.yaml
-  names, and does not keep it when the sandbox is made anew.
+  unibox. unibox takes what you did as it is once your session ends: a
+  repository you cloned so is this task's, cloned again when the
+  sandbox is made anew and its .unibox.yaml's ports published from the
+  task's next start, and each repository is on the branch you left it
+  on.
 - unibox's socket is for what the person asks of unibox by name - "add
   X to this task through unibox", "přidej X přes unibox", "ať to unibox
   ví" - and for starting other tasks; never use it unasked.
@@ -1182,8 +1184,7 @@ const taskWords = `- This task - $UNIBOX_TASK, the catalog's context.task, one o
   you never delete nor unmount yourself: a mounted one is the person's
   own checkout on their machine. Asked to remove one, remove it through
   unibox as above. Switching the branch of a mounted one switches their
-  checkout, and unibox will not resume this task until it is back on
-  the task's branch: say so when you do.
+  checkout on their machine too: say so when you do.
 - Origin is your own terminal, where you run: in a plan you put, origin
   is always null, and the tasks open beside it or elsewhere.
 - A repository a plan of yours names by its address - a forge's URL -

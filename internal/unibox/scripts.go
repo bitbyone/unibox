@@ -64,6 +64,9 @@ if [ ! -d "$dir" ]; then
     git clone --filter=blob:none --single-branch --branch "$base" -- "$url" "$tmp"
     git -C "$tmp" switch --quiet -c "$branch"
   fi
+  # The clone knows the forge's default, as a branch switched from it is
+  # then told apart from it.
+  [ -z "$head" ] || git -C "$tmp" remote set-head origin "$head" >/dev/null 2>&1 || true
   mv "$tmp" "$dir"
 elif [ -z "$tip" ]; then
   # The task's own branch, not on the forge: it is what the task has.
