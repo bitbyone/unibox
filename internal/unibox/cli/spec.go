@@ -325,7 +325,7 @@ from this one. A plan saved is started again, no agent asked.`, RunE: func(cmd *
 			if o.json {
 				return fmt.Errorf("a task owns the terminal; apply it without --json")
 			}
-			return o.runSpecData(cmd, data)
+			return o.runSpecData(cmd, data, false)
 		case unibox.PlanSpecKind:
 			if o.json {
 				return fmt.Errorf("a plan is put to you at the terminal; apply it without --json")
@@ -437,15 +437,15 @@ func cmpOr(values ...string) string {
 
 // runSpec is unibox run --spec: the task the spec says, checked as
 // validate checks it, then started as unibox run starts one.
-func (o *options) runSpec(cmd *cobra.Command, value string) error {
+func (o *options) runSpec(cmd *cobra.Command, value string, acp bool) error {
 	data, err := o.readSpec(value)
 	if err != nil {
 		return err
 	}
-	return o.runSpecData(cmd, data)
+	return o.runSpecData(cmd, data, acp)
 }
 
-func (o *options) runSpecData(cmd *cobra.Command, data []byte) error {
+func (o *options) runSpecData(cmd *cobra.Command, data []byte, acp bool) error {
 	s, err := unibox.ReadRunSpec(data)
 	if err != nil {
 		return unibox.Fail(4, "spec_invalid", "%v", err)
@@ -461,6 +461,10 @@ func (o *options) runSpecData(cmd *cobra.Command, data []byte) error {
 	if err != nil {
 		return err
 	}
+	if acp && s.Prompt != "" {
+		return unibox.Fail(4, "spec_invalid", "over ACP the client sends the prompt; give the spec an empty one")
+	}
+	req.ACP = acp
 	needs, err := unibox.SpecNeeds(cmd.Context(), req, s)
 	if err != nil {
 		return err

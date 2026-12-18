@@ -24,6 +24,13 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### New
 
+- **Agents for programs to drive.** `unibox run --acp` runs a task's
+  agent as an Agent Client Protocol server on its standard input and
+  output, rather than in the terminal, so a program such as uniflow
+  holds the conversation, and reads tokens and cost as the agent reports
+  them. [Command line](/reference/cli#unibox-run)
+- **Antigravity.** `agy`, Google's Antigravity CLI, is an agent unibox
+  knows, as a kit runs it.
 - **Tasks come back with the terminal.** Rex, restarted, brings each
   pane's task back where it was, its agent going on with its
   conversation: unibox tells it, by the program resume protocol (OSC

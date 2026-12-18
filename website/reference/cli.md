@@ -250,6 +250,7 @@ mounts, unless `--only`. Arguments after `--` go to the agent.
 | `--push` | push the selected local branches first; create a missing one from local HEAD (or a URL's default tip); never forces; after a `--repo`, only that repository's branch, made on the forge when missing |
 | `--ignore-local` | use the forge's version despite local changes |
 | `--spec <json\|file\|->` | the task as a `unibox.run/v1` spec, which says all of it, so no other flag goes with it. [Specs](/reference/specs) |
+| `--acp` | run the agent as an [Agent Client Protocol](https://agentclientprotocol.com) server on the standard input and output, for a program to drive: it sends the prompts and picks the model, so no prompt, model or agent arguments go with it; goes with `--spec`, whose prompt is then empty. Claude Code and Codex need the ACP project's adapters, `claude-agent-acp` and `codex-acp`, in the sandbox; copilot, opencode and Antigravity's `agy` serve ACP themselves |
 
 ### `unibox do`
 

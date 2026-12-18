@@ -1088,3 +1088,46 @@ func TestEverySandboxOfAnEnvIsInTheCatalog(t *testing.T) {
 		t.Fatal("the context's sandbox took an agent only the other has")
 	}
 }
+
+func TestOverACPTheAgentsServerHasTheSessionsInputAndOutput(t *testing.T) {
+	m, _ := managerFixture(t)
+	bin := t.TempDir()
+	seen := filepath.Join(t.TempDir(), "acp")
+	mustWriteExecutable(t, filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 1\n"))
+	// The adapter answers what it is sent, and says how it was started.
+	mustWriteExecutable(t, filepath.Join(bin, "claude-agent-acp"), []byte("#!/bin/sh\nprintf 'started with [%s]\\n' \"$*\" > "+Quote(seen)+"\nsed 's/request/answer/'\n"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+
+	err := m.Run(ctx, Request{Sandbox: "dev", Task: "calm-otter-acp", Bare: true, ACP: true}, strings.NewReader(`{"jsonrpc":"2.0","method":"request"}`+"\n"), &out, io.Discard, nil)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != `{"jsonrpc":"2.0","method":"answer"}`+"\n" {
+		t.Fatalf("out: %q", out.String())
+	}
+	if got, _ := os.ReadFile(seen); string(got) != "started with []\n" {
+		t.Fatalf("started with %q", got)
+	}
+	if err := m.Run(ctx, Request{Sandbox: "dev", Task: "calm-otter-acp", Bare: true, ACP: true, Prompt: "hi"}, strings.NewReader(""), io.Discard, io.Discard, nil); err == nil {
+		t.Fatal("a prompt went with ACP, which is the client's to send")
+	}
+}
+
+func TestEachAgentHasAnACPServer(t *testing.T) {
+	t.Parallel()
+	for id, want := range map[string][]string{
+		"claude": {"claude-agent-acp"}, "codex": {"codex-acp"}, "copilot": {"copilot", "--yolo", "--acp", "--stdio"},
+		"opencode": {"opencode", "acp"}, "agy": {"agy", "acp"},
+	} {
+		a := FindAgent(id)
+		if got := a.ACP(append([]string{a.Command}, a.Args...)); !slices.Equal(got, want) {
+			t.Errorf("%s: %q", id, got)
+		}
+	}
+}

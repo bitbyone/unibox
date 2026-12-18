@@ -42,6 +42,12 @@ type Agent struct {
 	// the agent reads its own instructions from in every directory.
 	HomeInstructions string
 
+	// ACP starts the agent, from the command it is started with, as a
+	// server of the Agent Client Protocol on its standard input and output:
+	// itself where it speaks ACP, else the adapter a kit puts beside it.
+	// Without it, the agent has no ACP.
+	ACP func(command []string) []string
+
 	// Skills are the directories, guest shell expressions, the agent reads
 	// the person's skills from, in the order unibox puts its skills in
 	// them: sbx mounts its store over an agent's own, read-only, so one
@@ -128,23 +134,32 @@ var Agents = []Agent{
 			}
 			return nil
 		},
-		Resume: func(c []string) []string { return append(slices.Clone(c), "--continue") }, HadSession: claudeHadSession},
+		Resume: func(c []string) []string { return append(slices.Clone(c), "--continue") }, HadSession: claudeHadSession,
+		// The ACP project's adapter, on the Claude Agent SDK.
+		ACP: func([]string) []string { return []string{"claude-agent-acp"} }},
 	{ID: "codex", Command: "codex", Args: []string{"--dangerously-bypass-approvals-and-sandbox"}, CoAuthor: "Codex <noreply@openai.com>", Setup: codexSetup,
 		// An override takes the place of AGENTS.md, so it is written there.
 		HomeInstructions: `"$(h=${CODEX_HOME:-$HOME/.codex}; if [ -f "$h/AGENTS.override.md" ]; then echo "$h/AGENTS.override.md"; else echo "$h/AGENTS.md"; fi)"`,
 		// codex still reads its home's skills, which it calls deprecated.
 		Skills: []string{"$HOME/.agents/skills", "${CODEX_HOME:-$HOME/.codex}/skills"},
 		// resume takes the options codex itself does, after it.
-		Resume: func(c []string) []string { return append([]string{c[0], "resume", "--last"}, c[1:]...) }, HadSession: codexHadSession},
+		Resume: func(c []string) []string { return append([]string{c[0], "resume", "--last"}, c[1:]...) }, HadSession: codexHadSession,
+		// The ACP project's adapter, on codex's app server.
+		ACP: func([]string) []string { return []string{"codex-acp"} }},
 	{ID: "copilot", Command: "copilot", Args: []string{"--yolo"}, CoAuthor: "Copilot <Copilot@users.noreply.github.com>", Config: ".copilot/config.json", Trust: copilotTrust,
 		HomeInstructions: `"$HOME/.copilot/copilot-instructions.md"`,
 		Skills:           []string{"$HOME/.agents/skills", "${COPILOT_HOME:-$HOME/.copilot}/skills"},
 		Resume:           func(c []string) []string { return append(slices.Clone(c), "--resume="+sessionArg) }, HadSession: copilotHadSession,
 		// -p would answer and exit; -i stays in the session.
-		Prompt: func(text string) []string { return []string{"-i", text} }},
+		Prompt: func(text string) []string { return []string{"-i", text} },
+		ACP:    func(c []string) []string { return append(slices.Clone(c), "--acp", "--stdio") }},
 	{ID: "opencode", Command: "opencode", CoAuthor: "opencode <noreply@opencode.ai>", HomeInstructions: `"$HOME/.config/opencode/AGENTS.md"`,
 		Skills: []string{"$HOME/.agents/skills", "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills", "$HOME/.claude/skills"},
-		Prompt: func(text string) []string { return []string{"--prompt", text} }},
+		Prompt: func(text string) []string { return []string{"--prompt", text} },
+		ACP:    func(c []string) []string { return []string{c[0], "acp"} }},
+	// Google's Antigravity CLI, which a community kit runs.
+	{ID: "agy", Command: "agy", Args: []string{"--dangerously-skip-permissions"},
+		ACP: func(c []string) []string { return []string{c[0], "acp"} }},
 }
 
 // AgentFor is the agent a kit's entrypoint starts, by the command's name;
