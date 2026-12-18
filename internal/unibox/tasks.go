@@ -793,6 +793,9 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 	if req.Shell && (len(extra) > 0 || req.Prompt != "" || req.Model != "" || req.Effort != "") {
 		return fmt.Errorf("a shell takes no agent arguments; leave out what follows --, --prompt and --model")
 	}
+	if req.ACP && (req.Shell || len(extra) > 0 || req.Prompt != "" || req.Model != "" || req.Effort != "") {
+		return fmt.Errorf("over ACP the client sends the prompts and picks the model; leave out the shell, what follows --, the prompt, the model and the effort")
+	}
 	// Whatever ends the run, nothing is said to be under way any longer.
 	defer m.progress("")
 	m.progress("finding the task's sandbox")
@@ -867,10 +870,18 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		return session(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", told + sessionScript(run.ID, withEnv(m.sshEnv(), []string{"bash", "-l"}))}, Directory: dir, Interactive: true, Input: in, Output: out, Error: errout}), out, resumeArgs(t.ID, true))
 	}
 	a := FindAgent(agent)
-	if more := skillArgs(b, a); len(more) > 0 {
+	if req.ACP {
+		if a.ACP == nil {
+			return Fail(4, "acp_missing", "unibox knows no ACP server of %s", agent)
+		}
+		command = a.ACP(command)
+		if m.SBX.Exec(ctx, b.Name, Command{Args: []string{"sh", "-c", "command -v " + Quote(command[0])}}).Run() != nil {
+			return Fail(4, "acp_missing", "sandbox %s has no %s, which serves %s over ACP; add a kit with it to the env", b.Name, command[0], agent)
+		}
+	} else if more := skillArgs(b, a); len(more) > 0 {
 		extra = append(more, extra...)
 	}
-	if how := a.howArgs(DoAgent{Model: req.Model, Effort: req.Effort}); len(how) > 0 {
+	if how := a.howArgs(DoAgent{Model: req.Model, Effort: req.Effort}); len(how) > 0 && !req.ACP {
 		extra = append(how, extra...)
 	}
 	if req.Prompt != "" {
@@ -878,7 +889,8 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 	}
 	args := append(slices.Clone(command), extra...)
 	var resumed []string
-	if a.Resume != nil && a.HadSession != "" && !req.New {
+	// Over ACP the client loads a conversation, by its session.
+	if a.Resume != nil && a.HadSession != "" && !req.New && !req.ACP {
 		resumed = append(a.Resume(command), extra...)
 	}
 	env := slices.Clone(a.Env)
@@ -913,10 +925,21 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 	if a.Setup != "" {
 		script = "(\n" + a.Setup + ") || echo 'unibox: preparing " + a.ID + " failed; it may ask whether to trust the directory' >&2\n" + script
 	}
-	// The agent takes the terminal.
 	m.progress("")
+	if req.ACP {
+		// The protocol is all that goes out: no terminal, and nothing said
+		// of resuming, which is the client's.
+		_, err = runChild(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", script}, Directory: dir, Input: in, Output: out, Error: errout}))
+		return agentExit(err, agent, b.Name)
+	}
+	// The agent takes the terminal.
 	cmd := m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", script}, Directory: dir, Interactive: true, HostEnv: herdrHint(a.ID), Input: in, Output: out, Error: errout})
-	err = session(cmd, out, resumeArgs(t.ID, false))
+	return agentExit(session(cmd, out, resumeArgs(t.ID, false)), agent, b.Name)
+}
+
+// agentExit says how an agent's session ended: with its own status, or
+// sbx's that it could not start it.
+func agentExit(err error, agent, sandbox string) error {
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		code := exit.ExitCode()
@@ -925,7 +948,7 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		}
 		if code == 125 {
 			// sbx 0.50 says so when it could not run the command at all.
-			return &Failure{code, "exec_failed", fmt.Sprintf("sbx could not start %s in sandbox %s; unibox doctor says what is wrong", agent, b.Name)}
+			return &Failure{code, "exec_failed", fmt.Sprintf("sbx could not start %s in sandbox %s; unibox doctor says what is wrong", agent, sandbox)}
 		}
 		return &Failure{code, "agent_exit", fmt.Sprintf("agent exited with status %d", code)}
 	}

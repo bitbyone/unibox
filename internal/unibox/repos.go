@@ -106,6 +106,10 @@ type Request struct {
 	// Effort the model and reasoning effort it runs on, rather than its
 	// own defaults.
 	Prompt, Model, Effort string
+	// ACP runs the agent as a server of the Agent Client Protocol on the
+	// session's input and output, for a program to drive, rather than in
+	// the terminal. The program sends the prompts and picks the model.
+	ACP bool
 	// BeforeSession is run once the task is ready and before its agent
 	// starts, which it gives more of; Done is run once the session is
 	// over, before the task is removed.

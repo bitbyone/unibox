@@ -243,6 +243,7 @@ func (o *options) taskCommand(name string) *cobra.Command {
 		_ = c.Flags().MarkHidden("hold")
 		c.Flags().StringVar(&req.Effort, "effort", "", "The reasoning effort the agent runs with - low, medium, high and more, as its model takes - rather than its default")
 		c.Flags().StringVar(&spec, "spec", "", "The task as a "+unibox.RunSpecKind+" spec - its JSON, a file, or - for the standard input - which says all of it, so no other flag goes with it")
+		c.Flags().BoolVar(&req.ACP, "acp", false, "Run the agent as an Agent Client Protocol server on the standard input and output, for a program to drive")
 	}
 	c.RunE = func(cmd *cobra.Command, args []string) (err error) {
 		if hold {
@@ -256,14 +257,14 @@ func (o *options) taskCommand(name string) *cobra.Command {
 		if spec != "" {
 			others := []string{}
 			cmd.LocalNonPersistentFlags().Visit(func(f *pflag.Flag) {
-				if f.Name != "spec" && f.Name != "hold" {
+				if f.Name != "spec" && f.Name != "hold" && f.Name != "acp" {
 					others = append(others, "--"+f.Name)
 				}
 			})
 			if len(others) > 0 || len(args) > 0 {
 				return fmt.Errorf("a spec says all of a task; leave out %s", strings.Join(append(others, args...), ", "))
 			}
-			return o.runSpec(cmd, spec)
+			return o.runSpec(cmd, spec, req.ACP)
 		}
 		extra := []string{}
 		if n := cmd.ArgsLenAtDash(); n >= 0 {
