@@ -746,8 +746,28 @@ func (m *Manager) sshEnv() []string {
 }
 
 func RunChild(cmd *exec.Cmd) error {
+	_, err := runChild(cmd)
+	return err
+}
+
+// session hands the terminal to a task's session, while it runs telling a
+// terminal that resumes programs how to bring it back; ended by the
+// person rather than by the terminal, it has the terminal forget it.
+func session(cmd *exec.Cmd, out io.Writer, resume []string) error {
+	reportResume(out, resume)
+	ended, err := runChild(cmd)
+	if !ended {
+		clearResume(out)
+	}
+	return err
+}
+
+// runChild runs cmd with the terminal's signals passed to it, and says
+// whether the terminal was ending it - a hang-up or a termination - rather
+// than the person.
+func runChild(cmd *exec.Cmd) (terminalEnded bool, err error) {
 	if err := cmd.Start(); err != nil {
-		return err
+		return false, err
 	}
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -757,8 +777,11 @@ func RunChild(cmd *exec.Cmd) error {
 	for {
 		select {
 		case err := <-done:
-			return err
+			return terminalEnded, err
 		case sig := <-sigs:
+			if sig != os.Interrupt {
+				terminalEnded = true
+			}
 			if cmd.Process != nil {
 				_ = cmd.Process.Signal(sig)
 			}
@@ -841,7 +864,7 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 		// A shell is the user's own session: no agent is credited in its
 		// commits.
 		m.progress("")
-		return RunChild(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", told + sessionScript(run.ID, withEnv(m.sshEnv(), []string{"bash", "-l"}))}, Directory: dir, Interactive: true, Input: in, Output: out, Error: errout}))
+		return session(m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", told + sessionScript(run.ID, withEnv(m.sshEnv(), []string{"bash", "-l"}))}, Directory: dir, Interactive: true, Input: in, Output: out, Error: errout}), out, resumeArgs(t.ID, true))
 	}
 	a := FindAgent(agent)
 	if more := skillArgs(b, a); len(more) > 0 {
@@ -893,7 +916,7 @@ func (m *Manager) Run(ctx context.Context, req Request, in io.Reader, out, errou
 	// The agent takes the terminal.
 	m.progress("")
 	cmd := m.SBX.Exec(ctx, b.Name, Command{Args: []string{"bash", "-c", script}, Directory: dir, Interactive: true, HostEnv: herdrHint(a.ID), Input: in, Output: out, Error: errout})
-	err = RunChild(cmd)
+	err = session(cmd, out, resumeArgs(t.ID, false))
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		code := exit.ExitCode()

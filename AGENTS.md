@@ -447,6 +447,13 @@ Every list follows these, so one learnt is every one learnt:
   of unibox's (`PlanDir`), as a name of the index is never a path; the
   launcher focuses the terminal nearest the person, the first it made. Rex is the one
   launcher, by `REX_SERVER`.
+- **A terminal that resumes programs brings a task back** (`resume.go`,
+  OSC 7577, Rex): `main` takes `OSC7577_TOKEN` out of the environment
+  before anything starts, so no child - least of all a sandbox - has it;
+  a task's session reports `unibox resume <task>` (`--shell`) as it takes
+  the terminal (`session`), and clears it as it ends unless a hang-up or
+  termination - the terminal ending - ended it (`runChild`). Headless
+  agents and `sandbox shell` report nothing.
 - **A locked task is removed by nothing** (`api.Task.Locked`, `task
   lock`): `removeTask` and removing its sandbox refuse it even forced,
   `Destroy` refuses before removing anything, and `putTask` keeps the lock

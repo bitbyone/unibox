@@ -24,6 +24,11 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### New
 
+- **Tasks come back with the terminal.** Rex, restarted, brings each
+  pane's task back where it was, its agent going on with its
+  conversation: unibox tells it, by the program resume protocol (OSC
+  7577), how to resume the task while its session runs.
+  [Tasks](/guide/tasks#after-the-terminal-restarts)
 - **Lists in tabs.** The lists of what an env or a sandbox has - `unibox
   skill`, `var`, `repo`, `secret`, `port`, `network`, and `unibox task`
   and `unibox sandbox` with an All tab first - show one a tab, opening on

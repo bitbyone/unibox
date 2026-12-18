@@ -136,6 +136,22 @@ with `--resume` and the id of its last session there, as its own
 had one there, and start afresh when they had none; `--new` starts them
 afresh. opencode starts afresh each time.
 
+### After the terminal restarts
+
+A terminal that brings programs back after it restarts - Rex does, by the
+[program resume protocol](https://www.superlogical.com/rex/docs/build/program-resume)
+(OSC 7577) - brings each pane's task back with it. While a session runs,
+unibox tells the terminal it is `unibox resume <task>` (with `--shell`
+for a shell); restarted, the terminal runs that in the pane, and the
+agent goes on with its conversation, a task to be removed with `--rm`
+too. A session you end is forgotten, so nothing finished comes back; one
+the terminal ends is kept. The terminal's token for it never reaches a
+sandbox: unibox takes it out of its own environment as it starts, so no
+agent can have the terminal run a command on your machine. A terminal
+without the protocol is told nothing, and nothing needs setting up.
+
+### Conversations
+
 A conversation lives in the agent's home in the sandbox, which a recreate
 or sbx losing the sandbox would take with it. So after each session, and
 before a recreate, unibox keeps the task's conversations on your computer

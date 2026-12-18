@@ -160,6 +160,11 @@ What crosses the line between the machine and the VM:
   what agents are told to do when unibox is in the way. The branch a
   task was asked with stays its identity (`Repository.Asked`), so the
   command that made it finds it again.
+- A terminal that resumes programs after it restarts (OSC 7577, Rex)
+  brings a task back: its session reports `unibox resume <task>` while it
+  runs, and clears it when the person ends it. The terminal's token never
+  reaches a sandbox, or an agent there could have the host run any
+  command; unibox drops it from its environment as it starts.
 - Tasks are listed by **their last use** (`Task.Used`, set as a session
   starts and ends), a running one first.
 - What keeps a task from removal is **git's work alone**; files beside
