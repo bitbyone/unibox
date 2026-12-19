@@ -475,6 +475,18 @@ replaces.
   `--json`, state or config.yaml. `--command` stores instead a host
   command that prints the token - a keychain read, a vault - which sbx
   runs itself whenever it needs the token.
+- **`--stdin`** keeps a token a program pipes in - a uniflow worker
+  handing out what its control plane keeps - in the keychain for any
+  scope, asking nothing. On macOS `security -i` reads the command that
+  adds it, value and all, on its standard input, so it is never an
+  argument another process could read; secret-tool and PowerShell read
+  the value itself there.
+- **sbx holds on to what a command printed** (sbx 0.53, checked with a
+  command that logged each run): a built-in service's token is read once
+  and served from memory after; set again with the same command, it is
+  not read again until removed first. So a token kept anew under the
+  command it had is removed and set again (`SetOwnSecret`'s `renew`).
+  A custom secret's command ran at every request.
 - **Where a token is made** is not in a kit, so unibox knows GitHub's
   fine-grained token page for `github` and `copilot`, filled in with the
   permissions through its URL parameters (`user_copilot_requests=read`

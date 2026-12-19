@@ -462,6 +462,35 @@ func TestAnEnvsOwnTokenIsKeptForEachOfItsSandboxes(t *testing.T) {
 	}
 }
 
+// TestATokenKeptAnewIsGivenToSBXAnew: sbx holds on to what a command
+// printed, so a new value under the same command - a keychain item written
+// again - reaches it only when its secret is removed and set again.
+func TestATokenKeptAnewIsGivenToSBXAnew(t *testing.T) {
+	m, f := managerFixture(t)
+	ctx := context.Background()
+	if _, err := m.Create(ctx, Request{Sandbox: "dev", Env: "dev"}, false); err != nil {
+		t.Fatal(err)
+	}
+	keep := func(s SecretScope, service string) {
+		t.Helper()
+		if err := m.SetOwnSecret(ctx, s, "dev", service, EnvSecret{Command: "read " + service, Keychain: "item/" + service}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(SecretScope{Env: "dev"}, "github")
+	keep(SecretScope{}, "copilot")
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+	keep(SecretScope{Env: "dev"}, "github")
+	keep(SecretScope{}, "copilot")
+	for _, want := range []string{"secret set github --sandbox dev --command read github", "secret rm copilot", "secret set copilot --command read copilot"} {
+		if len(f.called(want)) == 0 {
+			t.Fatalf("%s: %v", want, f.calls)
+		}
+	}
+}
+
 func TestATokenTheTeamDeclaresCustomIsNeededWithoutAKitAndKeptByItsPlaceholder(t *testing.T) {
 	t.Parallel()
 	m, f := managerFixture(t)

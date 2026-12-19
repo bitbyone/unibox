@@ -2000,3 +2000,48 @@ func TestATokenIsTheEnvsOwnUnlessSaidOtherwise(t *testing.T) {
 		t.Fatalf("%+v", cfg.Envs["team"].Secrets)
 	}
 }
+
+// TestATokenPipedInWithStdinIsKeptInTheKeychain: a program hands unibox a
+// token on standard input, which goes to the keychain's program on its
+// own standard input, never its arguments, for the scope asked.
+func TestATokenPipedInWithStdinIsKeptInTheKeychain(t *testing.T) {
+	fakeSBX(t)
+	dir := t.TempDir()
+	kept, args := filepath.Join(dir, "kept"), filepath.Join(dir, "args")
+	bin := t.TempDir()
+	for _, name := range []string{"security", "secret-tool"} {
+		if err := testenv.WriteExecutable(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"$*\" >> "+unibox.Quote(args)+"\ncase \"$1\" in delete-generic-password|clear) ;; *) cat >> "+unibox.Quote(kept)+"; echo >> "+unibox.Quote(kept)+" ;; esac\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	paths := unibox.Paths{Config: t.TempDir(), Cache: t.TempDir()}
+	if _, _, err := run(t, paths, "", "env", "add", "team", teamEnv(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := run(t, paths, "s3cr3t-token\n", "secret", "set", "gitlab", "-e", "team", "--stdin"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := paths.LoadConfig()
+	if own := cfg.Envs["team"].Secrets["gitlab"]; own.Keychain != "env/team/gitlab" {
+		t.Fatalf("%+v", cfg.Envs["team"].Secrets)
+	}
+	if _, _, err := run(t, paths, "global-token", "secret", "set", "gitlab", "-e", "team", "--scope", "global", "--stdin"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ = paths.LoadConfig(); cfg.Secrets["gitlab"].Keychain != "global/gitlab" {
+		t.Fatalf("%+v", cfg.Secrets)
+	}
+	if b, _ := os.ReadFile(kept); !strings.Contains(string(b), "s3cr3t-token") || !strings.Contains(string(b), "global-token") {
+		t.Fatalf("%q", b)
+	}
+	if b, _ := os.ReadFile(args); strings.Contains(string(b), "token") {
+		t.Fatalf("a token in the arguments: %s", b)
+	}
+	if _, _, err := run(t, paths, "", "secret", "set", "gitlab", "-e", "team", "--stdin"); err == nil || !strings.Contains(err.Error(), "no token was given") {
+		t.Fatalf("%v", err)
+	}
+	if _, _, err := run(t, paths, "x", "secret", "set", "-e", "team", "--stdin"); err == nil || !strings.Contains(err.Error(), "name the service") {
+		t.Fatalf("%v", err)
+	}
+}

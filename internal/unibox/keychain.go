@@ -110,6 +110,56 @@ func (p Paths) KeychainStore(ctx context.Context, item, label string, in io.Read
 	return nil
 }
 
+// KeychainStoreFrom keeps an item's value read from in, over one it had,
+// asking nothing: for a program that hands unibox a token, such as a
+// uniflow worker. The value goes to the keychain's program on its standard
+// input, never its arguments, where other users' processes could see it.
+func (p Paths) KeychainStoreFrom(ctx context.Context, item, label string, in io.Reader) error {
+	if err := KeychainAvailable(); err != nil {
+		return err
+	}
+	b, err := io.ReadAll(io.LimitReader(in, 64<<10))
+	if err != nil {
+		return err
+	}
+	value := strings.TrimRight(string(b), "\r\n")
+	switch {
+	case value == "":
+		return fmt.Errorf("no token was given on standard input, so none is kept")
+	case strings.ContainsAny(value, "\r\n"):
+		return fmt.Errorf("a token is one line; the one given has several")
+	}
+	var c *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		// security -i reads its commands from standard input, the value
+		// inside one of them in double quotes.
+		quote := func(s string) string {
+			return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+		}
+		c = hostCommand(ctx, "security", "-i")
+		c.Stdin = strings.NewReader("add-generic-password -U -s " + quote(keychainService) + " -a " + quote(item) + " -l " + quote(label) + " -w " + quote(value) + "\n")
+	case "windows":
+		file := p.dpapiFile(item)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			return err
+		}
+		c = hostCommand(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command",
+			"$v = [Console]::In.ReadToEnd(); ConvertTo-SecureString -String $v -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath "+psQuote(file))
+		c.Stdin = strings.NewReader(value)
+	default:
+		c = hostCommand(ctx, "secret-tool", "store", "--label", label, keychainService, item)
+		c.Env = append(c.Env, keyringEnvironment()...)
+		c.Stdin = strings.NewReader(value)
+	}
+	var errout strings.Builder
+	c.Stderr = &errout
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("the keychain did not keep the token: %s", cmp.Or(strings.TrimSpace(errout.String()), err.Error()))
+	}
+	return nil
+}
+
 // KeychainCommand is the command sbx runs on the host to read an item.
 // It is run through a shell, so every part is quoted.
 func (p Paths) KeychainCommand(item string) string {
