@@ -45,15 +45,20 @@ security on macOS, secret-tool on Linux, PowerShell on Windows - and sbx
 reads it from there at every start; --command gives a command of yours
 instead. A global token is kept so too, and unibox gives it to sbx again
 whenever sbx lacks it, as a reinstalled sbx does; without a keychain, or
-piped in, sbx keeps it itself. Set where an env or a sandbox keeps one of
-its own, which its sandboxes take over it, set offers to drop that one. rm --scope gives the scope the token over it again. Alone at a
+piped in, sbx keeps it itself. --stdin keeps the one token piped in in
+the keychain, for whichever scope, asking nothing: what a program that
+hands out tokens, such as a uniflow worker, uses. Kept anew, a token is
+given to sbx anew, which otherwise holds on to the value it read. Set
+where an env or a sandbox keeps one of its own, which its sandboxes take
+over it, set offers to drop that one. rm --scope gives the scope the token over it again. Alone at a
 terminal, s in the list moves a token between the scopes.`, Example: `  unibox secret ls -e dev
   unibox secret set -e dev
   unibox secret set github -s personal --scope sandbox
   unibox secret rm github -s personal --scope sandbox
   unibox secret set copilot --generate
   unibox secret set copilot --command 'security find-generic-password -s copilot -w'
-  security find-generic-password -s artifactory -w | unibox secret set artifactory`}
+  security find-generic-password -s artifactory -w | unibox secret set artifactory
+  printf '%s' "$TOKEN" | unibox secret set github -e dev --stdin`}
 	c.PersistentFlags().StringVarP(&envFlag, "env", "e", "", "Env (default: UNIBOX_ENV, the context's, or the only one)")
 	c.PersistentFlags().StringVarP(&sandboxFlag, "sandbox", "s", "", "Sandbox whose tokens to show or keep (default: UNIBOX_SANDBOX or the context's, when of the env, else the env's)")
 	needed := func(cmd *cobra.Command) (unibox.Env, []unibox.NeededSecret, error) {
@@ -108,7 +113,7 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 	ls.Flags().BoolVarP(&overview, "all", "a", false, "Every token kept, global, an env's or a sandbox's, and the sandboxes that take each")
 	c.AddCommand(ls)
 	var command, scopeFlag, sameAs string
-	var all, generate, envOnly, typed bool
+	var all, generate, envOnly, typed, stdin bool
 	set := &cobra.Command{Use: "set [service...]", Short: "Have sbx store the tokens an env lacks, or those named", RunE: func(cmd *cobra.Command, args []string) error {
 		env, list, err := needed(cmd)
 		if err != nil {
@@ -128,6 +133,15 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 		scope, err := o.secretScope(env, scopeFlag, envOnly, o.secretSandbox(env, sandboxFlag))
 		if err != nil {
 			return err
+		}
+		if stdin {
+			switch {
+			case len(args) != 1:
+				return fmt.Errorf("--stdin keeps one service's token; name the service")
+			case command != "" || generate || sameAs != "":
+				return fmt.Errorf("--stdin keeps the token piped in; leave out --command, --generate and --same-as")
+			}
+			return o.keepPipedSecret(cmd, env, scope, args[0])
 		}
 		// The env's own unless said otherwise. With no keychain to keep it
 		// in, or no terminal to type it into, sbx keeps it for every env.
@@ -239,6 +253,7 @@ terminal, s in the list moves a token between the scopes.`, Example: `  unibox s
 	set.Flags().StringVar(&command, "command", "", "A command sbx runs on the host for the token, instead of asking for it")
 	set.Flags().BoolVar(&all, "all", false, "Ask for the optional tokens too")
 	set.Flags().BoolVarP(&generate, "generate", "g", false, "Open the page where a new token is made, then ask for it")
+	set.Flags().BoolVar(&stdin, "stdin", false, "Keep the token piped in in the keychain, for the scope, asking nothing")
 	set.Flags().StringVar(&scopeFlag, "scope", "env", "env, the env's sandboxes' own; global, kept for every env; sandbox, one sandbox's own (-s)")
 	set.Flags().BoolVar(&envOnly, "env-only", false, "The same as --scope env")
 	_ = set.Flags().MarkHidden("env-only")
@@ -608,6 +623,19 @@ func (o *options) setOwnSecret(cmd *cobra.Command, env unibox.Env, scope unibox.
 		v = unibox.EnvSecret{Command: o.paths.KeychainCommand(item), Keychain: item}
 	}
 	return o.keepOwnSecret(ctx, env, scope, service, v)
+}
+
+// keepPipedSecret keeps the token piped in in the keychain as the scope's
+// own, global included, and has sbx read it from there.
+func (o *options) keepPipedSecret(cmd *cobra.Command, env unibox.Env, scope unibox.SecretScope, service string) error {
+	if !unibox.ValidSecretName(service) {
+		return fmt.Errorf("%q is no service name sbx takes; use letters, digits and dashes", service)
+	}
+	item := o.manager.Config.FreeKeychainItem(scope, service)
+	if err := o.paths.KeychainStoreFrom(cmd.Context(), item, "unibox: the "+service+" token of "+ownerText(scope), o.input); err != nil {
+		return tokenNotStored{err}
+	}
+	return o.keepOwnSecret(cmd.Context(), env, scope, service, unibox.EnvSecret{Command: o.paths.KeychainCommand(item), Keychain: item})
 }
 
 // keepSameAs has a scope keep the same token as another env's or

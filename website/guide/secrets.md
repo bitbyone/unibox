@@ -99,6 +99,21 @@ A rotated token is then picked up without storing it again. sbx runs the
 command from a temporary directory with no terminal, so use a program on
 your `PATH` or an absolute path, never one inside a mounted repository.
 
+## A token handed over by a program
+
+A program that hands out tokens - a uniflow worker, a script reading a
+vault - pipes one in with `--stdin`, which keeps it in your keychain for
+the scope asked, asking nothing, and has sbx read it from there:
+
+```sh
+printf '%s' "$TOKEN" | unibox secret set github -e dev --stdin
+printf '%s' "$TOKEN" | unibox secret set copilot --scope global --stdin
+```
+
+The token goes to the keychain's program on its standard input, never
+its arguments. Set again, the new value reaches the sandboxes at once:
+sbx otherwise holds on to what it read for up to an hour.
+
 ## A subscription or an API key
 
 For Claude and Codex unibox asks which you have:

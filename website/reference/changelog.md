@@ -68,6 +68,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   the ports its dev servers listen on, and they are published while a
   task has the repository; one the env names already is only switched on.
   [A project's ports](/guide/ports#a-project-s-ports)
+- **A token handed over by a program.** `unibox secret set <service>
+  --stdin` keeps the token piped in in your keychain, for the env, a
+  sandbox or every env, asking nothing - how a uniflow worker keeps the
+  tokens its control plane hands out. [Secrets](/guide/secrets#a-token-handed-over-by-a-program)
 - **Either of an env's sandboxes as the default.** `unibox env` lists a
   row for each sandbox of an env, and `m` there or in `unibox
   sandbox` makes that sandbox the one commands work in when not told.
@@ -120,6 +124,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
 
 ### Fixes
 
+- A token set again reaches the sandboxes at once. sbx holds on to what a
+  command printed, so a new token in the same keychain item was used only
+  after sbx refreshed it, up to an hour later; unibox now has sbx forget
+  the old one.
 - `task rm`, `sandbox recreate` and `sandbox rm` are held back by git's
   work alone - a repository with what the forge lacks, or one unibox does
   not hold - not by a file or directory beside a task's repositories,

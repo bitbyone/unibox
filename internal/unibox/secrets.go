@@ -658,10 +658,27 @@ func (m *Manager) SetOwnSecret(ctx context.Context, s SecretScope, env, service 
 			return err
 		}
 	}
+	// Kept again under the command it had, the token is most likely a new
+	// value in the same keychain item. sbx keeps what a command printed
+	// until it refreshes, and drops it only when the secret is removed
+	// (checked with sbx 0.53), so it is given to sbx anew.
+	renew := ""
+	if was.Command == v.Command {
+		renew = service
+	}
 	if s == (SecretScope{}) {
+		if renew != "" {
+			have, err := m.SBX.Secrets(ctx)
+			if err != nil {
+				return err
+			}
+			if err := m.forgetGlobalSecret(ctx, service, have); err != nil {
+				return err
+			}
+		}
 		return m.syncGlobalSecret(ctx, env, service)
 	}
-	return m.SyncOwnSecrets(ctx, env, s.Sandbox)
+	return m.syncOwnSecrets(ctx, env, s.Sandbox, renew)
 }
 
 // syncGlobalSecret has sbx keep a global token of the person's own, or
@@ -1077,6 +1094,12 @@ func lower(names []string) []string {
 // sandbox unibox made from it that sbx still has, or to the one named, as
 // config.yaml says them now.
 func (m *Manager) SyncOwnSecrets(ctx context.Context, envName, sandbox string) error {
+	return m.syncOwnSecrets(ctx, envName, sandbox, "")
+}
+
+// syncOwnSecrets is SyncOwnSecrets, giving sbx the renew service's token
+// anew even where it was kept as said: its value changed.
+func (m *Manager) syncOwnSecrets(ctx context.Context, envName, sandbox, renew string) error {
 	env, err := m.Config.LoadEnv(envName)
 	if err != nil {
 		return err
@@ -1093,6 +1116,9 @@ func (m *Manager) SyncOwnSecrets(ctx context.Context, envName, sandbox string) e
 		guard, err := m.guard(name)
 		if err != nil {
 			return err
+		}
+		if renew != "" {
+			delete(b.Secrets, renew)
 		}
 		err = m.syncSecrets(ctx, &b, env)
 		if err == nil {
