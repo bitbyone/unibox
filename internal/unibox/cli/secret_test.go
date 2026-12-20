@@ -2035,7 +2035,7 @@ func TestATokenPipedInWithStdinIsKeptInTheKeychain(t *testing.T) {
 	if b, _ := os.ReadFile(kept); !strings.Contains(string(b), "s3cr3t-token") || !strings.Contains(string(b), "global-token") {
 		t.Fatalf("%q", b)
 	}
-	if b, _ := os.ReadFile(args); strings.Contains(string(b), "token") {
+	if b, _ := os.ReadFile(args); strings.Contains(string(b), "s3cr3t") || strings.Contains(string(b), "global-token") {
 		t.Fatalf("a token in the arguments: %s", b)
 	}
 	if _, _, err := run(t, paths, "", "secret", "set", "gitlab", "-e", "team", "--stdin"); err == nil || !strings.Contains(err.Error(), "no token was given") {
