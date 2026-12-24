@@ -29,6 +29,10 @@ Lists in tabs, skills by env and by sandbox, and ports a project names.
   output, rather than in the terminal, so a program such as uniflow
   holds the conversation, and reads tokens and cost as the agent reports
   them. [Command line](/reference/cli#unibox-run)
+- **Files of a task's own.** A `unibox.run/v1` spec may name a directory
+  under `files`, copied into the task's directory before its agent starts,
+  so a program gives one task skills the env's other tasks do not have.
+  [Specs](/reference/specs#a-task-unibox-run-v1)
 - **Antigravity.** `agy`, Google's Antigravity CLI, is an agent unibox
   knows, as a kit runs it.
 - **Tasks come back with the terminal.** Rex, restarted, brings each

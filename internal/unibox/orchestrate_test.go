@@ -218,6 +218,28 @@ func TestASpecSaysEveryField(t *testing.T) {
 	}
 }
 
+// TestASpecMaySayTheTasksFilesAndAPlanMayNot: a program hands a task files
+// of its own; a plan an agent wrote gets none of the person's.
+func TestASpecMaySayTheTasksFilesAndAPlanMayNot(t *testing.T) {
+	t.Parallel()
+	s := sp("refunds")
+	s.Files = ptr(t.TempDir())
+	got, err := ReadRunSpec([]byte(s.JSON()))
+	if err != nil || got.Request().Files != *s.Files {
+		t.Fatalf("%v %+v", err, got.Request())
+	}
+	data, _ := json.Marshal(planOf(paneOf(s)))
+	if _, err := ReadPlan(data); err == nil || !strings.Contains(err.Error(), "files is no field") {
+		t.Fatalf("%v", err)
+	}
+	for _, bad := range []string{"skills", filepath.Join(*s.Files, "gone")} {
+		s.Files = &bad
+		if _, err := ReadRunSpec([]byte(s.JSON())); err == nil || !strings.Contains(err.Error(), "files is a directory") {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
 // TestASpecIsARequestAsRunsFlagsWouldSay: each repository cloned or
 // mounted, its branch its own and made on the forge from where it starts;
 // a task resumed is found by its name.

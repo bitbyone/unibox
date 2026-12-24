@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +34,9 @@ var stepKinds = []string{IndexSpecKind, DescribeSpecKind, AddSpecKind, RemoveSpe
 
 // RunSpec is a task as unibox run --spec starts it. Name null has one made
 // up; Sandbox null is the env's; Agent, Model and Effort null are the
-// env's, or a resumed task's last.
+// env's, or a resumed task's last. Files is a directory of the host whose
+// files the task's own directory gets, beside its repositories; it alone
+// may be left out, and no plan says it.
 type RunSpec struct {
 	Kind    string     `json:"kind"`
 	Name    *string    `json:"name"`
@@ -46,6 +49,7 @@ type RunSpec struct {
 	Rm      bool       `json:"rm"`
 	Prompt  string     `json:"prompt"`
 	Repos   []SpecRepo `json:"repos"`
+	Files   *string    `json:"files,omitempty"`
 }
 
 // SpecRepo is a repository a task holds: an env's indexed one by name, a
@@ -133,9 +137,9 @@ func (s RunSpec) Command() []string { return append(s.RunArgs(), "--hold") }
 func (s RunSpec) Request() Request {
 	if s.Resume {
 		// A task there is is found by its name, in the sandbox it is in.
-		return Request{Task: s.TaskName(), Agent: deref(s.Agent), Model: deref(s.Model), Effort: deref(s.Effort), Remove: s.Rm, Prompt: s.Prompt}
+		return Request{Task: s.TaskName(), Agent: deref(s.Agent), Model: deref(s.Model), Effort: deref(s.Effort), Remove: s.Rm, Prompt: s.Prompt, Files: deref(s.Files)}
 	}
-	req := Request{Task: s.TaskName(), Env: s.Env, Sandbox: deref(s.Sandbox), Agent: deref(s.Agent), Model: deref(s.Model), Effort: deref(s.Effort), Remove: s.Rm, Prompt: s.Prompt}
+	req := Request{Task: s.TaskName(), Env: s.Env, Sandbox: deref(s.Sandbox), Agent: deref(s.Agent), Model: deref(s.Model), Effort: deref(s.Effort), Remove: s.Rm, Prompt: s.Prompt, Files: deref(s.Files)}
 	req.Bare = len(s.Repos) == 0
 	for _, r := range s.Repos {
 		req.Repositories = append(req.Repositories, RepoInput{Source: r.Repo})
@@ -718,6 +722,11 @@ func ReadRunSpec(data []byte) (RunSpec, error) {
 	if err != nil {
 		return RunSpec{}, err
 	}
+	// A plan an agent writes cannot say files: it would have the person's
+	// directories copied into a sandbox.
+	if m, ok := v.(map[string]any); ok {
+		delete(m, "files")
+	}
 	if err := shapeRun(v, "spec"); err != nil {
 		return RunSpec{}, err
 	}
@@ -725,7 +734,20 @@ func ReadRunSpec(data []byte) (RunSpec, error) {
 	if err := decodeStrict(data, &s); err != nil {
 		return RunSpec{}, fmt.Errorf("the spec is no %s: %w", RunSpecKind, err)
 	}
-	return s, s.check("spec", false)
+	if err := s.check("spec", false); err != nil {
+		return s, err
+	}
+	return s, checkFiles(s.Files)
+}
+
+func checkFiles(dir *string) error {
+	if dir == nil {
+		return nil
+	}
+	if !filepath.IsAbs(*dir) || !isDir(*dir) {
+		return fmt.Errorf("spec: files is a directory of this machine by its whole path, and %q is none", *dir)
+	}
+	return nil
 }
 
 // ReadPlan reads a plan, every field said, and checks its tree and each of

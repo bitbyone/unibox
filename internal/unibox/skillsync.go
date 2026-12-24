@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,49 +49,7 @@ func skillsArchive(skills []EnvSkill) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("skill %s: %w", s.Name, err)
 		}
-		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.Name() == ".git" || d.Name() == SkillMarker {
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			rel, err := filepath.Rel(root, p)
-			if err != nil {
-				return err
-			}
-			name := s.Name
-			if rel != "." {
-				name += "/" + filepath.ToSlash(rel)
-			}
-			switch {
-			case d.IsDir():
-				return w.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name + "/", Mode: 0o755, ModTime: time.Unix(0, 0)})
-			case d.Type().IsRegular():
-				b, err := os.ReadFile(p)
-				if err != nil {
-					return err
-				}
-				info, err := d.Info()
-				if err != nil {
-					return err
-				}
-				mode := int64(0o644)
-				if info.Mode().Perm()&0o111 != 0 {
-					mode = 0o755
-				}
-				if err := w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Size: int64(len(b)), ModTime: time.Unix(0, 0)}); err != nil {
-					return err
-				}
-				_, err = w.Write(b)
-				return err
-			}
-			// A link may lead out of the skill, so it is left, as sbx does.
-			return nil
-		})
+		err = archiveDir(w, root, s.Name)
 		if err != nil {
 			return nil, fmt.Errorf("skill %s: %w", s.Name, err)
 		}
@@ -106,6 +65,53 @@ func skillsArchive(skills []EnvSkill) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// archiveDir packs a directory's files under name, or as they are for "".
+func archiveDir(w *tar.Writer, root, name string) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Name() == ".git" || d.Name() == SkillMarker {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		name := path.Join(name, filepath.ToSlash(rel))
+		if name == "." {
+			return nil
+		}
+		switch {
+		case d.IsDir():
+			return w.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: name + "/", Mode: 0o755, ModTime: time.Unix(0, 0)})
+		case d.Type().IsRegular():
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			mode := int64(0o644)
+			if info.Mode().Perm()&0o111 != 0 {
+				mode = 0o755
+			}
+			if err := w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Size: int64(len(b)), ModTime: time.Unix(0, 0)}); err != nil {
+				return err
+			}
+			_, err = w.Write(b)
+			return err
+		}
+		// A link may lead out of the directory, so it is left, as sbx does.
+		return nil
+	})
 }
 
 // sandboxAgents are the agents a sandbox runs, by unibox's names.
