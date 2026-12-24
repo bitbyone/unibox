@@ -611,6 +611,11 @@ func (m *Manager) prepare(ctx context.Context, req Request, resume bool) (api.Sa
 			fmt.Fprintln(m.Log, line)
 		}
 	}
+	if req.Files != "" {
+		if err = m.copyFiles(ctx, b.Name, t, req.Files); err != nil {
+			return b, t, nil, nil, err
+		}
+	}
 	if err = m.setAuthor(ctx, b, &t, author); err != nil {
 		return b, t, nil, nil, err
 	}

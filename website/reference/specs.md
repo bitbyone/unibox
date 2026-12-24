@@ -68,6 +68,7 @@ unibox apply --spec plan.json        # a plan saved, started again with no agent
 | `rm` | `true` removes the task when its session ends |
 | `prompt` | the agent's first message; `""` has it wait for you |
 | `repos` | what the task holds; `[]` for a task of no repository |
+| `files` | a directory of this machine, by its whole path, whose files are copied into the task's own directory, beside its repositories, before the agent starts: skills or notes for this task alone. The one field that may be left out; a plan's tasks cannot say it |
 
 Each repository:
 

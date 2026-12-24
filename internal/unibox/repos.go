@@ -106,6 +106,9 @@ type Request struct {
 	// Effort the model and reasoning effort it runs on, rather than its
 	// own defaults.
 	Prompt, Model, Effort string
+	// Files is a directory of the host whose files are copied into the
+	// task's directory, beside its repositories, before a session.
+	Files string
 	// ACP runs the agent as a server of the Agent Client Protocol on the
 	// session's input and output, for a program to drive, rather than in
 	// the terminal. The program sends the prompts and picks the model.
